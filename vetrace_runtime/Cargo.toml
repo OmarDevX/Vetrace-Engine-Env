@@ -26,7 +26,7 @@ physics_2d = ["vetrace_physics/physics_2d", "vetrace_scene/physics_2d"]
 window = ["vetrace_render/wgpu_window", "vetrace_render/egui_overlay"]
 software_window = ["vetrace_render/sdl_window"]
 audio_backend = ["vetrace_audio/kira_backend"]
-gltf = ["vetrace_render/gltf_animation", "vetrace_physics/gltf_collisions"]
+gltf = ["vetrace_render/gltf_animation", "vetrace_physics/gltf_collisions", "vetrace_scripting_lua/gltf_models"]
 
 [[example]]
 name = "run_project"

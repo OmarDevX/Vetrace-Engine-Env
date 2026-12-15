@@ -3,7 +3,100 @@ use std::sync::Arc;
 
 // Geometry, shadow, and EVSM cache maintenance.
 
+const CPU_GEOMETRY_AGE: u64 = 120;
+const CPU_GEOMETRY_MAX_BYTES: usize = 48 * 1024 * 1024;
+const CPU_GEOMETRY_MAX_ENTRIES: usize = 4096;
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct CpuGeometryKey {
+    key: u64,
+    mesh: Option<u64>,
+    revision: u64,
+    shape: u64,
+    scale: [u32; 3],
+}
+
+#[derive(Clone)]
+pub(super) struct PreparedCpuGeometry {
+    pub(super) key: u64,
+    pub(super) signature: GeometryBufferSignature,
+    pub(super) geometry: Arc<IndexedGeometry>,
+    pub(super) local_bounds: (Vec3, Vec3),
+}
+
+struct CachedCpuGeometry {
+    prepared: PreparedCpuGeometry,
+    bytes: usize,
+    last_used_frame: u64,
+}
+
+#[derive(Default)]
+pub(in crate::wgpu_window) struct CpuGeometryCache {
+    entries: HashMap<CpuGeometryKey, CachedCpuGeometry>,
+    bytes: usize,
+}
+
+impl CpuGeometryCache {
+    fn prepare(
+        &mut self,
+        cache_key: Option<CpuGeometryKey>,
+        frame: u64,
+        build: impl FnOnce() -> Option<PreparedCpuGeometry>,
+    ) -> Option<PreparedCpuGeometry> {
+        if let Some(saved) = cache_key.and_then(|key| self.entries.get_mut(&key)) {
+            saved.last_used_frame = frame;
+            return Some(saved.prepared.clone());
+        }
+        let prepared = build()?;
+        let geometry = &prepared.geometry;
+        let bytes = geometry.vertices.len() * std::mem::size_of::<GpuVertex>()
+            + geometry.indices.as_ref().map_or(0, |indices| indices.len() * std::mem::size_of::<u32>());
+        if let Some(key) = cache_key {
+            if self.entries.len() < CPU_GEOMETRY_MAX_ENTRIES
+                && bytes <= CPU_GEOMETRY_MAX_BYTES.saturating_sub(self.bytes)
+            {
+                self.entries.insert(key, CachedCpuGeometry {
+                    prepared: prepared.clone(), bytes, last_used_frame: frame,
+                });
+                self.bytes += bytes;
+            }
+        }
+        Some(prepared)
+    }
+
+    fn evict(&mut self, frame: u64) {
+        self.entries.retain(|_, entry| {
+            let keep = frame.wrapping_sub(entry.last_used_frame) <= CPU_GEOMETRY_AGE;
+            if !keep { self.bytes -= entry.bytes; }
+            keep
+        });
+    }
+}
+
+
 impl WgpuRenderer {
+    pub(super) fn prepare_cpu_geometry(
+        &mut self, object: &RenderObject, assets: Option<&RenderAssets>,
+    ) -> Option<PreparedCpuGeometry> {
+        let key = geometry_cache_key(object, None);
+        // Skin poses are dynamic. Never freeze them or retain historical CPU
+        // copies. A not-yet-loaded mesh may temporarily generate a primitive,
+        // so it must not take the authored mesh's cache slot.
+        let cacheable = object.skin.is_none() && object.mesh.is_none_or(|mesh| {
+            assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
+        });
+        let identity = cacheable.then(|| CpuGeometryKey {
+            key, mesh: object.mesh.map(|mesh| mesh.0), revision: object.geometry_revision,
+            shape: shape_signature(object.shape.as_ref()), scale: outline_scale_signature(object, None),
+        });
+        self.scene.cpu_geometry_cache.prepare(identity, self.scene.scene_cache_frame, || {
+            let geometry = object_geometry(object, assets, None)?;
+            let local_bounds = vertex_bounds(&geometry.vertices);
+            let signature = geometry_buffer_signature(object, &geometry, None);
+            Some(PreparedCpuGeometry { key, signature, geometry: Arc::new(geometry), local_bounds })
+        })
+    }
+
     pub(super) fn geometry_buffers_for(
         &mut self,
         key: u64,
@@ -60,6 +153,7 @@ impl WgpuRenderer {
         // draw state but still evict despawned/generated geometry eventually.
         let keep_after = frame_index.saturating_sub(600);
         self.scene.geometry_buffer_cache.retain(|_, entry| entry.last_used_frame >= keep_after);
+        self.scene.cpu_geometry_cache.evict(frame_index);
     }
 
     pub(super) fn evict_old_shadow_cache_entries(&mut self, frame_index: u64) {
@@ -86,5 +180,50 @@ impl WgpuRenderer {
             contents: bytemuck::bytes_of(&uniform),
             usage: wgpu::BufferUsages::UNIFORM,
         })
+    }
+}
+
+#[cfg(test)]
+mod cpu_geometry_cache_tests {
+    use super::*;
+
+    fn identity(revision: u64) -> CpuGeometryKey {
+        CpuGeometryKey { key: 7, mesh: Some(9), revision, shape: 0, scale: [0; 3] }
+    }
+
+    fn geometry(revision: u64) -> PreparedCpuGeometry {
+        PreparedCpuGeometry {
+            key: 7,
+            signature: GeometryBufferSignature {
+                mesh_id: 9, shape_kind: 0, vertex_count: 0, index_count: 3,
+                extra: 0, outline_scale: [0; 3], geometry_revision: revision,
+            },
+            local_bounds: (Vec3::ZERO, Vec3::ONE),
+            geometry: Arc::new(IndexedGeometry { vertices: vec![], indices: Some(vec![0, 1, 2]) }),
+        }
+    }
+
+    #[test]
+    fn reuses_static_cpu_geometry_and_local_bounds_until_asset_revision_changes() {
+        let mut cache = CpuGeometryCache::default();
+        let first = cache.prepare(Some(identity(1)), 1, || Some(geometry(1))).unwrap();
+        let same = cache.prepare(Some(identity(1)), 2, || panic!("rebuilt unchanged geometry")).unwrap();
+        assert!(Arc::ptr_eq(&first.geometry, &same.geometry));
+        assert_eq!(same.local_bounds, first.local_bounds);
+        let changed = cache.prepare(Some(identity(2)), 3, || Some(geometry(2))).unwrap();
+        assert!(!Arc::ptr_eq(&first.geometry, &changed.geometry));
+        assert_eq!(changed.signature.geometry_revision, 2);
+    }
+
+    #[test]
+    fn uncached_pose_does_not_enter_the_cache_and_old_entries_are_evicted() {
+        let mut cache = CpuGeometryCache::default();
+        cache.prepare(None, 1, || Some(geometry(1))).unwrap();
+        assert!(cache.entries.is_empty());
+        cache.prepare(Some(identity(1)), 2, || Some(geometry(1))).unwrap();
+        assert_eq!(cache.bytes, 12);
+        cache.evict(2 + CPU_GEOMETRY_AGE + 1);
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.bytes, 0);
     }
 }

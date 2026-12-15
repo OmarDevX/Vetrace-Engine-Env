@@ -1,0 +1,63 @@
+# Last Lantern
+
+A native Vetrace social-deduction game inspired by the first-person night phase of the Roblox reference. The game code, HUD, and gameplay adaptations are original. The downloaded Midnight Mall environment and additional art are credited below.
+
+## Play
+
+The Linux x86_64 bundle opens **Midnight Mall** with `sh play.sh`. Use `sh play.sh --watch` for Watch Room or `sh play.sh --yard` for the outdoor Signal Yard. The playable ground-floor concourse is about 80 × 28 m (Watch Room is 18 × 18 m). Upper floors are scenery. The mall requires the bundled glTF-enabled player or a build with the gltf feature. From a Vetrace checkout:
+
+```sh
+cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- examples/last_lantern
+```
+
+To switch maps directly from the checkout, add `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.
+
+- **Tab** cycles the role picker. **1–4** selects the displayed role; **R** plays Tracker. The Veil and object pages start offline practice with the chosen role and bots. **Enter** deals a random solo role. LAN uses the full roster.
+- **WASD** moves. **Mouse** or **arrows** look. **Esc** releases the pointer; click to recapture it. **M** toggles sound effects.
+- The first pre-night window lasts **15 seconds**, and later ones last **10 seconds**. The baseline night is **90 seconds**; an accepted Mafia strike cuts the remaining night to at most **15 seconds**. Mafia and Veil see the night clock. Only in offline practice, **Enter** can advance the pre-night, report-recap, and discussion stages for testing.
+- As **Mafia**, press **G** at night for one **8-second EMP**. Everyone else goes blind temporarily. Get close and aim at a guest; **E** or **left click** strikes with or without the EMP. An unblocked target goes down immediately. Dawn only gives details for reported bodies.
+- **Doctor:** aim at a downed guest and press **T** before the **10-second** revive window ends. If the window expires, the body remains where the guest fell. Aim at the amber marker up close and press **B** to report it. Dawn announces reported victims, reporters, causes and map areas. Unreported bodies add to the count without an announced name or cause. **Detective:** press **F** for charge-limited night vision, then **E** to scan an aimed nearby footprint. Keep the print in view for 1.25 seconds to finish. Scans work through EMP and privately reveal the owner, age, and direction (three per night).
+- **Meeting roles:** select a guest, then use **E** for a Suppressor, Vigilante or Detainer action. The Judge sees each live vote and skip and can decide a tie or press **Space** to pass. **Witch:** aim and press **E** during the night to silence the target’s meeting chat.
+- **Detainer:** the selected guest spends the next night in a separate, walkable cell while you stay on the map. Use **Y** for anonymous private text between both players. Field actions are blocked for the detainee, and dawn returns them to the map. A voted-out **Jester** can choose a next-night revenge target with **1–6**.
+- **Veil:** the second death reveals your teammates and unlocks **F8** faction chat. **Harbinger:** during discussion, select a guest, cycle guesses with **Q**, and press **E** to submit (three charges). **Poisoner:** press **E** to plant a flask; press **E** again to detonate (two charges). **Mirage:** aim at a guest and press **E**. **Saboteur/Janitor:** press **E** by a gate marker or cloud for a contextual action. **Bodyguard** sees their assigned guest and intercepts a qualifying strike once.
+- As **Tracker**, aim at a nearby guest and press **E** to mark them. At dawn you learn privately if they acted that night, not their role or faction.
+- The report recap leads into **60 seconds of discussion** and **30 seconds of voting**. At the table, use the seat buttons or **1–6**, then confirm your ballot with **Enter**. **Space** skips only when more than five guests remain. A tied vote ordinarily removes nobody, unless a Judge breaks it. You can use **Q/E** to switch spectator cameras while eliminated in the field.
+
+## Art and animation
+
+Watch Room keeps its familiar routes and detention cell, and now has a furnished interior using imported 3D models. All three maps have six distinct guest looks with skeletal idle, walk, seated, and downed poses. Looks are assigned by seat, not by secret role. The player still uses the first-person camera during movement. See the [furniture credits](assets/models/watch_room/SOURCE.md) and [character credits](assets/characters/README.md) for sources and licenses.
+
+Midnight Mall imports [**Shopping Mall Interior** by **vinish.dev**](assets/models/midnight_mall/SOURCE.md) (CC BY 4.0). The ground-floor play space, collision, guest placement, and objectives are Last Lantern adaptations.
+
+## v0.9 rendering pass
+
+All maps use the same project lighting profile: ambient fill, a narrower stable PCF shadow filter, and FXAA. The Vetrace renderer now samples directional shadows consistently and keeps the shadow-casting light matched to its cascades even if another light comes first. Scene material textures also get mipmaps to reduce distant shimmer; UI and sprites are unchanged. The downloaded mall model and all map layouts are unchanged.
+
+## v0.9.1 performance update
+
+The bundled Linux player is compiled in release mode. Press **F9** to toggle Performance Mode: one smaller shadow cascade, a shorter shadow distance, and FXAA off. Press **F9** again to restore the original settings. Ambient lighting, the day/night cycle, EMP, maps, and LAN play are unchanged.
+
+## Private LAN
+
+1. Use v0.9.2 and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+2. On each guest, press **6** and enter the host address displayed in the lobby.
+3. The host can start with two to six human players. The game fills the rest with bots and deals hidden roles. **T** opens discussion chat at dawn or during the vote. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
+
+Use only a trusted network. The preview uses private IPv4 UDP, with no public matchmaking, login, encryption, or NAT traversal. Don’t forward its port to the internet. If your firewall blocks the connection, allow the selected UDP port on the trusted network only.
+
+## Verify
+
+From the Vetrace root:
+
+```sh
+(cd examples/last_lantern && for spec in tests/*spec.lua; do lua "$spec" || exit; done)
+cargo run --locked -p vetrace_player --no-default-features --features audio_backend,gltf -- --validate-only examples/last_lantern
+cargo run --locked -p vetrace_player --no-default-features --features audio_backend,gltf -- --headless --max-frames 4 examples/last_lantern
+cargo test --locked -p vetrace_runtime --no-default-features --features gltf --test last_lantern
+```
+
+Project files are under `examples/last_lantern`, with a native integration test under `vetrace_runtime/tests`. The prototype starts from Vetrace `master` at `9573dd57b89faeebf5b2a7d8acf5f8cd21ae2512`. The v0.7 update adds project-scoped Lua access to the existing GLB importer and animation player; builds without that feature keep the previous simple visuals.
+
+## Remaining work
+
+All 16 reference role slots are playable in this build, but this is **not verified one-to-one behavior**. See the [Day](https://wiki.toplinestudios.gg/wiki/Day_Phase) and [Night](https://wiki.toplinestudios.gg/wiki/Night_Phase) evidence for timing and report rules. Local choices still include the six-second report recap, placeholder evidence markers, coarse area names, and a skip that wins only when it has strictly more valid ballots than any guest; exact early skip rules and perk-based clock exceptions are not replicated. The [role parity matrix](docs/ROLE_PARITY.md) gives sources and remaining differences. Shipped custom WGSL materials cover lit walnut/brass/lantern glass and ribbed relay panels, with room/yard lighting tuned separately. Shader source is under `assets/shaders`; the portable scene components embed it. Regenerate their look with `python3 examples/last_lantern/tools/apply_lighting.py` from the repository root.

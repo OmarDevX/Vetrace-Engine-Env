@@ -1,0 +1,52 @@
+format_version = 1
+
+[project]
+id = "bcb31134-32d4-47a2-98b0-fa723faed292"
+name = "Last Lantern"
+version = "0.9.2"
+engine_version = "0.1.0"
+
+[application]
+title = "Last Lantern"
+width = 1280
+height = 720
+resizable = false
+fullscreen = false
+cursor_grab = false
+cursor_visible = true
+
+[runtime]
+main_scene = "assets/scenes/midnight_mall.vscene"
+autoload_scripts = ["assets/scripts/game.lua"]
+
+[features]
+rendering = true
+physics = false
+audio = true
+animation = true
+networking = true
+ui = true
+scripting = true
+
+[scripting]
+language = "lua"
+hot_reload = false
+fail_fast = true
+max_errors_per_frame = 16
+
+[rendering]
+backend = "auto"
+vsync = true
+hdr = false
+msaa_samples = 1
+anti_aliasing = "fxaa"
+render_scale = 1.0
+shadow_quality = "medium"
+shadow_soft_radius = 1.25
+# No authored probes: use the renderer’s ambient fallback in every arena.
+gi_mode = "baked"
+
+[physics]
+gravity = [0.0, -9.81, 0.0]
+fixed_timestep = 0.016666668
+max_substeps = 8

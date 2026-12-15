@@ -1,0 +1,40 @@
+local Encounter = dofile("assets/scripts/encounter.lua")
+local Flow = dofile("assets/scripts/flow_rules.lua")
+local p = {}
+for id,role in ipairs({"Mafia","Town","Doctor","Witch","Harbinger","Saboteur","Tracker"}) do
+    p[id] = { alive=true, role=role }
+end
+local round={phase="night",day=1,players=p}
+local classic=Encounter.new(round)
+assert(classic.remaining==35 and not classic.audited)
+local reference=Encounter.new(round,true)
+assert(reference.remaining==35 and reference.reference)
+assert(Encounter.strike(reference,1,2,true) and reference.remaining==35)
+local audited=Encounter.new(round,true,true)
+assert(audited.remaining==90 and audited.duration==90 and audited.audited)
+assert(not Encounter.strike(audited,1,2,false) and audited.remaining==90)
+assert(Encounter.strike(audited,1,2,true) and audited.remaining==15 and audited.revive_remaining==10)
+assert(Encounter.revive(audited,3,2,true) and audited.remaining==15 and audited.downed==nil)
+assert(not Encounter.strike(audited,1,2,true))
+Encounter.tick(audited,15)
+assert(audited.remaining==0)
+audited=Encounter.new(round,true,true)
+Encounter.tick(audited,86)
+assert(Encounter.strike(audited,1,2,true) and audited.remaining==4 and audited.revive_remaining==4)
+audited=Encounter.new(round,true,true)
+assert(Encounter.set_protection(audited,2))
+assert(Encounter.strike(audited,1,2,true) and audited.blocked and audited.remaining==15)
+assert(not Encounter.revive(audited,3,2,true))
+assert(Flow.FIRST_GRACE==15 and Flow.GRACE==10 and Flow.DISCUSS==60 and Flow.VOTE==30)
+assert(Flow.ANNOUNCE==6 and Flow.JUDGE==10)
+assert(not Flow.clock_visible("Town","night") and not Flow.clock_visible("Tracker","night"))
+assert(Flow.clock_visible("Town","grace") and Flow.clock_visible("Witch","night"))
+assert(Flow.clock_visible("Veil","night") and Flow.clock_visible("Mirage","night"))
+assert(Flow.skip_allowed(6) and not Flow.skip_allowed(5))
+local votes={[1]=Flow.SKIP,[3]=Flow.SKIP,[4]=1}
+local n,living=Flow.skip_count(p,votes,{[3]=true})
+assert(n==1 and living==7 and not Flow.skip_result(living,nil) and Flow.skip_result(living,true))
+p[6].alive,p[7].alive=false,false
+n,living=Flow.skip_count(p,votes)
+assert(n==0 and living==5 and not Flow.skip_result(living,true))
+print("Audited phases: 90/15/10 clocks, legacy timing, clock privacy and verified skip eligibility passed")

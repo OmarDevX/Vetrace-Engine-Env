@@ -37,7 +37,9 @@ pub(super) fn render_setting_to_lua(lua: &Lua, settings: &RenderSettings, key: &
             AmbientOcclusionMode::Off => "off",
             AmbientOcclusionMode::Ssao => "ssao",
         })?),
+        "ambient_fallback_scale" => Value::Number(settings.ambient_fallback_scale.into()),
         "shadow_map_size" => Value::Integer(settings.shadow_map_size.into()),
+        "shadow_cascade_count" => Value::Integer(settings.shadow_cascade_count.into()),
         "shadow_max_distance" => Value::Number(settings.shadow_max_distance.into()),
         "shadow_soft_radius" => Value::Number(settings.shadow_soft_radius.into()),
         "shadow_filter" => Value::String(lua.create_string(match settings.shadow_filter_mode {
@@ -87,7 +89,21 @@ pub(super) fn set_render_setting(settings: &mut RenderSettings, key: &str, value
                 other => return Err(mlua::Error::external(format!("unsupported ambient-occlusion mode '{other}'"))),
             };
         }
+        "ambient_fallback_scale" => {
+            let scale = expect_number(value, key)?;
+            if !scale.is_finite() {
+                return Err(mlua::Error::external("ambient_fallback_scale must be finite"));
+            }
+            settings.ambient_fallback_scale = scale.clamp(0.0, 1.0);
+        }
         "shadow_map_size" => settings.shadow_map_size = expect_number(value, key)?.round().clamp(128.0, 8192.0) as u32,
+        "shadow_cascade_count" => {
+            let count = expect_number(value, key)?;
+            if !count.is_finite() {
+                return Err(mlua::Error::external("shadow_cascade_count must be finite"));
+            }
+            settings.shadow_cascade_count = count.round().clamp(1.0, 4.0) as u32;
+        }
         "shadow_max_distance" => settings.shadow_max_distance = expect_number(value, key)?.clamp(0.0, 20_000.0),
         "shadow_soft_radius" => settings.shadow_soft_radius = expect_number(value, key)?.clamp(0.0, 32.0),
         "shadow_filter" => {

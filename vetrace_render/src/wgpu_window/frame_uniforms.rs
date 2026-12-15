@@ -37,6 +37,7 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
         alpha_mode_code(material.alpha_mode),
     );
     let (direction, color, intensity, ambient) = primary_light_for_frame(frame);
+    let ambient = ambient * frame.settings.ambient_fallback_scale.clamp(0.0, 1.0);
     uniform.set_lighting(direction, color, intensity, ambient);
     set_scene_lights_on_uniform(&mut uniform, frame, ambient);
     set_fog_on_uniform(&mut uniform, frame);
@@ -61,7 +62,8 @@ pub(super) fn primary_light_for_frame(frame: &RenderFrame) -> (Vec3, Vec3, f32, 
         frame.post_processing.gi_mode,
         crate::components::GlobalIlluminationMode::Off
     );
-    if let Some(light) = frame.directional_lights.first() {
+    if let Some(index) = directional_light_order(&frame.directional_lights).next() {
+        let light = &frame.directional_lights[index];
         let ambient = if gi_enabled {
             if frame.atmosphere.is_some() { 0.22 } else { 0.28 }
         } else {
@@ -95,7 +97,8 @@ pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, fra
     }
 
     let directional_count = frame.directional_lights.len().min(MAX_DIRECTIONAL_LIGHTS);
-    for (slot, light) in frame.directional_lights.iter().take(MAX_DIRECTIONAL_LIGHTS).enumerate() {
+    for (slot, index) in directional_light_order(&frame.directional_lights).enumerate() {
+        let light = &frame.directional_lights[index];
         let direction = light.direction.normalize_or_zero();
         let direction = if direction.length_squared() > 0.0 { direction } else { Vec3::new(0.0, -1.0, 0.0) };
         let color = light.color.max(Vec3::ZERO);

@@ -1,0 +1,270 @@
+-- Transport-agnostic session protocol for trusted private LAN play.
+-- Wire packets are object-shaped tables suitable for Vetrace Net.send.
+local Lan = { VERSION = 5, HEARTBEAT = 1, TIMEOUT = 6 }
+local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true,
+    ready=true, chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
+
+local function finite(n)
+    return type(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+local function integer(n, low, high)
+    return finite(n) and n == math.floor(n) and n >= low and n <= high
+end
+
+local function packet(kind)
+    return { kind = kind, v = Lan.VERSION }
+end
+
+local function valid(p)
+    return type(p) == "table" and p.v == Lan.VERSION
+end
+
+-- Copy only defined public and per-viewer fields. Never forward game tables.
+function Lan.project(state, seat)
+    local out = {
+        phase = state.phase, day = state.day, summary = state.summary,
+        winner = state.winner, remaining = state.remaining,
+        emp_remaining = state.emp_remaining, players = {}, chat = {},
+        audited=state.audited,living=state.living,skip_allowed=state.skip_allowed,
+    }
+    local me = state.players[seat]
+    out.role = me and me.role
+    out.report_feedback=state.report_feedback and state.report_feedback[seat]
+    if state.body_reports then
+        local public=state.body_reports
+        out.body_reports={reports={},missing=public.missing,summary=public.summary}
+        for _,r in ipairs(public.reports) do
+            out.body_reports.reports[#out.body_reports.reports+1]={
+                id=r.id,victim=r.victim,reporter=r.reporter,cause=r.cause,location=r.location}
+        end
+    end
+    out.my_vote=state.votes_view and state.votes_view[seat]
+    out.my_skip=state.skips_view and state.skips_view[seat]
+    out.emp_active=(state.emp_remaining or 0)>0
+    out.show_night_clock=not state.audited or (state.night_clocks and state.night_clocks[seat]==true)
+    if not out.show_night_clock and state.phase=="night" then
+        out.remaining,out.emp_remaining=nil,nil
+    end
+    out.clue = state.private_clues and state.private_clues[seat]
+    out.silenced = state.silenced==seat
+    out.ballots = state.private_meeting and state.private_meeting[seat]
+    out.judgement = out.ballots and state.judgement or nil
+    out.realm = state.realm_views and state.realm_views[seat]
+    out.revenge = state.revenge and state.revenge[seat] or false
+    out.vision = state.vision_views and state.vision_views[seat]
+    out.special = state.special_views and state.special_views[seat]
+    out.faction_members = out.special and out.special.members
+    out.faction_chat = out.special and out.special.chat
+    out.corruption = state.corruption
+    if me and (me.role=="Doctor" or me.downed) then out.revive_remaining=state.revive_remaining end
+    local living_mafia = me and me.alive and me.role == "Mafia"
+    local hide_positions = state.phase == "night" and (state.emp_remaining or 0) > 0
+        and not living_mafia
+    if not hide_positions and not (out.vision and out.vision.on)
+        and not (out.realm and out.realm.isolated) and not out.revenge then
+        out.field=state.special_field
+        if state.bodies then
+            out.bodies={}
+            for _,b in ipairs(state.bodies) do
+                out.bodies[#out.bodies+1]={id=b.id,x=b.x,z=b.z,reported=b.reported}
+            end
+        end
+    end
+    if living_mafia then
+        out.emp_used = state.emp_used == true
+        out.strike_used = state.strike_used == true
+        if out.strike_used then out.strike_blocked = state.strike_blocked == true end
+    end
+    if state.phase=="dawn" or state.phase=="discussion" or state.phase=="vote" then
+        for _, entry in ipairs(state.chat or {}) do
+            out.chat[#out.chat+1] = {name = entry.name, text = entry.text}
+        end
+    end
+    for id, player in ipairs(state.players) do
+        local other_detained=state.isolated and state.isolated[id]
+        if (out.revenge or (out.vision and out.vision.on)) and state.phase=="night" then hide_positions=true end
+        local show=id==seat or (not hide_positions and not other_detained and not (out.realm and out.realm.isolated))
+        out.players[id] = {
+            name = player.name, alive = player.alive,
+            role = state.phase == "ended" and player.role or nil,
+            connected = player.connected,
+            downed = show and player.downed or nil,
+            x = show and player.x or nil, z = show and player.z or nil,
+            yaw = show and player.yaw or nil,
+        }
+    end
+    return out
+end
+
+-- Normalize all client-controlled intents. Actor ID is never a wire field.
+local function normalized(p, seats)
+    if not actions[p.action] then return nil end
+    local data = { action = p.action }
+    if p.action == "move" then
+        if not finite(p.forward) or not finite(p.strafe) or not finite(p.yaw)
+            or math.abs(p.forward) > 1 or math.abs(p.strafe) > 1
+            or math.abs(p.yaw) > 8 * math.pi then return nil end
+        data.forward, data.strafe, data.yaw = p.forward, p.strafe, p.yaw
+    elseif p.action=="strike" or p.action=="revive" or p.action=="vote" or p.action=="card"
+        or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" then
+        if not integer(p.target, p.action=="judge" and 0 or 1, seats) then return nil end
+        data.target = p.target
+    elseif p.action=="guess" then
+        if not integer(p.target,1,seats) or type(p.role)~="string" or #p.role>16
+            or p.role:find("[^A-Za-z]") then return nil end
+        data.target,data.role=p.target,p.role
+    elseif p.action=="chat" or p.action=="realm_chat" or p.action=="faction_chat" then
+        if type(p.text) ~= "string" or #p.text < 1 or #p.text > 80
+            or p.text:find("[^ -~]") then return nil end
+        data.text = p.text
+    end
+    return data
+end
+
+function Lan.host(opts)
+    local host = {}
+    local sessions, seats = {}, {}
+    local max_seats = opts.max_seats or 6
+    local revision, generation = 0, 0
+
+    function host.poll()
+        local expired = {}
+        for addr, session in pairs(sessions) do
+            if opts.now() - session.last_seen >= Lan.TIMEOUT then expired[#expired + 1] = addr end
+        end
+        for _, addr in ipairs(expired) do
+            local seat = sessions[addr].seat
+            sessions[addr], seats[seat] = nil, nil
+            if opts.on_leave then opts.on_leave(seat) end
+        end
+    end
+
+    function host.receive(addr, p)
+        if type(addr) ~= "string" or not valid(p) then return false end
+        host.poll()
+        local session = sessions[addr]
+        if p.kind == "join" then
+            if not integer(p.attempt, 1, 2147483647) then return false end
+            local required_map = opts.map_id or "watch_room"
+            if p.map_id ~= required_map then
+                local reply = packet("reject")
+                reply.attempt, reply.reason, reply.map_id = p.attempt, "wrong_map", required_map
+                opts.send(addr, reply)
+                return false
+            end
+            if not session then
+                if opts.can_join and not opts.can_join() then return false end
+                local available
+                for i = 2, max_seats do if not seats[i] then available = i; break end end
+                if not available then return false end
+                generation = generation + 1
+                session = { seat = available, generation = generation, seq = 0,
+                    attempt = p.attempt, last_seen = opts.now() }
+                sessions[addr], seats[available] = session, addr
+                if opts.on_join then opts.on_join(available) end
+            end
+            if session.attempt ~= p.attempt then return false end
+            session.last_seen = opts.now()
+            local reply = packet("welcome")
+            reply.attempt, reply.seat, reply.generation = p.attempt, session.seat, session.generation
+            opts.send(addr, reply)
+            return true
+        end
+        if not session or p.generation ~= session.generation
+            or not integer(p.seq, session.seq + 1, 2147483647) then return false end
+        local intent
+        if p.kind == "intent" then
+            intent = normalized(p, max_seats)
+            if not intent then return false end
+        elseif p.kind ~= "ping" then
+            return false
+        end
+        session.seq, session.last_seen = p.seq, opts.now()
+        if intent and opts.on_intent then opts.on_intent(session.seat, intent) end
+        return true
+    end
+
+    function host.publish(state)
+        host.poll()
+        revision = revision + 1
+        for addr, session in pairs(sessions) do
+            local p = packet("snapshot")
+            p.generation, p.revision = session.generation, revision
+            p.view = Lan.project(state, session.seat)
+            opts.send(addr, p)
+        end
+    end
+
+    function host.seat_of(addr)
+        return sessions[addr] and sessions[addr].seat
+    end
+
+    return host
+end
+
+function Lan.join(opts)
+    local client = { seat = nil, view = nil, problem = nil }
+    local attempt = opts.attempt or math.random(1, 2147483647)
+    local seq, revision = 0, 0
+    local generation, last_sent, last_seen
+
+    local function send(p)
+        last_sent = opts.now()
+        opts.send(opts.host, p)
+    end
+
+    function client.poll()
+        local now = opts.now()
+        if client.seat and now - last_seen >= Lan.TIMEOUT then
+            client.seat, client.view, generation = nil, nil, nil
+            attempt = attempt % 2147483647 + 1
+            seq, revision, last_sent = 0, 0, nil
+        end
+        if last_sent and now - last_sent < Lan.HEARTBEAT then return end
+        if client.seat then
+            local p = packet("ping")
+            seq = seq + 1
+            p.seq, p.generation = seq, generation
+            send(p)
+        else
+            local p = packet("join")
+            p.attempt, p.map_id = attempt, opts.map_id or "watch_room"
+            send(p)
+        end
+    end
+
+    function client.receive(addr, p)
+        if addr ~= opts.host or not valid(p) then return false end
+        if p.kind == "reject" and not client.seat and p.attempt == attempt and p.reason == "wrong_map" then
+            if type(p.map_id)=="string" and #p.map_id<=32 and p.map_id:match("^[a-z][a-z0-9_]*$") then
+                client.problem=p.map_id
+            end
+            return true
+        end
+        if p.kind == "welcome" and not client.seat and p.attempt == attempt
+            and integer(p.seat, 2, opts.max_seats or 6) and integer(p.generation, 1, 2147483647) then
+            client.seat, generation, last_seen, client.problem = p.seat, p.generation, opts.now(), nil
+            return true
+        end
+        if p.kind ~= "snapshot" or not client.seat or p.generation ~= generation
+            or not integer(p.revision, revision + 1, 2147483647)
+            or type(p.view) ~= "table" then return false end
+        revision, last_seen, client.view = p.revision, opts.now(), p.view
+        return true
+    end
+
+    function client.intent(input)
+        if not client.seat or type(input) ~= "table" then return false end
+        local p = normalized(input, opts.max_seats or 6)
+        if not p then return false end
+        seq = seq + 1
+        p.kind, p.v, p.seq, p.generation = "intent", Lan.VERSION, seq, generation
+        send(p)
+        return true
+    end
+
+    return client
+end
+
+return Lan

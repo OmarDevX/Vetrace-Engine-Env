@@ -139,8 +139,7 @@ pub(super) fn vertex_bounds(vertices: &[GpuVertex]) -> (Vec3, Vec3) {
     (min, max)
 }
 
-pub(super) fn world_vertex_bounds(object: &RenderObject, vertices: &[GpuVertex]) -> (Vec3, Vec3) {
-    let (local_min, local_max) = vertex_bounds(vertices);
+pub(super) fn world_bounds_from_local(object: &RenderObject, (local_min, local_max): (Vec3, Vec3)) -> (Vec3, Vec3) {
     if !local_min.x.is_finite() || !local_max.x.is_finite() {
         return (Vec3::splat(f32::NAN), Vec3::splat(f32::NAN));
     }

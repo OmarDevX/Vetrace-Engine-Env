@@ -108,6 +108,8 @@ pub(super) fn key_name(code: KeyCode) -> Option<&'static str> {
         KeyCode::BracketLeft => "BracketLeft",
         KeyCode::BracketRight => "BracketRight",
         KeyCode::Enter | KeyCode::NumpadEnter => "Enter",
+        KeyCode::F8 => "F8",
+        KeyCode::F9 => "F9",
         KeyCode::F10 => "F10",
         KeyCode::ArrowUp => "ArrowUp",
         KeyCode::ArrowDown => "ArrowDown",

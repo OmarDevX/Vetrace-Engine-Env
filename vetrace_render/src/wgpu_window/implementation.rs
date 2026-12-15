@@ -91,7 +91,7 @@ mod lifecycle;
 #[allow(unused_imports)]
 use lifecycle::*;
 #[path = "cache_maintenance.rs"]
-mod cache_maintenance;
+pub(super) mod cache_maintenance;
 #[allow(unused_imports)]
 use cache_maintenance::*;
 #[path = "gpu_memory_reporting.rs"]

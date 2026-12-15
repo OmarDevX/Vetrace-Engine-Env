@@ -26,7 +26,7 @@ impl WgpuRenderer {
         frame: &RenderFrame,
         assets: Option<&RenderAssets>,
     ) -> PreparedShadowDraw {
-        self.ensure_texture(pending.object.material.base_color_texture, assets, true);
+        self.ensure_texture_kind(pending.object.material.base_color_texture, assets, true, true);
         let mut uniform = material_uniform_from_material(&pending.object.material, None, frame);
         uniform.set_model(object_model_matrix(pending.object));
         // The shadow shader only needs alpha-mode/cutoff/base alpha. Disable
@@ -176,22 +176,26 @@ impl WgpuRenderer {
 
     pub(super) fn evict_removed_texture_cache_entries(&mut self, assets: Option<&RenderAssets>) {
         let Some(assets) = assets else { return; };
-        self.scene.texture_cache.retain(|(handle, _), _| assets.textures.contains_key(handle));
+        self.scene.texture_cache.retain(|(handle, _, _), _| assets.textures.contains_key(handle));
         self.scene.texture_cache_revisions
-            .retain(|(handle, _), _| assets.textures.contains_key(handle));
+            .retain(|(handle, _, _), _| assets.textures.contains_key(handle));
     }
 
     pub(super) fn ensure_material_textures(&mut self, material: &Material, assets: Option<&RenderAssets>) {
-        self.ensure_texture(material.base_color_texture, assets, true);
-        self.ensure_texture(material.normal_texture, assets, false);
-        self.ensure_texture(material.metallic_roughness_texture, assets, false);
-        self.ensure_texture(material.occlusion_texture, assets, false);
-        self.ensure_texture(material.emissive_texture, assets, true);
+        self.ensure_texture_kind(material.base_color_texture, assets, true, true);
+        self.ensure_texture_kind(material.normal_texture, assets, false, true);
+        self.ensure_texture_kind(material.metallic_roughness_texture, assets, false, true);
+        self.ensure_texture_kind(material.occlusion_texture, assets, false, true);
+        self.ensure_texture_kind(material.emissive_texture, assets, true, true);
     }
 
     pub(in crate::wgpu_window) fn ensure_texture(&mut self, texture_handle: Option<crate::components::TextureHandle>, assets: Option<&RenderAssets>, srgb: bool) {
+        self.ensure_texture_kind(texture_handle, assets, srgb, false);
+    }
+
+    fn ensure_texture_kind(&mut self, texture_handle: Option<crate::components::TextureHandle>, assets: Option<&RenderAssets>, srgb: bool, material_mips: bool) {
         let Some(texture_handle) = texture_handle else { return; };
-        let key = (texture_handle.0, srgb);
+        let key = (texture_handle.0, srgb, material_mips);
         let Some(texture_asset) = assets.and_then(|assets| assets.textures.get(&texture_handle.0)) else { return; };
         let cached_revision = self.scene.texture_cache_revisions.get(&key).copied();
         if self.scene.texture_cache.contains_key(&key) && cached_revision == Some(texture_asset.revision) {
@@ -199,7 +203,7 @@ impl WgpuRenderer {
         }
         let color_space = if srgb { "srgb" } else { "linear" };
         let label = format!("vetrace {color_space} material texture: {}", texture_asset.name);
-        let gpu_texture = upload_texture_asset(&self.core.device, &self.core.queue, &label, texture_asset, srgb);
+        let gpu_texture = upload_texture_asset(&self.core.device, &self.core.queue, &label, texture_asset, srgb, material_mips);
         self.scene.texture_cache.insert(key, gpu_texture);
         self.scene.texture_cache_revisions.insert(key, texture_asset.revision);
         // Cached material bind groups hold the old texture view. Rebuild them
@@ -208,12 +212,16 @@ impl WgpuRenderer {
     }
 
     pub(in crate::wgpu_window) fn sprite_texture_view(&self, texture_handle: Option<crate::components::TextureHandle>, srgb: bool) -> &wgpu::TextureView {
-        self.material_texture_view(texture_handle, srgb, MaterialTextureFallback::White)
+        self.texture_view_kind(texture_handle, srgb, MaterialTextureFallback::White, false)
     }
 
     pub(super) fn material_texture_view(&self, texture_handle: Option<crate::components::TextureHandle>, srgb: bool, fallback: MaterialTextureFallback) -> &wgpu::TextureView {
+        self.texture_view_kind(texture_handle, srgb, fallback, true)
+    }
+
+    fn texture_view_kind(&self, texture_handle: Option<crate::components::TextureHandle>, srgb: bool, fallback: MaterialTextureFallback, material_mips: bool) -> &wgpu::TextureView {
         if let Some(handle) = texture_handle {
-            if let Some(texture) = self.scene.texture_cache.get(&(handle.0, srgb)) {
+            if let Some(texture) = self.scene.texture_cache.get(&(handle.0, srgb, material_mips)) {
                 return &texture.view;
             }
         }

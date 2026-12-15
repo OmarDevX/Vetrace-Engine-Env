@@ -1,0 +1,625 @@
+-- LAN match authority. Snapshots are host-internal; use Lan.project before sending.
+local Match = { ROAM=28, DAWN=7, VOTE=20, VERDICT=6, RANGE=2.3, CARD_RANGE=4.2, INPUT_TTL=.45 }
+
+local function finite(n)
+    return type(n)=="number" and n==n and math.abs(n)<math.huge
+end
+
+local function choose(g, id, phase)
+    local options=g.round:targets(id,phase)
+    if #options>0 then return options[g.rng(#options)] end
+end
+
+local function phase(g, value, remaining, summary)
+    g.round.phase, g.remaining, g.round.summary=value,remaining,summary
+    g.moves={}
+end
+
+local function name(g,id)
+    return g.names[id] or g.rules.guests[id]
+end
+
+function Match.new(opts)
+    local g={
+        field=opts.field, encounter=opts.encounter, rules=opts.rules,
+        seats=opts.spawn_points, variant=opts.variant, reference=opts.reference, vision_api=opts.vision, trails_api=opts.trails, meeting_api=opts.meeting, realm_api=opts.realm, special_api=opts.specials, special_mods=opts.special_mods, map_id=opts.map_id, practice=opts.practice, forced_role=opts.forced_role, names={}, rng=opts.rng or math.random, moves={},
+        remaining=0, private_clues={}, positions=opts.field.spawn(opts.spawn_points),
+        flow=opts.flow,bodies_api=opts.bodies,audited=opts.flow~=nil and opts.bodies~=nil,
+        round={phase="lobby",day=1,players={},summary="Waiting for the host to start."},
+    }
+    for id, n in pairs(opts.names or {}) do g.names[id]=n end
+    for i in ipairs(opts.spawn_points) do g.round.players[i]={name=name(g,i),alive=true} end
+    return g
+end
+
+function Match.set_human(g,id,n)
+    if not g.round.players[id] then return false end
+    g.names[id],g.moves[id]=n,nil
+    g.round.players[id].name=name(g,id)
+    return true
+end
+
+function Match.start(g)
+    if g.round.phase~="lobby" and g.round.phase~="ended" then return false end
+    local count=0
+    for _, n in pairs(g.names) do if n then count=count+1 end end
+    if count<(g.practice and 1 or 2) then return false end
+    g.round=g.rules.new(g.forced_role,g.rng,g.variant)
+    for id,p in ipairs(g.round.players) do p.name=name(g,id) end
+    g.positions=g.field.spawn(g.seats)
+    g.field_patrol={}
+    g.night,g.private_clues,g.cards,g.votes=nil,{},{},{}
+    g.chat,g.chat_at={},{}
+    g.meeting=g.meeting_api and g.meeting_api.new() or nil
+    g.realm=g.realm_api and g.realm_api.new() or nil
+    g.special=g.special_api and g.special_api.new(g.special_mods,g.map_id,g.round.players,g.rng,g.rules.reference_roster) or nil
+    g.round.realm_api,g.round.realm=g.realm_api,g.realm
+    g.round.audited_veil=g.special and g.special.veil~=nil
+    g.silenced=nil
+    g.time=0
+    g.bodies=g.audited and g.bodies_api.new() or nil
+    g.evidence,g.skips,g.report_feedback=nil,{},{}
+    if g.audited and g.practice then
+        phase(g,"reveal",0,"Role assigned. Read your objective before entering the map.")
+    else
+        phase(g,"roam",g.audited and g.flow.FIRST_GRACE or Match.ROAM,
+            "Explore the map. The first night starts when the clock reaches zero.")
+    end
+    return true
+end
+
+local function night(g)
+    phase(g,"night",0,"Night has fallen.")
+    g.night=g.encounter.new(g.round,g.reference,g.audited)
+    g.remaining=g.night.remaining
+    g.evidence,g.report_feedback=nil,{}
+    if g.vision_api then
+        g.trail_state,g.vision={},{}
+        g.trail_state=g.trails_api.new()
+        for id,p in ipairs(g.round.players) do if p.role=="Detective" then g.vision[id]=g.vision_api.new() end end
+    end
+    if g.realm then g.realm_api.night(g.realm,g.round.day,g.round.players) end
+    g.revenge_notice=nil
+    if g.special then g.special_api.night(g.special,g.round.players,g.round.day) end
+    g.bot_emp_at,g.next_bot_report=nil,0
+    g.cards,g.private_clues,g.activity={},{},{}
+    g.chat,g.chat_at={},{}
+    for id,p in ipairs(g.round.players) do
+        if p.alive and p.role=="Doctor" and not g.reference and not g.names[id] then
+            local target=choose(g,id,"night")
+            if target and g.encounter.set_protection(g.night,target) then g.activity[id]=true end
+        end
+    end
+end
+
+local function reveal(g,target)
+    local p=g.round.players[target]
+    p.alive=false
+    return p.name.." was eliminated. Role: "..p.role.."."
+end
+
+local function night_death(g,target,cause)
+    local player=g.round.players[target]
+    if not player or not player.alive then return false end
+    player.alive=false
+    if g.bodies then
+        local pos=g.positions[target]
+        local area=g.field.location and g.field.location(pos.x,pos.z)
+        g.bodies_api.record(g.bodies,g.round.day,target,g.round.players,pos,cause,area)
+    end
+    return true
+end
+
+local function lock_mafia_death(g,at_dawn)
+    local state=g.night
+    if not g.bodies or not state or not state.downed or state.finalized
+        or (not at_dawn and state.revive_remaining>1e-7) then return end
+    state.finalized=true
+    night_death(g,state.downed,"Mafia attack")
+    state.downed=nil
+end
+
+local function result(g, next_phase, duration, summary)
+    if g.round:check_winner() then
+        phase(g,"ended",0,summary.." "..g.round.winner.." wins.")
+    else
+        phase(g,next_phase,duration,summary)
+    end
+end
+
+local function dawn(g)
+    lock_mafia_death(g,true)
+    if g.special then
+        g.special_api.finish_night(g.special,g.round.players,g.round.day)
+        g.round.corruption=g.special.corruption
+    end
+    local attacked,blocked=g.night.target,g.night.blocked or g.night.revived
+    g.silenced=nil
+    for id,p in ipairs(g.round.players) do
+        if p.alive and p.role=="Witch" and g.night.downed~=id then
+            local mark=g.cards[id] or (not g.names[id] and choose(g,id,"night"))
+            if mark then
+                g.silenced,g.activity[id]=mark,true
+                g.private_clues[id]=g.round.players[mark].name.." is silenced at this meeting."
+            end
+        end
+    end
+    if attacked then
+        for id,p in ipairs(g.round.players) do
+            if p.alive and p.role=="Mafia" then g.activity[id]=true end
+        end
+    end
+    for id,p in ipairs(g.round.players) do
+        if not g.reference and p.alive and p.role=="Detective" and g.night.downed~=id then
+            local target=g.cards[id]
+            if not target and not g.names[id] then target=choose(g,id,"night") end
+            if target then
+                g.activity[id]=true
+                local q=g.round.players[target]
+                g.private_clues[id]=q.name..": "..(g.rules.faction(q.role)=="Mafia" and "Mafia" or "Not Mafia").."."
+            end
+        end
+    end
+    for id,p in ipairs(g.round.players) do
+        if p.alive and p.role=="Tracker" and g.night.downed~=id then
+            local target=g.cards[id]
+            if not target and not g.names[id] then target=choose(g,id,"night") end
+            if target then
+                local q=g.round.players[target]
+                g.private_clues[id]=g.rules.activity_report(q.name,g.activity[target])
+            end
+        end
+    end
+    local summary="Everyone survived. No strike was made."
+    if g.bodies then
+        g.evidence=g.bodies_api.dawn(g.bodies,g.round.day)
+        summary=g.evidence.summary
+    elseif attacked and blocked then summary=g.night.revived and "The Doctor revived a downed guest." or "Everyone survived. The Doctor blocked the strike."
+    elseif attacked then summary=reveal(g,attacked) end
+    g.night=nil
+    if g.realm then g.realm_api.end_night(g.realm,g.round.day) end
+    if g.revenge_notice and not g.bodies then summary=g.revenge_notice.." "..summary end
+    result(g,"dawn",g.audited and g.flow.ANNOUNCE or Match.DAWN,summary)
+end
+
+local function finish_vote(g,leader,tied)
+    local summary="No ballots were cast."
+    if leader then
+        local p=g.round.players[leader]
+        local personal=g.realm and g.realm_api.vote_out(g.realm,g.round.day,g.round.players,leader)
+        p.alive=false
+        summary=p.name.." was voted out. Role: "..p.role.."." .. (personal and " Jester claimed a personal win." or "")
+    elseif tied then summary="The vote tied. No one was eliminated." end
+    result(g,"verdict",Match.VERDICT,summary)
+end
+
+local function verdict(g)
+    local totals={}
+    for id,p in ipairs(g.round.players) do
+        if p.alive then
+            local target=g.votes[id]
+            if not target and not (g.skips and g.skips[id]) and not g.names[id] then
+                local clue=g.private_clues[id]
+                if clue then
+                    for i,q in ipairs(g.round.players) do
+                        if q.alive and i~=id and clue==q.name..": Mafia." then target=i; break end
+                    end
+                end
+                target=target or choose(g,id,"vote")
+            end
+            g.votes[id]=target
+            if target then totals[target]=(totals[target] or 0)+1 end
+        end
+    end
+    if g.audited then
+        local living,skip_total,highest=0,0,0
+        for _,p in ipairs(g.round.players) do if p.alive then living=living+1 end end
+        local counted={}
+        for id,target in pairs(g.votes) do
+            if g.round.players[id].alive and g.round.players[target].alive and not (g.meeting and g.meeting.suppressed[id]) then
+                counted[target]=(counted[target] or 0)+1
+                highest=math.max(highest,counted[target])
+            end
+        end
+        for id in pairs(g.skips) do
+            if g.round.players[id].alive and not (g.meeting and g.meeting.suppressed[id]) then skip_total=skip_total+1 end
+        end
+        if g.flow.skip_allowed(living) and skip_total>highest then
+            if g.meeting then g.meeting_api.close(g.meeting) end
+            result(g,"verdict",Match.VERDICT,"Skip received the most ballots. No one was eliminated.")
+            return
+        end
+    end
+    if g.meeting then
+        local tally=g.meeting_api.tally(g.meeting,g.round.players,g.votes)
+        if g.meeting.phase=="judge" then
+            for id,p in ipairs(g.round.players) do
+                if p.alive and p.role=="Judge" then
+                    if g.names[id] then
+                        phase(g,"judgement",10,"The ballot tied. The Judge may decide.")
+                    else
+                        local chosen=tally.tied[g.rng(#tally.tied)]
+                        g.meeting_api.judge(g.meeting,g.round.players,id,chosen)
+                        finish_vote(g,chosen,false)
+                    end
+                    return
+                end
+            end
+        end
+        finish_vote(g,tally.leader,#tally.tied>1)
+        return
+    end
+    local leader,count,tied=nil,0,false
+    for id,n in pairs(totals) do
+        if n>count then leader,count,tied=id,n,false
+        elseif n==count then tied=true end
+    end
+    finish_vote(g,not tied and leader or nil,tied)
+end
+
+local function isolated(g,id)
+    return g.realm and g.realm_api.isolated(g.realm,id)==true
+end
+
+local function physical_strike(g,id,target,reachable)
+    local ok=g.encounter.strike(g.night,id,target,reachable)
+    if ok and g.special and g.night.downed then
+        local available={}
+        for seat,p in ipairs(g.round.players) do
+            available[seat]={role=p.role,alive=p.alive and not isolated(g,seat)}
+        end
+        local victim=g.special_api.intercept(g.special,available,target)
+        if victim~=target then g.night.target,g.night.downed=victim,victim end
+    end
+    return ok
+end
+
+local function move(g,dt)
+    local maf, downed = nil, g.night and g.night.downed
+    for id,p in ipairs(g.round.players) do
+        if p.alive and p.role=="Mafia" and not isolated(g,id) then maf=id end
+        local m=g.moves[id]
+        if p.alive and downed~=id and not isolated(g,id) and g.names[id] and m and g.time-m.at<=Match.INPUT_TTL then
+            local pos=g.positions[id]
+            pos.yaw=m.yaw
+            local previous={x=pos.x,z=pos.z}
+            g.field.move(pos,m.forward,m.strafe,dt*(g.special and g.special_api.speed(g.special,id) or 1))
+            if g.special then g.special_api.restrict(g.special,previous,pos) end
+        end
+    end
+    local copy={}
+    for id,p in ipairs(g.positions) do copy[id]={x=p.x,z=p.z,yaw=p.yaw} end
+    local emp=g.night and g.night.emp_remaining>0 or false
+    local active=g.round.players
+    if downed or g.realm then
+        active={}
+        for id,p in ipairs(g.round.players) do
+            active[id]={alive=p.alive and id~=downed and not isolated(g,id),role=p.role,name=p.name}
+        end
+    end
+    g.field.bot_step(copy,active,dt,g.time,g.night and maf or nil,emp,g.field_patrol)
+    for id,p in ipairs(copy) do if not g.names[id] then g.positions[id]=p end end
+    if g.special and g.night then
+        g.special_api.sync(g.special,g.round.players)
+        local down=g.special_api.tick(g.special,"night",active,g.positions,dt)
+        g.round.corruption=g.special.corruption
+        for _,id in ipairs(down) do
+            local victim=g.special_api.intercept(g.special,active,id)
+            if g.bodies then night_death(g,victim,"Veil hazard")
+            else g.round.players[victim].alive=false end
+            if g.special.veil and victim==id then g.special_api.adjust(g.special,15) end
+            g.revenge_notice=g.round.players[victim].name.." succumbed to a Veil hazard."
+        end
+        g.round.corruption=g.special.corruption
+        if #down>0 and not g.bodies and g.round:check_winner() then
+            phase(g,"ended",0,g.revenge_notice.." "..g.round.winner.." wins.")
+            return
+        end
+    end
+    if g.reference and g.night and g.night.downed then
+        for id,p in ipairs(g.round.players) do
+            if p.alive and p.role=="Doctor" and not isolated(g,id) and not g.names[id] and g.encounter.revive(g.night,id,g.night.downed,
+                g.field.reachable(g.positions,id,g.night.downed,Match.RANGE)) then
+                g.activity[id]=true
+                break
+            end
+        end
+    end
+    if g.night and g.vision then
+        g.trails_api.tick(g.trail_state,dt,g.positions,active)
+        for id,v in pairs(g.vision) do
+            if not active[id].alive then v.on=false end
+            g.vision_api.tick(v,dt)
+            g.trails_api.tick_scan(g.trail_state,id,dt,v.on,g.positions,active,g.field)
+        end
+    end
+    if g.night and g.special and g.night.elapsed>=5 then
+        for id,p in ipairs(active) do
+            if p.alive and not g.names[id] and not isolated(g,id) and (p.role=="Poisoner" or p.role=="Saboteur" or p.role=="Janitor") then
+                if math.floor(g.night.elapsed*2) ~= math.floor((g.night.elapsed-dt)*2) then
+                    g.special_api.intent(g.special,active,g.positions,id,"night",{action="hazard"},false)
+                    g.round.corruption=g.special.corruption
+                end
+            end
+        end
+    end
+    if g.night and maf and not g.names[maf] and g.night.elapsed>=4 then
+        local targets={}
+        for id,p in ipairs(active) do targets[id]={alive=p.alive and g.rules.faction(p.role)~="Mafia"} end
+        targets[maf].alive=true
+        local target=g.field.aim(g.positions,targets,maf,Match.RANGE)
+        if not g.night.used and (target or g.night.elapsed>=13) then
+            if g.encounter.activate(g.night,maf) then g.bot_emp_at=g.night.elapsed end
+        elseif target and g.bot_emp_at and g.night.elapsed-g.bot_emp_at>=1 then
+            physical_strike(g,maf,target,g.field.reachable(g.positions,maf,target,Match.RANGE))
+        end
+    end
+end
+
+local function bot_reports(g)
+    if not g.bodies or not g.night or g.night.emp_remaining>0 then return end
+    local elapsed=g.night.elapsed
+    if elapsed<(g.next_bot_report or 0) then return end
+    g.next_bot_report=elapsed+1
+    local list=g.bodies_api.public_field(g.bodies,g.round.day)
+    for _,p in ipairs(list) do
+        if not p.reported then
+            for id,actor in ipairs(g.round.players) do
+                if not g.names[id] and actor.alive and g.rules.faction(actor.role)=="Town"
+                    and not isolated(g,id) and g.night.downed~=id
+                    and g.bodies_api.report(g.bodies,"night",g.round.day,id,p.id,g.round.players,g.positions,g.field) then break end
+            end
+        end
+    end
+end
+
+local function step(g,dt)
+    local p=g.round.phase
+    g.time=g.time+dt
+    if p=="reveal" then return end
+    if p=="roam" or p=="night" then move(g,dt) end
+    if g.round.phase=="ended" then return end
+    if p=="night" then
+        g.encounter.tick(g.night,dt)
+        lock_mafia_death(g,false)
+        bot_reports(g)
+        g.remaining=g.night.remaining
+    else
+        g.remaining=math.max(0,g.remaining-dt)
+    end
+    if g.remaining>1e-7 then return end
+    if p=="roam" then night(g)
+    elseif p=="night" then dawn(g)
+    elseif p=="dawn" then
+        g.votes,g.skips={},{}
+        if g.meeting then
+            g.meeting_api.begin(g.meeting)
+            for id,p in ipairs(g.round.players) do
+                if p.alive and p.role=="Suppressor" and not g.names[id] then
+                    local target=choose(g,id,"vote")
+                    g.meeting_api.suppress(g.meeting,g.round.players,id,target)
+                end
+            end
+        end
+        if g.audited then
+            phase(g,"discussion",g.flow.DISCUSS,"Discuss what happened. Voting opens when this timer ends.")
+        else phase(g,"vote",Match.VOTE,"Cast your vote before the clock expires.") end
+    elseif p=="discussion" then
+        phase(g,"vote",g.flow.VOTE,"Cast your ballot before voting closes.")
+    elseif p=="vote" then verdict(g)
+    elseif p=="judgement" then
+        g.meeting_api.close(g.meeting)
+        finish_vote(g,nil,true)
+    elseif p=="verdict" then
+        g.round.day=g.round.day+1
+        phase(g,"roam",g.audited and g.flow.GRACE or Match.ROAM,"The surviving guests return to the map.")
+    end
+end
+
+function Match.tick(g,dt)
+    if not finite(dt) or dt<=0 then return end
+    dt=math.min(dt,120)
+    while dt>1e-7 and g.round.phase~="lobby" and g.round.phase~="ended" do
+        local slice=math.min(dt,.1)
+        step(g,slice)
+        dt=dt-slice
+    end
+end
+
+function Match.intent(g,id,msg)
+    local actor=g.round.players[id]
+    if type(msg)~="table" or not actor or not g.names[id] then return false end
+    local action,p=msg.action,g.round.phase
+    if action=="ready" then
+        if g.practice and id==1 and p=="reveal" then
+            phase(g,"roam",g.flow.FIRST_GRACE,"Explore the map. The first night starts soon.")
+            return true
+        end
+        return id==1 and Match.start(g)
+    end
+    if action=="practice_next" and g.practice and g.audited and id==1 then
+        if p=="roam" or p=="dawn" or p=="discussion" then g.remaining=0; return true end
+        return false
+    end
+    if action=="realm_chat" then
+        return g.realm and g.realm_api.private_chat(g.realm,p,g.round.players,id,msg.text,g.time) or false
+    end
+    if action=="revenge" and g.realm then
+        if g.night and g.night.downed==msg.target then return false end
+        local ok=g.realm_api.take_revenge(g.realm,p,g.round.day,g.round.players,id,msg.target)
+        if ok then
+            local victim=g.round.players[msg.target]
+            if g.bodies then night_death(g,msg.target,"Jester revenge") else victim.alive=false end
+            g.revenge_notice="The Jester took revenge on "..victim.name.."."
+            if not g.bodies and g.round:check_winner() then phase(g,"ended",0,g.revenge_notice.." "..g.round.winner.." wins.") end
+        end
+        return ok
+    end
+    if not actor.alive or isolated(g,id) or (g.night and g.night.downed==id) then return false end
+    if action=="report_body" and p=="night" and g.bodies then
+        if g.encounter.blinded(g.night,id) or (g.vision and g.vision[id] and g.vision[id].on) then return false end
+        if not finite(msg.target) or msg.target~=math.floor(msg.target) then return false end
+        if g.bodies_api.aim(g.bodies,g.round.day,id,g.positions,g.field,2.3)~=msg.target then return false end
+        local ok=g.bodies_api.report(g.bodies,p,g.round.day,id,msg.target,g.round.players,g.positions,g.field)
+        if ok then g.report_feedback[id]=(g.report_feedback[id] or 0)+1 end
+        return ok
+    elseif action=="skip_vote" and p=="vote" and g.audited then
+        local living=0
+        for _,guest in ipairs(g.round.players) do if guest.alive then living=living+1 end end
+        if not g.flow.skip_allowed(living) or (g.meeting and g.meeting.suppressed[id]) then return false end
+        g.votes[id],g.skips[id]=nil,true
+        return true
+    end
+    if action=="move" and (p=="roam" or p=="night") then
+        local f,s,y=msg.forward,msg.strafe,msg.yaw
+        if not finite(f) or not finite(s) or not finite(y)
+            or math.abs(f)>1 or math.abs(s)>1 or math.abs(y)>8*math.pi then return false end
+        g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time}
+        g.positions[id].yaw=y
+        return true
+    elseif action=="vision" and p=="night" and g.vision and g.vision[id] then
+        return g.vision_api.toggle(g.vision[id])
+    elseif action=="scan_footprint" and p=="night" and g.vision and g.vision[id] and g.vision[id].on then
+        return g.trails_api.begin_scan(g.trail_state,id,g.positions,g.field)
+    elseif action=="activate" and p=="night" then
+        return g.encounter.activate(g.night,id)
+    end
+    if action=="faction_chat" then
+        return g.special and g.special_api.chat(g.special,g.round.players,id,p,msg.text,g.time) or false
+    end
+    if action=="chat" then
+        if (p~="dawn" and p~="discussion" and p~="vote") or id==g.silenced then return false end
+        local raw=msg.text
+        if type(raw)~="string" or #raw>80 or raw:find("[^ -~]") then return false end
+        local text=raw:match("^%s*(.-)%s*$")
+        if text=="" or (g.chat_at[id] and g.time-g.chat_at[id]<2) then return false end
+        g.chat_at[id]=g.time
+        g.chat[#g.chat+1]={name=actor.name,text=text}
+        if #g.chat>3 then table.remove(g.chat,1) end
+        return true
+    end
+    local target_id=msg.target
+    local target=g.round.players[target_id]
+    if g.special and p=="night" and g.special_api.suppressed(g.special,id) then return false end
+    if g.special and (action=="guess" or action=="hazard" or (action=="card" and actor.role=="Mirage")
+        or (action=="revive" and g.night and g.night.downed~=target_id)) then
+        if p=="night" and g.encounter.blinded(g.night,id) then return false end
+        local reach=target and not isolated(g,target_id) and g.field.reachable(g.positions,id,target_id,Match.CARD_RANGE)
+            and g.field.aim(g.positions,g.round.players,id,Match.CARD_RANGE)==target_id
+        g.special_api.sync(g.special,g.round.players)
+        local ok,out=g.special_api.intent(g.special,g.round.players,g.positions,id,p=="discussion" and "vote" or p,msg,reach,p)
+        g.round.corruption=g.special.corruption
+        if ok and action=="guess" then
+            local victim=out.correct and g.special_api.intercept(g.special,g.round.players,out.victim) or out.victim
+            g.round.players[victim].alive=false
+            g.round.summary=g.round.players[victim].name.." is out after a role guess."
+            if g.round:check_winner() then phase(g,"ended",0,g.round.summary.." "..g.round.winner.." wins.") end
+        elseif ok and g.round:check_winner() then phase(g,"ended",0,g.round.winner.." wins.") end
+        return ok
+    end
+    if action=="judge" and p=="judgement" and g.meeting then
+        if target_id==0 then target_id=nil end
+        local answer=g.meeting_api.judge(g.meeting,g.round.players,id,target_id)
+        if not answer then return false end
+        finish_vote(g,answer.leader,not answer.leader)
+        return true
+    end
+    if not finite(target_id) or target_id~=math.floor(target_id) then return false end
+    local target=g.round.players[target_id]
+    if not target or not target.alive or (p=="night" and isolated(g,target_id)) then return false end
+    if action=="revive" and p=="night" and g.reference then
+        local aim=g.field.aim(g.positions,g.round.players,id,Match.RANGE)==target_id
+        local ok=g.encounter.revive(g.night,id,target_id,
+            aim and g.field.reachable(g.positions,id,target_id,Match.RANGE))
+        if ok then g.activity[id]=true end
+        return ok
+    end
+    if g.night and g.night.downed==target_id then return false end
+    if action=="meeting" and (p=="vote" or p=="discussion") and g.meeting then
+        if g.realm and g.realm_api.detain(g.realm,"vote",g.round.day,g.round.players,id,target_id) then return true end
+        if g.meeting_api.suppress(g.meeting,g.round.players,id,target_id) then return true end
+        local done=g.meeting_api.vigilante(g.meeting,g.round.players,id,target_id)
+        if not done then return false end
+        local victim=g.special and g.special_api.intercept(g.special,g.round.players,target_id) or target_id
+        target=g.round.players[victim]
+        target.alive=false
+        if done.self_eliminated and victim==target_id then actor.alive=false end
+        local summary="Vigilante act: "..target.name.." is out."
+        if done.self_eliminated and victim==target_id then summary=summary.." "..actor.name.." was also eliminated." end
+        g.round.summary=summary
+        if g.round:check_winner() then phase(g,"ended",0,summary.." "..g.round.winner.." wins.") end
+        return true
+    end
+    if action=="strike" and p=="night" then
+        local aimed=g.field.aim(g.positions,g.round.players,id,Match.RANGE)==target_id
+        if not aimed or not g.field.reachable(g.positions,id,target_id,Match.RANGE) then return false end
+        return physical_strike(g,id,target_id,true)
+    elseif action=="card" and p=="night"
+        and ((actor.role=="Doctor" and not g.reference) or
+            (((actor.role=="Detective" and not g.reference) or actor.role=="Tracker" or actor.role=="Witch") and id~=target_id)) then
+        if g.encounter.blinded(g.night,id) or (id~=target_id
+            and not g.field.reachable(g.positions,id,target_id,Match.CARD_RANGE)) then return false end
+        if actor.role=="Doctor" then
+            local accepted=g.encounter.set_protection(g.night,target_id)
+            if accepted then g.activity[id]=true end
+            return accepted
+        end
+        if actor.role=="Detective" then g.activity[id]=true end
+        g.cards[id]=target_id
+        return true
+    elseif action=="vote" and p=="vote" and id~=target_id then
+        g.votes[id]=target_id
+        if g.skips then g.skips[id]=nil end
+        return true
+    end
+    return false
+end
+
+function Match.snapshot(g)
+    local round=g.round
+    local out={phase=round.phase,day=round.day,summary=round.summary,winner=round.winner,
+        remaining=g.remaining,emp_remaining=g.night and g.night.emp_remaining or 0,
+        emp_used=g.night and g.night.used or false,
+        strike_used=g.night and g.night.eliminated or false,
+        strike_blocked=g.night and g.night.blocked or false,
+        players={},private_clues={},chat=g.chat,private_meeting={},silenced=g.silenced,
+        audited=g.audited,body_reports=g.evidence,report_feedback=g.report_feedback,
+        votes_view=(round.phase=="vote" or round.phase=="judgement") and g.votes or nil,
+        skips_view=round.phase=="vote" and g.skips or nil,
+        night_clocks={},
+        bodies=g.bodies and round.phase=="night" and g.bodies_api.public_field(g.bodies,round.day) or nil,
+        max_time=g.night and g.night.duration or nil,
+        realm_views={},isolated={},revenge={},vision_views={},special_views={},
+        special_field=g.night and g.special and g.special_api.field_view(g.special) or nil,
+        corruption=round.phase~="night" and round.corruption or nil,
+        judgement=g.meeting and g.meeting.phase=="judge" and g.meeting.tied or nil,
+        revive_remaining=g.night and g.night.revive_remaining or 0}
+    for id,p in ipairs(round.players) do
+        local pos=g.positions[id]
+        out.players[id]={name=p.name,alive=p.alive,role=p.role,connected=g.names[id]~=nil,downed=g.night and g.night.downed==id or false,x=pos.x,z=pos.z,yaw=pos.yaw}
+        out.private_clues[id]=g.private_clues[id]
+        if g.special then out.special_views[id]=g.special_api.view(g.special,round.players,id,round.phase=="ended") end
+        if g.night and g.vision and g.vision[id] then
+            local vision=g.vision[id]
+            local result,remaining,windup=g.trails_api.scan_view(g.trail_state,id)
+            out.vision_views[id]={on=vision.on, charge=vision.charge, scan=result, scans_left=remaining, windup=windup,
+                prints=vision.on and g.trails_api.view(g.trail_state,id,g.positions,10) or nil}
+        end
+        if g.realm then
+            out.realm_views[id]=g.realm_api.view(g.realm,id)
+            out.isolated[id]=isolated(g,id)
+            out.revenge[id]=g.realm_api.can_revenge(g.realm,round.phase,round.day,id)
+        end
+        if g.audited then out.night_clocks[id]=g.flow.clock_visible(p.role,round.phase) end
+        if g.meeting and (round.phase=="discussion" or round.phase=="vote" or round.phase=="judgement") then
+            out.private_meeting[id]=g.meeting_api.private_ballots(g.meeting,round.players,id,g.votes,g.skips)
+        end
+    end
+    if g.audited then
+        out.living=0
+        for _,player in ipairs(round.players) do if player.alive then out.living=out.living+1 end end
+        out.skip_allowed=round.phase=="vote" and g.flow.skip_allowed(out.living)
+    end
+    return out
+end
+return Match

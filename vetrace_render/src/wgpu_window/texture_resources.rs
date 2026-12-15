@@ -8,12 +8,14 @@ pub(super) enum MaterialTextureFallback {
     Normal,
 }
 
-pub(super) fn upload_texture_asset(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, texture: &TextureAsset, srgb: bool) -> GpuTextureResource {
-    if srgb {
-        GpuTextureResource::from_rgba8_srgb(device, queue, label, texture.width, texture.height, &texture.rgba8)
-    } else {
-        GpuTextureResource::from_rgba8_linear(device, queue, label, texture.width, texture.height, &texture.rgba8)
-    }
+pub(super) fn upload_texture_asset(
+    device: &wgpu::Device, queue: &wgpu::Queue, label: &str, texture: &TextureAsset,
+    srgb: bool, material_mips: bool,
+) -> GpuTextureResource {
+    let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
+    GpuTextureResource::from_rgba8_with_format(
+        device, queue, label, texture.width, texture.height, &texture.rgba8, format, material_mips,
+    )
 }
 
 pub(super) fn material_texture_layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {

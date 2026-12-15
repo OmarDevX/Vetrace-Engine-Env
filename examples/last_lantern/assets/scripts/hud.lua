@@ -1,0 +1,366 @@
+local Hud = {}
+local LABEL, BUTTON = "vetrace.ui.label", "vetrace.ui.button"
+local PANEL = "vetrace.ui.panel"
+local function role_name(role) return role=="Town" and "Civilian" or role end
+local headings = {
+    reveal = "ROLE ASSIGNMENT", roam = "FREE ROAM", night = "LIGHTS OUT",
+    dawn = "FIRST LIGHT", discussion = "DISCUSSION", vote = "AT THE TABLE", verdict = "THE VERDICT",
+    ended = "ROUND COMPLETE", judgement = "TIEBREAK",
+}
+
+function Hud.actor(name)
+    return assert(Scene.find_by_name(name), "Missing scene actor: " .. name)
+end
+
+function Hud.component(actor, id)
+    return assert(actor:get_component(id), "Missing scene component: " .. id)
+end
+
+local function write(self, name, value)
+    local data = self.labels[name]
+    if data.text ~= value then data.text = value end
+end
+
+local function button(actor, title, enabled)
+    local data = Hud.component(actor, BUTTON)
+    data.text, data.enabled = title, enabled==true
+end
+
+local function hide_button(actor, hidden)
+    Hud.component(actor, "vetrace.render.material").alpha = hidden and 0 or 1
+    local style = Hud.component(actor, "vetrace.ui.visual_style")
+    style.border_alpha = hidden and 0 or 0.5
+    style.shadow_alpha = hidden and 0 or 0.3
+end
+
+function Hud.menu(self)
+    if self.role_page==1 then return self.rules.advanced_roles end
+    if self.role_page==2 then return self.rules.realm_roles end
+    if self.role_page==3 then return {table.unpack(self.rules.extra_roles,1,4)} end
+    if self.role_page==4 then return {table.unpack(self.rules.extra_roles,5,6)} end
+    return self.rules.roles
+end
+
+function Hud.ready(self)
+    self.seats, self.labels, self.table_widgets = {}, {}, {}
+    for index = 1, #self.rules.guests do
+        local actor = Hud.actor("Seat " .. index)
+        self.seats[index] = actor
+        self.table_widgets[#self.table_widgets + 1] = actor
+    end
+    for _, name in ipairs({ "phase", "heading", "status", "role", "hint", "evidence", "controls",
+        "field clock", "field status", "field target", "crosshair", "blackout" }) do
+        local actor = Hud.actor("HUD " .. name)
+        self.labels[name] = Hud.component(actor, LABEL)
+    end
+    self.action, self.skip = Hud.actor("Primary action"), Hud.actor("Secondary action")
+    self.table_widgets[#self.table_widgets + 1] = self.action
+    self.table_widgets[#self.table_widgets + 1] = self.skip
+    self.table_panel = Hud.component(Hud.actor("Round console"), PANEL)
+    self.table_style = Hud.component(Hud.actor("Round console"), "vetrace.ui.visual_style")
+    self.field_panel = Hud.component(Hud.actor("Field console"), PANEL)
+    self.black_panel = Hud.component(Hud.actor("Blackout screen"), PANEL)
+    self.tint_panel = Hud.component(Hud.actor("Feedback tint"), PANEL)
+    self.props_actors={}
+    for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
+    self.illusion_actor=Hud.actor("Veil illusion")
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.9.2"
+end
+
+function Hud.props(self,field,illusion)
+    for i,actor in ipairs(self.props_actors) do
+        local item=i<=4 and field and field.spots[i] or (i>=5 and field and field.clouds[i-4])
+        if item then
+            local m=Hud.component(actor,"vetrace.render.material")
+            if i>=5 then
+                if item.armed==false or (item.armed==nil and item.remaining==nil) then
+                    actor:set_scale(.28,.36,.28)
+                    m.base_color.x,m.base_color.y,m.base_color.z=.58,.88,.62
+                else
+                    actor:set_scale(item.radius*2,.035,item.radius*2)
+                    m.base_color.x,m.base_color.y,m.base_color.z=.55,.14,.73
+                end
+            elseif item.locked then
+                actor:set_scale(.78,1.2,.78)
+                m.base_color.x,m.base_color.y,m.base_color.z=.68,.19,.21
+            else
+                actor:set_scale(.45,.18,.45)
+                m.base_color.x,m.base_color.y,m.base_color.z=.53,.35,.10
+            end
+            actor:set_translation(item.x,i>=5 and .03 or (item.locked and .6 or .1),item.z)
+        else actor:set_translation(0,-45,0) end
+    end
+    local ghost=illusion and illusion.decoy
+    self.illusion_actor:set_translation(ghost and ghost.x or 0,ghost and .8 or -45,ghost and ghost.z or 0)
+end
+
+function Hud.field(self, on)
+    for _, actor in ipairs(self.table_widgets) do hide_button(actor, on) end
+    self.table_panel.alpha = on and 0 or 0.96
+    self.table_style.border_alpha = on and 0 or 0.5
+    self.table_style.shadow_alpha = on and 0 or 0.3
+    self.field_panel.alpha = on and 0.92 or 0
+    if on then
+        for _, name in ipairs({ "heading", "status", "role", "hint", "evidence", "controls" }) do write(self, name, "") end
+        for _, seat in ipairs(self.seats) do button(seat, "", false) end
+        button(self.action, "", false)
+        button(self.skip, "", false)
+    else
+        for _, name in ipairs({ "field clock", "field status", "field target", "crosshair", "blackout" }) do
+            write(self, name, "")
+        end
+        self.black_panel.alpha = 0
+        self.tint_panel.alpha = 0
+    end
+end
+
+function Hud.table(self)
+    Hud.field(self, false)
+    local round = self.round
+    local phase = round and round.phase
+    write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "OFFLINE PLAYTEST   /   09")
+    write(self, "heading", phase and headings[phase] or "Take a seat.")
+    write(self, "status", round and round.summary or "Six guests. One Mafia. Pick a role or take a random seat.")
+    write(self, "controls", "1-6  select seat     /     ENTER  confirm     /     SPACE  pass")
+    local hint, evidence = "", ""
+    local action, skip = "Deal random role", "—"
+    local action_enabled, skip_enabled, valid = true, false, {}
+    if not round then
+        hint = (({[0]="CLASSIC ROLES","MEETING ROLES","REALM ROLES","VEIL PRACTICE","OBJECT PRACTICE"})[self.role_page or 0]) ..
+            "  /  Tab role pages  /  R Tracker  /  M sound  /  F9 "
+            ..(self.graphics_baseline and "restore quality" or "performance mode")
+        skip, skip_enabled = "Play Tracker", true
+        for i, actor in ipairs(self.seats) do
+            local menu=Hud.menu(self)
+            local title = i <= #menu and (i .. "   " .. role_name(menu[i]))
+                or ((i==5 and "5   Host LAN") or (i==6 and "6   Join LAN") or "—")
+            button(actor, title, i<=#menu or i>=5)
+        end
+        write(self, "role", "LOCAL GAME   /   FIVE CPU GUESTS")
+    else
+        local player = round.players[1]
+        write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
+        for _, id in ipairs(phase=="judgement" and round.judge_targets or round:targets(1,phase)) do valid[id] = true end
+        for id, actor in ipairs(self.seats) do
+            local guest = round.players[id]
+            local known = phase == "ended" and (" / " .. role_name(guest.role)) or ""
+            local state = not guest.alive and "  OUT" or (self.picked == id and "  *" or "")
+            button(actor, id .. "  " .. guest.name .. state .. known, valid[id] == true)
+        end
+        if phase == "reveal" then
+            local descriptions = {
+                Mafia = "At night, get close and aim to strike. G activates a blackout for cover.",
+                Doctor = "At night, aim at a downed guest up close and press T before their revive timer expires.",
+                Detective = "Press F at night for charge-limited vision that reveals anonymous footsteps.",
+                Town = "Explore before night. Watch the guests and vote out the Mafia.",
+                Tracker = "At night, aim and press E to mark a guest. At dawn you'll learn if they acted.",
+            }
+            hint, action = descriptions[player.role] or self.rules.role_help[player.role], "Enter the map"
+        elseif phase == "dawn" then
+            evidence = round.private_report and ("PRIVATE CHECK: " .. round.private_report) or ""
+            hint, action = "Listen to the other guests and decide who to vote for.", "Open discussion"
+        elseif phase == "vote" then
+            local lines = {}
+            for _, report in ipairs(round.reports) do
+                if report.voter~=round.silenced then
+                    lines[#lines + 1] = round.players[report.voter].name .. " suspects " .. round.players[report.target].name
+                end
+            end
+            evidence = table.concat(lines, "   /   ")
+            hint = round.private_report and ("PRIVATE CHECK: " .. round.private_report)
+                or "Most votes wins. A tie lets everyone stay."
+            if player.role=="Suppressor" or player.role=="Vigilante" or player.role=="Detainer" then
+                hint="Pick a seat. E uses your role ability; Enter submits a regular ballot."
+            end
+            action = self.picked and ("Vote " .. round.players[self.picked].name) or "Continue"
+            action_enabled, skip_enabled = not next(valid) or self.picked ~= nil, next(valid) ~= nil
+            if skip_enabled then skip = "Abstain" end
+        elseif phase == "judgement" then
+            local lines={}
+            for _, row in ipairs(round.meeting_api.private_ballots(round.meeting,round.players,1) or {}) do
+                lines[#lines+1]=round.players[row.voter].name.." → "..round.players[row.target].name
+                    ..(row.counted and "" or " (suppressed)")
+            end
+            hint,evidence="Pick a tied guest or pass. These ballots are visible only to you.",table.concat(lines," / ")
+            action=self.picked and ("Decide: "..round.players[self.picked].name) or "Pick a tied guest"
+            action_enabled,skip_enabled,skip=self.picked~=nil,true,"Pass tie"
+        elseif phase == "verdict" then
+            hint, action = "Explore the map again before night.", "Return to the map"
+        elseif phase == "ended" then
+            hint, action = round.winner .. " wins. All roles are revealed below.", "Play again"
+        end
+    end
+    write(self, "hint", hint)
+    write(self, "evidence", evidence)
+    button(self.action, action, action_enabled)
+    button(self.skip, skip, skip_enabled)
+    self.valid, self.action_enabled, self.skip_enabled = valid, action_enabled, skip_enabled
+end
+
+function Hud.update_field(self, seconds, emp, blind, hint, target, role, effect, caption, vision, show_clock)
+    local phase = self.stage
+    local clock = seconds and string.format("%s IN  %02ds",
+        (phase=="roam" or phase=="lan_roam") and "NIGHT" or "DAWN",math.ceil(seconds)) or "NIGHT"
+    self.black_panel.alpha = vision and .65 or (blind and 1 or 0)
+    if effect and not blind then
+        local tint = self.tint_panel
+        if self.last_tint_color ~= effect.color then
+            self.last_tint_color = effect.color
+            tint.background.x, tint.background.y, tint.background.z = table.unpack(effect.color)
+        end
+        if math.abs(tint.alpha - effect.pulse)>.0001 then tint.alpha = effect.pulse end
+    else self.tint_panel.alpha = 0 end
+    local status = hint
+    if self.camera_paused then status = "Pointer released. Click to resume looking." end
+    if vision then
+        write(self,"blackout","")
+    elseif blind then
+        write(self,"blackout",caption or (show_clock==false and "EMP BLACKOUT" or ("EMP BLACKOUT   /   "..math.ceil(emp).."s")))
+        if not caption then target="" end
+    else
+        write(self, "blackout", "")
+    end
+    if self.round then write(self, "phase", "DAY " .. self.round.day .. "   /   " .. headings[phase]) end
+    local private_role = role or (self.round and self.round.players[1].role)
+    write(self, "field clock", clock .. (emp>0 and (show_clock==false and "     /     EMP ACTIVE" or ("     /     EMP  "..math.ceil(emp).."s")) or "")
+        .. (private_role and ("     /     " .. string.upper(role_name(private_role))) or ""))
+    write(self, "field status", status)
+    write(self, "field target", target or "")
+    write(self, "crosshair", blind and "" or ((target and target ~= "") and "×" or "+"))
+end
+
+function Hud.address(self, mode, address, problem)
+    Hud.field(self, false)
+    write(self, "phase", "PRIVATE LAN   /   SETUP")
+    write(self, "role", "TRUSTED LOCAL NETWORK ONLY")
+    write(self, "heading", mode == "host" and "Host a LAN match" or "Join a LAN match")
+    write(self, "status", "Address: " .. (address == "" and "127.0.0.1:28842 (default)" or address) .. "  |")
+    write(self, "hint", problem or (mode == "host"
+        and "Use this PC’s private IPv4 and a port. 127.0.0.1 is for this PC only."
+        or "Use the address shown on the host’s lobby. IPv4 addresses only."))
+    write(self, "evidence", "Example: 192.168.1.25:28842")
+    write(self, "controls", "TYPE  address   /   BACKSPACE  delete   /   ENTER  connect   /   ESC  back")
+    for _, seat in ipairs(self.seats) do button(seat, "—", false) end
+    button(self.action, mode == "host" and "Open lobby" or "Connect", true)
+    button(self.skip, "Back", true)
+end
+
+function Hud.lan_table(self, lan, view, seat)
+    Hud.field(self, false)
+    local phase = view and view.phase or "lobby"
+    write(self, "phase", (lan.practice and "ROLE PRACTICE   /   " or "PRIVATE LAN   /   ") .. string.upper(phase))
+    local role = view and view.role
+    write(self, "role", role and ("YOUR ROLE   /   " .. string.upper(role_name(role))
+        .. (view.realm and view.realm.victory and "   /   PERSONAL WIN" or "")) or ("LAN   /   " .. string.upper(lan.mode)))
+    write(self, "heading", phase == "lobby" and "LAN lobby" or (headings[phase] or "LAN lobby"))
+    local headline = "Address: " .. lan.link.address
+    if not view then
+        headline = headline .. "   /   Waiting for host..."
+    elseif phase ~= "lobby" then
+        headline = view.summary or ""
+    end
+    write(self, "status", headline)
+    local hint = "Both players can use voice or text outside the game during this build."
+    local evidence = view and view.clue and ("PRIVATE CHECK: " .. view.clue) or ""
+    local action, enabled = lan.mode == "host" and "Start match" or "Waiting for host", false
+    local valid = {}
+    local count = 0
+    for _, guest in ipairs(view and view.players or {}) do if guest.connected then count = count + 1 end end
+    if phase == "lobby" then
+        hint = "Share the address with a friend on your LAN. " .. count .. "/6 humans connected; empty seats use bots."
+        if lan.map_problem then hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining." end
+        enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
+    elseif phase=="reveal" then
+        hint=self.rules.role_help[role] or "Learn your role before entering the map."
+        action,enabled="Enter the map",lan.practice
+    elseif phase=="discussion" or phase=="vote" then
+        local me = view.players[seat]
+        for i, other in ipairs(view.players) do
+            valid[i] = me and me.alive and i ~= seat and other.alive
+        end
+        if phase=="discussion" then
+            hint="Discuss for "..math.ceil(view.remaining or 0).."s. Press T to talk. Ballots open afterward."
+            action,enabled=lan.practice and "Open voting" or "Discussion",lan.practice
+        else
+            hint="Voting closes in "..math.ceil(view.remaining or 0).."s. Press T to talk."
+            if view.my_skip then hint=hint.." You voted to skip."
+            elseif view.my_vote and view.players[view.my_vote] then hint=hint.." Your ballot: "..view.players[view.my_vote].name.."." end
+            enabled=lan.picked~=nil and valid[lan.picked]==true
+            action=enabled and ("Vote "..view.players[lan.picked].name) or "Pick a guest"
+        end
+    elseif phase == "judgement" then
+        for _,id in ipairs(view.judgement or {}) do valid[id]=true end
+        enabled=lan.picked and valid[lan.picked] or false
+        action=enabled and ("Decide: "..view.players[lan.picked].name) or "Waiting for Judge"
+        hint=view.judgement and "Choose a tied guest or press Space to pass." or "The Judge is deciding."
+    elseif phase == "ended" then
+        hint = (view.winner or "Unknown faction") .. " wins. The host can restart."
+        action = lan.mode == "host" and "Play again" or "Waiting for host"
+        enabled = lan.mode == "host" and count >= (lan.practice and 1 or 2)
+    else
+        hint = "Continuing in " .. math.ceil(view.remaining or 0) .. "s."
+        if phase=="dawn" then
+            hint="Review the night's reports. The discussion opens in "..math.ceil(view.remaining or 0).."s."
+            action,enabled=lan.practice and "Start discussion" or "Waiting",lan.practice
+        else action="Waiting" end
+    end
+    for i, actor in ipairs(self.seats) do
+        local guest = view and view.players[i]
+        local title = guest and (i .. "  " .. guest.name) or "—"
+        if guest and phase == "lobby" then
+            title = title .. (guest.connected and " / Player" or " / Bot")
+        elseif guest then
+            if not guest.alive then title = title .. "  OUT" end
+            if phase == "ended" and guest.role then title = title .. " / " .. role_name(guest.role) end
+            if lan.picked == i then title = title .. "  *" end
+        end
+        button(actor, title, valid[i] == true)
+    end
+    if view and (phase=="vote" or phase=="discussion") and view.role=="Harbinger" then
+        hint="Q cycles guesses; E submits one for the selected guest. Guess: "
+            ..role_name(self.rules.reference_roster[lan.guess or 1]).." / Energy "..(view.special and view.special.energy or 0)
+    end
+    if view and view.special and view.special.won then hint="Bodyguard personal win. Your charge survived." end
+    if view and view.corruption and view.corruption>0 then headline=headline.."  /  Corruption "..view.corruption.."%" end
+    write(self,"status",headline)
+    if view and view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote") then
+        hint="You are silenced at this meeting. You can still vote."
+    elseif view and (phase=="discussion" or phase=="vote") and (view.role=="Vigilante" or view.role=="Suppressor" or view.role=="Detainer") then
+        hint="Pick a seat and use E for your role ability."
+            ..(phase=="vote" and " Enter submits your ballot." or " Ballots open after discussion.")
+    end
+    if view and view.ballots then
+        local list={}
+        for _,row in ipairs(view.ballots) do
+            local target=row.skip and "Skip" or view.players[row.target].name
+            list[#list+1]=view.players[row.voter].name.." → "..target..(row.counted and "" or " (suppressed)")
+        end
+        if phase=="vote" or phase=="judgement" then
+            evidence="JUDGE ONLY: "..(#list>0 and table.concat(list," / ") or "No ballots yet.")
+        end
+    end
+    if view and view.body_reports and (phase=="discussion" or phase=="vote") and evidence=="" then
+        evidence=view.body_reports.summary
+    end
+    if view and view.chat and #view.chat > 0 then
+        local newest = view.chat[#view.chat]
+        if evidence ~= "" then hint = hint .. "  " .. evidence end
+        evidence = newest.name .. ": " .. newest.text
+    end
+    if lan.draft ~= nil then evidence = "CHAT: " .. lan.draft .. " |  ENTER sends / ESC cancels" end
+    write(self, "hint", hint)
+    write(self, "evidence", evidence)
+    write(self, "controls", "1-6  select guest   /   ENTER  confirm   /   ESC  leave   /   F9 "
+        ..(self.graphics_baseline and "restore quality" or "performance mode"))
+    button(self.action, action, enabled)
+    button(self.skip,phase=="vote" and view.skip_allowed and "Skip vote"
+        or (lan.practice and "Return to menu" or "Leave LAN"),true)
+    lan.valid, lan.can_confirm = valid, enabled
+end
+
+function Hud.lan_clock(self, view)
+    local mode=self.lan and self.lan.practice and "PRACTICE" or "LAN"
+    write(self,"phase",mode.."   /   DAY "..(view.day or 1).."   /   "..headings[view.phase])
+end
+
+return Hud

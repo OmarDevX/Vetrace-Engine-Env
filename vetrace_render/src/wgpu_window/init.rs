@@ -137,6 +137,7 @@ impl WgpuRenderer {
                 texture_cache_revisions: HashMap::new(),
                 baked_lightmap_texture: None,
                 geometry_buffer_cache: HashMap::new(),
+                cpu_geometry_cache: CpuGeometryCache::default(),
                 scene_draw_cache: HashMap::new(),
                 scene_cache_frame: 0,
             },
