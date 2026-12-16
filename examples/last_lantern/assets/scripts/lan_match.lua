@@ -1,5 +1,6 @@
 -- LAN match authority. Snapshots are host-internal; use Lan.project before sending.
-local Match = { ROAM=28, DAWN=7, VOTE=20, VERDICT=6, RANGE=2.3, CARD_RANGE=4.2, INPUT_TTL=.45 }
+local Match = { ROAM=28, DAWN=7, VOTE=20, VERDICT=6, RANGE=2.3, CARD_RANGE=4.2, INPUT_TTL=.45,
+    CRAWL_SPEED=.3 } -- movement multiplier while wounded (downed)
 
 local function finite(n)
     return type(n)=="number" and n==n and math.abs(n)<math.huge
@@ -426,11 +427,13 @@ local function world_use(g,id,kind,target)
 end
 
 local function active_speed(g,id)
-    return (g.special and g.special_api.speed(g.special,id) or 1)
+    return (g.night and g.night.downed==id and Match.CRAWL_SPEED or 1)
+        *(g.special and g.special_api.speed(g.special,id) or 1)
         *(g.night and g.banana and not perk(g,id,"sure_footing") and g.banana_api.speed(g.banana,id,g.time) or 1)
 end
 
 function Match.activate(g,id)
+    if perk(g,id,"cold_blood") then return false end
     local ok=g.encounter.activate(g.night,id)
     if ok and perk(g,id,"overcharge") then
         g.night.emp_remaining=math.min(g.perks_api.OVERCHARGE_EMP,g.night.remaining)
@@ -450,8 +453,13 @@ local function physical_strike(g,id,target,reachable)
         if victim~=target then g.night.target,g.night.downed=victim,victim end
     end
     local downed=ok and g.night.downed
-    if downed and perk(g,downed,"steady_pulse") then
-        g.night.revive_remaining=math.min(g.perks_api.STEADY_PULSE_REVIVE,g.night.remaining)
+    if downed then
+        -- Wounded window: Cold Blood skips it, Steady Pulse stretches it.
+        local bleed=g.night.revive_remaining
+        if perk(g,id,"cold_blood") then bleed=0
+        elseif perk(g,downed,"steady_pulse") then bleed=g.perks_api.STEADY_PULSE_REVIVE end
+        g.night.revive_remaining=math.min(bleed,g.night.remaining)
+        if bleed==0 then lock_mafia_death(g,false) end
     end
     return ok
 end
@@ -463,7 +471,7 @@ local function move(g,dt)
             if g.names[id] then human_mafia=true else maf=maf or id end
         end
         local m=g.moves[id]
-        if p.alive and downed~=id and not isolated(g,id) and not hidden(g,id) and g.names[id] and m and g.time-m.at<=Match.INPUT_TTL then
+        if p.alive and not isolated(g,id) and not hidden(g,id) and g.names[id] and m and g.time-m.at<=Match.INPUT_TTL then
             local pos=g.positions[id]
             pos.yaw=m.yaw
             local previous={x=pos.x,z=pos.z}
@@ -613,8 +621,8 @@ local function shoot(g,id,target)
         g.ranged_api.make_noise(g.ranged,pos.x,pos.z,area,g.time)
         return "misfire"
     end
-    if not physical_strike(g,id,target,true) then return nil end
-    g.night.cause="Gunshot"
+    g.night.cause="Gunshot" -- set first: Cold Blood records the body inside the strike
+    if not physical_strike(g,id,target,true) then g.night.cause=nil; return nil end
     g.ranged_api.make_noise(g.ranged,pos.x,pos.z,area,g.time)
     return "hit"
 end
@@ -722,6 +730,16 @@ function Match.intent(g,id,msg)
             if not g.bodies and g.round:check_winner() then phase(g,"ended",0,g.revenge_notice.." "..g.round.winner.." wins.") end
         end
         return ok
+    end
+    if action=="move" and g.night and g.night.downed==id and actor.alive and not isolated(g,id) then
+        -- Wounded guests crawl; everything else waits for a Doctor or dawn.
+        local f,s,y=msg.forward,msg.strafe,msg.yaw
+        if not finite(f) or not finite(s) or not finite(y)
+            or math.abs(f)>1 or math.abs(s)>1 or math.abs(y)>8*math.pi then return false end
+        g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time,move_id=msg.move_id,elapsed=0}
+        g.positions[id].yaw=y
+        if g.lamps then g.lamps[id]=nil end
+        return true
     end
     if not actor.alive or isolated(g,id) or (g.night and g.night.downed==id) then return false end
     if action=="world_use" and (p=="roam" or p=="night") then

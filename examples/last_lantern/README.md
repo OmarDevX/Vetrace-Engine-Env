@@ -98,12 +98,17 @@ Each guest equips one perk per faction before a match. At the main menu, **P** c
 | Town | Calm Mind | Mirage fear builds on you at half the usual rate. |
 | Mafia | Long Reach | Your strike reaches 3.0m instead of 2.3m. |
 | Mafia | Overcharge | A blackout you trigger lasts 12s instead of 8s. |
+| Mafia | Cold Blood | Your strike or shot kills outright, with no wounded window, but you can't trigger the blackout. Humans only; bots never draw it. |
 | Mafia | Hair Trigger | Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire. A misfire is still heard and blocks aiming for 4s. |
 | Mafia, Veil | Clean Gloves | Doors, lockers and hazards you touch keep no handprints. |
 | Veil | Soft Soles | You leave no footprints for the Detective. |
 | Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
 
 Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
+
+## Wounded guests
+
+A strike or shot that isn't blocked leaves its target wounded. They have 10 seconds (15 with Steady Pulse) for a Doctor to revive them before they bleed out, and see the countdown themselves. A wounded human can crawl with **WASD** at 30% speed, toward help or out of sight, but can't use the flashlight, doors, lockers or abilities. The body lies where they stopped. Cold Blood attacks skip the wounded state entirely.
 
 ## Aimed shots
 

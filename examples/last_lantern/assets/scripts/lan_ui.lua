@@ -273,6 +273,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local forward,strafe=0,0
     if controls and not hiding then forward,strafe=dir("W","S"),dir("D","A") end
     local can_move=own.alive and not own.downed and not realm.isolated and not hiding
+    local crawling=own.alive and own.downed and not realm.isolated and not hiding
+    if own.downed then lan.lamp_on=false end
     local lamp_press=can_move and controls and not view.emp_active and Input.key_pressed("F")
     if lamp_press then lan.lamp_on=not lan.lamp_on end
     local report_press=controls and Input.key_pressed("B")
@@ -282,7 +284,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local poses, camera=view.players,own
     local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe,
         lamp=lan.lamp_on==true,pitch=lan.client_pitch}
-    if can_move and (lan.mode=="host" or lan.move_in<=1e-7 or instant
+    if (can_move or crawling) and (lan.mode=="host" or lan.move_in<=1e-7 or instant
         or forward~=lan.move_forward or strafe~=lan.move_strafe) then
         if lan.mode=="join" then net_input.move_id=api.command(lan.motion,lan.time-dt) end
         send(lan,seat,"move",nil,net_input)
@@ -294,7 +296,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         poses=api.presentation(lan.motion,view,lan.time)
         camera=api.predict(lan.motion,lan.map_field,view,own,lan.time,dt,{
             yaw=lan.client_yaw,forward=forward,strafe=strafe,speed=view.move_speed or 1,
-            spots=view.field and view.field.spots},can_move)
+            spots=view.field and view.field.spots},can_move or crawling)
     end
     local target=not hiding and not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
     if aim_press then
@@ -393,7 +395,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: 1–6 picks a living guest. Tab turns the page."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
-    elseif own.downed then hint=string.format("Downed. A Doctor can revive you for %.0fs.",view.revive_remaining or 0)
+    elseif own.downed then hint=string.format("Wounded. A Doctor can revive you for %.0fs.   /   WASD crawl",view.revive_remaining or 0)
     elseif not own.alive then hint=spectator and ("Spectating "..spectator.."   /   Q/E switch guest")
         or "Eliminated. Waiting for visible living players."
     elseif night and view.role == "Mafia" then
@@ -402,6 +404,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         elseif aiming then hint = string.format("Aiming at %s   %.1fs   /   Keep them in your sights   /   Q cancel",
             aiming.name,view.aim.remaining)
         elseif emp > 0 then hint = "EMP active. Aim at a nearby guest and press E or click.   /   Q aims a loud shot"
+        elseif view.perk=="cold_blood" then hint = "E strikes up close. Q aims a loud shot. Cold Blood: no blackout, no survivors."
         else hint = "E strikes up close. Q aims a loud shot. G deploys one optional EMP." end
     elseif night and view.role == "Doctor" then hint = "Aim up close at a downed guest and press T to revive."
     elseif night and view.role=="Bodyguard" then

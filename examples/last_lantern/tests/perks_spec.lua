@@ -2,7 +2,7 @@ local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Perks=m("perks")
 
 -- Catalog and loadout rules.
-assert(#Perks.choices("Town")==3 and #Perks.choices("Mafia")==4 and #Perks.choices("Veil")==3)
+assert(#Perks.choices("Town")==3 and #Perks.choices("Mafia")==5 and #Perks.choices("Veil")==3)
 assert(#Perks.choices("Neutral")==0)
 local loadout=Perks.default_loadout()
 assert(loadout.Town=="steady_pulse" and loadout.Mafia=="long_reach" and loadout.Veil=="clean_gloves")
@@ -18,6 +18,7 @@ assert(Perks.resolve({Town="x"},"Neutral")==nil)
 local rolls={}
 for i=1,3 do rolls[Perks.resolve(nil,"Town",function() return i end)]=true end
 assert(rolls.steady_pulse and rolls.sure_footing and rolls.calm_mind,"bots draw from the whole faction list")
+for i=1,5 do assert(Perks.resolve(nil,"Mafia",function(n) return math.min(i,n) end)~="cold_blood","bots never draw Cold Blood") end
 
 -- Wire format: the client accepts only well-formed loadouts.
 local Lan=m("lan_session")
