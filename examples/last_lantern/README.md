@@ -33,7 +33,7 @@ Midnight Mall imports [**Shopping Mall Interior** by **vinish.dev**](assets/mode
 
 Midnight Mall uses its own offline Cycles bake: rectangular light sources with warm storefront and cool atrium pools, up to four diffuse bounces, and a short-range ambient-occlusion pass. The source model, collision, texture UVs, and triangle positions are preserved. A separate UV2 atlas stores RGB light plus AO. Static surfaces do not need a screen-space AO pass; moving guests still use realtime lighting and shadows. Night reduces the baked contribution, EMP retains its gameplay behavior, and F9 keeps the bake while reducing realtime shadow cost. Watch Room and Signal Yard keep their lighting.
 
-To rebake after editing the mall fixtures, run `sh examples/last_lantern/tools/bake_mall_lightmap.sh` with Blender 4.3+ and Python with NumPy, SciPy, Pillow and xatlas 0.0.11. Normal play never runs the bake. If the optional derived asset is missing, the game loads the original model and its prior lighting.
+To rebake after editing the mall fixtures, run `sh examples/last_lantern/tools/blender/bake_mall_lightmap.sh` with Blender 4.3+ and Python with NumPy, SciPy, Pillow and xatlas 0.0.11. Normal play never runs the bake. If the optional derived asset is missing, the game loads the original model and its prior lighting.
 
 ## v0.9 rendering pass
 
@@ -140,7 +140,7 @@ A strike or shot that isn't blocked leaves its target wounded. They have 10 seco
 
 At night the Mafia can press **Q** to aim at a guest up to 14m away in clear sight. Keep them inside your sights for 1.5 seconds and the shot fires; **Q** again cancels. Losing sight, the target hiding, or either of you being detained or downed drops the aim. The shot is the night's single attack, so the Doctor's protection and revive window and the Bodyguard's interception all still apply.
 
-Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hears it, but the notice never names the shooter. A body left by a shot records the cause as **Gunshot** for reports and the Detective's autopsy. Bot Mafia fall back to a shot late in the night when nobody is in strike range. Values live in `assets/scripts/ranged.lua`; `tools/generate_gunshot.py` rebuilds the sound.
+Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hears it, but the notice never names the shooter. A body left by a shot records the cause as **Gunshot** for reports and the Detective's autopsy. Bot Mafia fall back to a shot late in the night when nobody is in strike range. Values live in `assets/scripts/ranged.lua`; `tools/generate_audio.lua` rebuilds the sound (see [Authoring tools](#authoring-tools)).
 
 ## Private LAN
 
@@ -155,13 +155,26 @@ Use only a trusted network. The preview uses private IPv4 UDP, with no public ma
 From the Vetrace root:
 
 ```sh
-(cd examples/last_lantern && for spec in tests/*spec.lua; do lua "$spec" || exit; done)
+cargo run --locked -p vetrace_scripting_lua --bin vetrace-tool -- test examples/last_lantern
 cargo run --locked -p vetrace_player --no-default-features --features audio_backend,gltf -- --validate-only examples/last_lantern
 cargo run --locked -p vetrace_player --no-default-features --features audio_backend,gltf -- --headless --max-frames 4 examples/last_lantern
 cargo test --locked -p vetrace_runtime --no-default-features --features gltf --test last_lantern
 ```
 
-The native test also runs every Lua spec through the engine's spec runner, so `cargo test` covers them; the `lua` loop above is a quick alternative when a Lua 5.4 interpreter is installed. Project files are under `examples/last_lantern`, with a native integration test under `vetrace_runtime/tests`.
+`vetrace-tool test` runs every Lua spec in `tests/`. The native test runs them too, and also checks that the authoring tools still reproduce the committed scenes, mall layout and sounds. Project files are under `examples/last_lantern`, with a native integration test under `vetrace_runtime/tests`.
+
+## Authoring tools
+
+Generated content is rebuilt by Lua scripts in `tools/`, run headless by the engine's [`vetrace-tool`](../../docs/LUA_TOOLS.md) (no Python needed). Build it once with `cargo build --release -p vetrace_scripting_lua --bin vetrace-tool`, then from the Vetrace root:
+
+| Command | Rebuilds |
+|---|---|
+| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel and the door/locker nodes. Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/build_midnight_mall_collision.lua` | `assets/maps/midnight_mall.json` (obstacles from the mall GLB, plus patrol routes, zones and seats) |
+| `vetrace-tool run examples/last_lantern tools/generate_audio.lua [out_dir] [cue...]` | The ten procedural sound cues in `assets/audio` |
+| `vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout` | `assets/characters/guest-N.glb` from the KayKit pack |
+
+Every tool edits in place, so running one on up-to-date assets changes nothing. The two scripts in `tools/blender/` are the exception: Blender can only be scripted in Python, so the mall lightmap bake and the Watch Room furniture GLB still need Blender (and, for the bake, Python with NumPy, SciPy, Pillow and xatlas). Normal play needs neither.
 
 ## Built on the engine
 
@@ -169,4 +182,4 @@ Networking, timers and input checks come from the engine's [Lua standard library
 
 ## Remaining work
 
-All 16 reference role slots are playable in this build, but this is **not verified one-to-one behavior**. See the [Day](https://wiki.toplinestudios.gg/wiki/Day_Phase) and [Night](https://wiki.toplinestudios.gg/wiki/Night_Phase) evidence for timing and report rules. Local choices still include the six-second report recap, placeholder evidence markers, coarse area names, and a skip that wins only when it has strictly more valid ballots than any guest; exact early skip rules and perk-based clock exceptions are not replicated. The [role parity matrix](docs/ROLE_PARITY.md) gives sources and remaining differences. Shipped custom WGSL materials cover lit walnut/brass/lantern glass and ribbed relay panels, with room/yard lighting tuned separately. Shader source is under `assets/shaders`; the portable scene components embed it. Regenerate their look with `python3 examples/last_lantern/tools/apply_lighting.py` from the repository root.
+All 16 reference role slots are playable in this build, but this is **not verified one-to-one behavior**. See the [Day](https://wiki.toplinestudios.gg/wiki/Day_Phase) and [Night](https://wiki.toplinestudios.gg/wiki/Night_Phase) evidence for timing and report rules. Local choices still include the six-second report recap, placeholder evidence markers, coarse area names, and a skip that wins only when it has strictly more valid ballots than any guest; exact early skip rules and perk-based clock exceptions are not replicated. The [role parity matrix](docs/ROLE_PARITY.md) gives sources and remaining differences. Shipped custom WGSL materials cover lit walnut/brass/lantern glass and ribbed relay panels, with room/yard lighting tuned separately. Shader source is under `assets/shaders`; the portable scene components embed it. Regenerate their look with `vetrace-tool run examples/last_lantern tools/apply_lighting.lua`.

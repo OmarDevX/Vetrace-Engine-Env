@@ -18,14 +18,42 @@ pub fn load_scene_file(path: impl AsRef<Path>) -> Result<SceneDocument> {
     Ok(document)
 }
 
+/// How a scene file's JSON is laid out. Both load the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SceneLayout {
+    /// Indented JSON (the editor's default).
+    #[default]
+    Pretty,
+    /// Compact JSON with one root actor per line.
+    RootPerLine,
+}
+
+impl SceneLayout {
+    /// The layout a scene file's text already uses.
+    pub fn detect(text: &str) -> Self {
+        let first = text.lines().next().unwrap_or_default().trim_end();
+        if first.starts_with("{\"") && first.ends_with("\"roots\":[") { Self::RootPerLine } else { Self::Pretty }
+    }
+
+    /// The layout of the file at `path`, or `Pretty` if it can't be read.
+    pub fn of_file(path: impl AsRef<Path>) -> Self {
+        std::fs::read_to_string(path).map(|text| Self::detect(&text)).unwrap_or_default()
+    }
+}
+
 pub fn save_scene_file(path: impl AsRef<Path>, document: &SceneDocument) -> Result<()> {
+    save_scene_file_with_layout(path, document, SceneLayout::Pretty)
+}
+
+/// Validate and atomically write a scene in the given layout.
+pub fn save_scene_file_with_layout(path: impl AsRef<Path>, document: &SceneDocument, layout: SceneLayout) -> Result<()> {
     let path = path.as_ref();
     document.validate()?;
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("failed to create scene directory {}", parent.display()))?;
     }
-    let contents = document.to_pretty_json()?;
+    let contents = document.to_json(layout)?;
     write_scene_atomic(path, contents.as_bytes())
 }
 
@@ -111,6 +139,24 @@ mod tests {
             std::process::id(),
             uuid::Uuid::new_v4(),
         ))
+    }
+
+    #[test]
+    fn root_per_line_layout_round_trips_and_is_detected() {
+        let path = temporary_scene("lines");
+        let mut document = SceneDocument::new("Lines — \"quoted\"");
+        assert_eq!(document.to_root_per_line_json().unwrap(), "{\"version\":1,\"name\":\"Lines — \\\"quoted\\\"\",\"roots\":[],\"resources\":{\"source_files\":[]}}\n");
+        let node: crate::SceneNode = serde_json::from_str(
+            r#"{"id":"a","name":"A","transform":{"translation":[0,0,0],"rotation":[0,0,0,1],"scale":[1,1,1]}}"#,
+        ).unwrap();
+        document.roots = vec![node.clone(), node];
+        save_scene_file_with_layout(&path, &document, SceneLayout::RootPerLine).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 4);
+        assert_eq!(SceneLayout::detect(&text), SceneLayout::RootPerLine);
+        assert_eq!(SceneLayout::detect(&document.to_pretty_json().unwrap()), SceneLayout::Pretty);
+        assert_eq!(load_scene_file(&path).unwrap().roots.len(), 2);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

@@ -5,4 +5,4 @@ Character meshes, gradient atlases, rigs and animation clips by **Kay Lousberg /
 These compact game assets contain the Rogue, Hooded Rogue, Mage, Knight, Barbarian and a recolored Rogue. Weapon meshes, many fantasy accessories, and unused clips/buffers were removed. The variants retain their embedded texture atlases, skeletal rigs and authored Idle, Walking_A, Sit_Chair_Idle and Death_A_Pose clips.
 
 Rebuild the compact variants from that upstream checkout with:
-`python3 examples/last_lantern/tools/build_guest_models.py /path/to/kaykit-checkout`.
+`vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout`.

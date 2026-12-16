@@ -1,250 +1,251 @@
 {
-  "id": "midnight_mall",
   "bounds": {
-    "min_x": -49.8,
     "max_x": 29.85,
-    "min_z": -13.85,
-    "max_z": 13.85
+    "max_z": 13.85,
+    "min_x": -49.8,
+    "min_z": -13.85
   },
+  "face_outward": true,
+  "id": "midnight_mall",
   "obstacles": [
     {
-      "name": "Escalator_22",
-      "min_x": -23.1,
       "max_x": -21.7,
-      "min_z": -5.469,
       "max_z": 7.95,
+      "min_x": -23.1,
+      "min_z": -5.469,
+      "name": "Escalator_22",
       "sight": true
     },
     {
-      "name": "Escalator_23",
-      "min_x": -20.7,
       "max_x": -19.3,
-      "min_z": -5.469,
       "max_z": 7.95,
+      "min_x": -20.7,
+      "min_z": -5.469,
+      "name": "Escalator_23",
       "sight": true
     },
     {
-      "name": "Escalator_24",
-      "min_x": 15.3,
       "max_x": 16.7,
-      "min_z": -7.95,
       "max_z": 5.469,
+      "min_x": 15.3,
+      "min_z": -7.95,
+      "name": "Escalator_24",
       "sight": true
     },
     {
-      "name": "Escalator_25",
-      "min_x": 17.3,
       "max_x": 18.7,
-      "min_z": -7.95,
       "max_z": 5.469,
+      "min_x": 17.3,
+      "min_z": -7.95,
+      "name": "Escalator_25",
       "sight": true
     },
     {
-      "name": "Fountain_28",
-      "min_x": -11.25,
       "max_x": -4.75,
-      "min_z": -3.25,
       "max_z": 3.25,
+      "min_x": -11.25,
+      "min_z": -3.25,
+      "name": "Fountain_28",
       "sight": true
     },
     {
-      "name": "Glass_Lift_29",
-      "min_x": 25.9,
       "max_x": 29.94,
-      "min_z": 1.4,
       "max_z": 4.6,
+      "min_x": 25.9,
+      "min_z": 1.4,
+      "name": "Glass_Lift_29",
       "sight": true
     },
     {
+      "max_x": -36.8,
+      "max_z": -3.8,
+      "min_x": -39.2,
+      "min_z": -6.2,
       "name": "Tree_Tub_30",
-      "min_x": -39.2,
-      "max_x": -36.8,
-      "min_z": -6.2,
-      "max_z": -3.8,
       "sight": false
     },
     {
+      "max_x": -36.8,
+      "max_z": 6.2,
+      "min_x": -39.2,
+      "min_z": 3.8,
       "name": "Tree_Tub_32",
-      "min_x": -39.2,
-      "max_x": -36.8,
-      "min_z": 3.8,
-      "max_z": 6.2,
       "sight": false
     },
     {
-      "name": "Tree_Tub_34",
-      "min_x": 6.8,
       "max_x": 9.2,
-      "min_z": -6.2,
       "max_z": -3.8,
-      "sight": false
-    },
-    {
-      "name": "Tree_Tub_36",
       "min_x": 6.8,
+      "min_z": -6.2,
+      "name": "Tree_Tub_34",
+      "sight": false
+    },
+    {
       "max_x": 9.2,
-      "min_z": 3.8,
       "max_z": 6.2,
+      "min_x": 6.8,
+      "min_z": 3.8,
+      "name": "Tree_Tub_36",
       "sight": false
     },
     {
-      "name": "Tree_Tub_38",
-      "min_x": 23.8,
       "max_x": 26.2,
-      "min_z": -5.7,
       "max_z": -3.3,
+      "min_x": 23.8,
+      "min_z": -5.7,
+      "name": "Tree_Tub_38",
       "sight": false
     },
     {
-      "name": "Tree_Tub_40",
-      "min_x": -29.2,
       "max_x": -26.8,
-      "min_z": 3.8,
       "max_z": 6.2,
+      "min_x": -29.2,
+      "min_z": 3.8,
+      "name": "Tree_Tub_40",
       "sight": false
     },
     {
-      "name": "Info_Kiosk_42",
-      "min_x": -33.5,
       "max_x": -30.501,
-      "min_z": -2.996,
       "max_z": -0.201,
+      "min_x": -33.5,
+      "min_z": -2.996,
+      "name": "Info_Kiosk_42",
       "sight": true
     },
     {
-      "name": "Bench_43",
-      "min_x": -8.9,
       "max_x": -7.1,
-      "min_z": -5.42,
       "max_z": -4.9,
-      "sight": false
-    },
-    {
-      "name": "Bench_44",
       "min_x": -8.9,
+      "min_z": -5.42,
+      "name": "Bench_43",
+      "sight": false
+    },
+    {
       "max_x": -7.1,
-      "min_z": 4.9,
       "max_z": 5.42,
+      "min_x": -8.9,
+      "min_z": 4.9,
+      "name": "Bench_44",
       "sight": false
     },
     {
-      "name": "Bench_45",
-      "min_x": -13.42,
       "max_x": -12.9,
-      "min_z": -0.9,
       "max_z": 0.9,
+      "min_x": -13.42,
+      "min_z": -0.9,
+      "name": "Bench_45",
       "sight": false
     },
     {
-      "name": "Bench_46",
-      "min_x": -3.1,
       "max_x": -2.58,
-      "min_z": -0.9,
       "max_z": 0.9,
+      "min_x": -3.1,
+      "min_z": -0.9,
+      "name": "Bench_46",
       "sight": false
     },
     {
+      "max_x": 11.22,
+      "max_z": -4.1,
+      "min_x": 10.7,
+      "min_z": -5.9,
       "name": "Bench_47",
-      "min_x": 10.7,
-      "max_x": 11.22,
-      "min_z": -5.9,
-      "max_z": -4.1,
       "sight": false
     },
     {
+      "max_x": 11.22,
+      "max_z": 5.9,
+      "min_x": 10.7,
+      "min_z": 4.1,
       "name": "Bench_48",
-      "min_x": 10.7,
-      "max_x": 11.22,
-      "min_z": 4.1,
-      "max_z": 5.9,
       "sight": false
     },
     {
+      "max_x": -34.78,
+      "max_z": 5.9,
+      "min_x": -35.3,
+      "min_z": 4.1,
       "name": "Bench_49",
-      "min_x": -35.3,
-      "max_x": -34.78,
-      "min_z": 4.1,
-      "max_z": 5.9,
       "sight": false
     },
     {
-      "name": "Bench_50",
-      "min_x": -35.3,
       "max_x": -34.78,
-      "min_z": -5.9,
       "max_z": -4.1,
+      "min_x": -35.3,
+      "min_z": -5.9,
+      "name": "Bench_50",
       "sight": false
     },
     {
-      "name": "Bench_51",
-      "min_x": -10.9,
       "max_x": -9.1,
-      "min_z": 10.7,
       "max_z": 11.22,
+      "min_x": -10.9,
+      "min_z": 10.7,
+      "name": "Bench_51",
       "sight": false
     },
     {
-      "name": "Bench_52",
-      "min_x": 9.1,
       "max_x": 10.9,
-      "min_z": -11.22,
       "max_z": -10.7,
+      "min_x": 9.1,
+      "min_z": -11.22,
+      "name": "Bench_52",
       "sight": false
     },
     {
-      "name": "Bench_53",
-      "min_x": -30.9,
       "max_x": -29.1,
-      "min_z": 10.7,
       "max_z": 11.22,
+      "min_x": -30.9,
+      "min_z": 10.7,
+      "name": "Bench_53",
       "sight": false
     },
     {
-      "name": "Bench_54",
-      "min_x": 23.1,
       "max_x": 24.9,
-      "min_z": -11.22,
       "max_z": -10.7,
+      "min_x": 23.1,
+      "min_z": -11.22,
+      "name": "Bench_54",
       "sight": false
     },
     {
-      "name": "Bin_106",
-      "min_x": -14.345,
       "max_x": -13.655,
-      "min_z": -6.945,
       "max_z": -6.255,
+      "min_x": -14.345,
+      "min_z": -6.945,
+      "name": "Bin_106",
       "sight": false
     },
     {
-      "name": "Bin_107",
-      "min_x": -2.345,
       "max_x": -1.655,
-      "min_z": 6.255,
       "max_z": 6.945,
+      "min_x": -2.345,
+      "min_z": 6.255,
+      "name": "Bin_107",
       "sight": false
     },
     {
-      "name": "Bin_108",
-      "min_x": 19.655,
       "max_x": 20.345,
-      "min_z": 6.255,
       "max_z": 6.945,
+      "min_x": 19.655,
+      "min_z": 6.255,
+      "name": "Bin_108",
       "sight": false
     },
     {
-      "name": "Bin_109",
-      "min_x": -36.345,
       "max_x": -35.655,
-      "min_z": 12.255,
       "max_z": 12.945,
+      "min_x": -36.345,
+      "min_z": 12.255,
+      "name": "Bin_109",
       "sight": false
     },
     {
-      "name": "Bin_110",
-      "min_x": 11.655,
       "max_x": 12.345,
-      "min_z": -12.945,
       "max_z": -12.255,
+      "min_x": 11.655,
+      "min_z": -12.945,
+      "name": "Bin_110",
       "sight": false
     }
   ],
@@ -378,62 +379,10 @@
       "z": 0
     }
   ],
-  "zones": [
-    {
-      "name": "West entrance",
-      "min_x": -50,
-      "max_x": -36,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "Information atrium",
-      "min_x": -36,
-      "max_x": -25,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "West escalators",
-      "min_x": -25,
-      "max_x": -18,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "Fountain court",
-      "min_x": -18,
-      "max_x": -3,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "Central gallery",
-      "min_x": -3,
-      "max_x": 14,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "East escalators",
-      "min_x": 14,
-      "max_x": 20,
-      "min_z": -14,
-      "max_z": 14
-    },
-    {
-      "name": "Anchor promenade",
-      "min_x": 20,
-      "max_x": 30,
-      "min_z": -14,
-      "max_z": 14
-    }
-  ],
   "seat_focus": {
     "x": -8,
     "z": 0
   },
-  "face_outward": true,
   "seats": [
     {
       "x": -8,
@@ -458,6 +407,57 @@
     {
       "x": -4.3,
       "z": 2.2
+    }
+  ],
+  "zones": [
+    {
+      "max_x": -36,
+      "max_z": 14,
+      "min_x": -50,
+      "min_z": -14,
+      "name": "West entrance"
+    },
+    {
+      "max_x": -25,
+      "max_z": 14,
+      "min_x": -36,
+      "min_z": -14,
+      "name": "Information atrium"
+    },
+    {
+      "max_x": -18,
+      "max_z": 14,
+      "min_x": -25,
+      "min_z": -14,
+      "name": "West escalators"
+    },
+    {
+      "max_x": -3,
+      "max_z": 14,
+      "min_x": -18,
+      "min_z": -14,
+      "name": "Fountain court"
+    },
+    {
+      "max_x": 14,
+      "max_z": 14,
+      "min_x": -3,
+      "min_z": -14,
+      "name": "Central gallery"
+    },
+    {
+      "max_x": 20,
+      "max_z": 14,
+      "min_x": 14,
+      "min_z": -14,
+      "name": "East escalators"
+    },
+    {
+      "max_x": 30,
+      "max_z": 14,
+      "min_x": 20,
+      "min_z": -14,
+      "name": "Anchor promenade"
     }
   ]
 }

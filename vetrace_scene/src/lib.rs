@@ -21,7 +21,7 @@ pub use component::SceneComponent;
 pub use assets::{load_scene_material_textures, load_scene_render_textures, SceneTextureLoadReport};
 pub use document::{SceneDocument, SceneResources};
 pub use ids::{component_type, PREFAB_VERSION, SCENE_VERSION};
-pub use io::{load_scene_file, migrate_scene_file, parse_scene_text, save_scene_file};
+pub use io::{load_scene_file, migrate_scene_file, parse_scene_text, save_scene_file, save_scene_file_with_layout, SceneLayout};
 pub use instance::SceneInstance;
 pub use prefab::{PrefabBuilder, SceneEngineExt};
 pub use material::SceneMaterial;

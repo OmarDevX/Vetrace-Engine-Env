@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a UV2 atlased Mall GLB and pack offline Cycles lighting.
-Run: PYTHON=python3 BLENDER=blender sh examples/last_lantern/tools/bake_mall_lightmap.sh
+Run: PYTHON=python3 BLENDER=blender sh examples/last_lantern/tools/blender/bake_mall_lightmap.sh
 Tool-only requirements: Blender 4.3+, numpy, SciPy, Pillow and xatlas 0.0.11.
 """
 import argparse
@@ -13,7 +13,7 @@ import struct
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-ASSETS = HERE.parent / 'assets/models/midnight_mall'
+ASSETS = HERE.parents[1] / 'assets/models/midnight_mall'
 SOURCE = ASSETS / 'shopping-mall-interior.glb'
 
 

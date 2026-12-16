@@ -1,6 +1,6 @@
 """Build a self-contained GLB from Kay Lousberg's CC0 Furniture Bits.
 
-blender -b --python tools/build_watch_room_furniture.py -- /path/to/Assets/gltf
+blender -b --python tools/blender/build_watch_room_furniture.py -- /path/to/Assets/gltf
 Run from any directory. Upstream commit: 96d5930a8dbdb363409bbc2d3341718b00e17c9c.
 """
 import bpy
@@ -9,7 +9,7 @@ import math
 import sys
 from pathlib import Path
 
-project = Path(__file__).resolve().parents[1]
+project = Path(__file__).resolve().parents[2]
 source = Path(sys.argv[sys.argv.index("--") + 1])
 output = project / "assets/models/watch_room/watch_room_furniture.glb"
 bpy.ops.object.select_all(action="SELECT")
