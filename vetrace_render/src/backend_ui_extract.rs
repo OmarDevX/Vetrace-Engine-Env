@@ -58,6 +58,7 @@ pub(super) fn ui_kinds_for_entity(engine: &Engine, entity: Entity, size_hint_px:
                 font_size: label.font_size,
                 color: label.color,
                 align: label.align,
+                wrap: engine.raw_world().has::<vetrace_ui::UITextWrap>(entity),
             }));
         }
     }

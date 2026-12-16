@@ -10,7 +10,6 @@ assert(set.long_night and not Mods.toggle(set,"long_night").long_night,"toggle o
 assert(Mods.valid({long_night=true,bogus=true,no_skips="yes"}).long_night and not Mods.valid({bogus=true}).bogus)
 assert(not Mods.valid({no_skips="yes"}).no_skips,"only literal true enables")
 assert(Mods.names(Mods.list({no_skips=true,long_night=true}))=="Long Night, No Skips")
-assert(Mods.menu_line({no_skips=true},3):find("%[%+No Skips%]"))
 
 local function match(mods,roles,trials)
     local points,names={},{}

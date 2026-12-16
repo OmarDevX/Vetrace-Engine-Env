@@ -137,12 +137,39 @@ frame), `publish(state)`, `event(data)`, `message(seat, data[, options])`,
 `smoothstep`, and `interpolation(from, to, duration)`, whose
 `advance(dt)` returns the eased alpha and whether the blend is complete.
 The Rust versions in `vetrace_net` give the same results.
+`yaw_target(position, target, degrees)` turns a camera's look-at target
+about the vertical axis, keeping its distance and height; positive moves the
+old subject right on screen, which frames a scene beside a side panel (Rust
+code does the same with glam's `Quat::from_rotation_y`).
+
+## `vetrace/ui/widgets.lua`
+
+Handles for screen-space widgets that a scene already holds (authored by
+hand or with `vetrace/tools/ui.lua`). `Widgets.find(name[, opts])` wraps a
+button, label or panel actor. Each handle has `show(on)`, `set_text`,
+`set_enabled`, `set_fill` (button fill or panel background), `set_ink`
+(label or button text colour), `set_border(rgb[, alpha])`, `clicked()` and
+`hovered()`; the setters return the handle so calls chain.
+
+A hidden panel is transparent, a hidden label has no text, and a hidden button
+is transparent, textless and disabled, so it can't be clicked. Text, colours
+and the enabled flag are kept while hidden and return with `show(true)`.
+Setters only write a component when the value changes, so a screen can be
+redrawn every frame. `opts.alpha` sets a panel's shown alpha (default .92);
+`border_alpha` and `shadow_alpha` set a button's (.5 and .3).
+
+```lua
+local Widgets = Modules.require("vetrace/ui/widgets.lua")
+local play = Widgets.find("Menu play")
+play:set_text("Play"):show(true)
+if play:clicked() then start() end
+```
 
 ## Authoring tools
 
 Scripts that generate content (scenes, sounds, collision data) run headless
 with `vetrace-tool`, outside the game. They get scene, JSON, UUID, WAV and
-GLB APIs plus `vetrace/tools/scene.lua`; see
+GLB APIs plus `vetrace/tools/scene.lua` and `vetrace/tools/ui.lua`; see
 [Lua authoring tools](LUA_TOOLS.md).
 
 ## Other engine helpers for scripts

@@ -3,6 +3,16 @@ local function module(name)
     return Modules.require("assets/scripts/"..name..".lua")
 end
 
+local VMath = Modules.require("vetrace/math.lua")
+
+-- Aim the table camera, turned by `degrees` so the table clears a side panel:
+-- positive for the menu rail on the left, negative for the console on the right.
+local function frame_table(self, degrees)
+    local pos=self.map.camera_position
+    Camera.set_position(table.unpack(pos))
+    Camera.set_target(table.unpack(VMath.yaw_target(pos,self.map.camera_target,degrees)))
+end
+
 local function toggle_performance(self)
     local profile = {
         shadow_map_size = 1024, shadow_cascade_count = 1,
@@ -24,9 +34,6 @@ local function toggle_performance(self)
     end
     Debug.log(self.graphics_baseline and "Last Lantern: performance mode on."
         or "Last Lantern: quality mode restored.")
-    if not self.lan and not self.join and self.stage=="table" then
-        if self.shop then self.hud.shop(self) else self.hud.table(self) end
-    end
 end
 
 local function menu(self)
@@ -35,8 +42,7 @@ local function menu(self)
     self.flashlight.clear(self.flash_slots)
     self.lan_ui.shade(self, false)
     Window.set_cursor(true, false)
-    Camera.set_position(table.unpack(self.map.camera_position))
-    Camera.set_target(table.unpack(self.map.camera_target))
+    frame_table(self,self.MENU_YAW)
     Camera.set_fov_degrees(self.map.camera_fov or 49)
     for id,actor in ipairs(self.guests) do
         local pos=self.spawn_points[id]
@@ -46,7 +52,8 @@ local function menu(self)
         self.guest_models.seated(self.guest_visuals,id,actor,self.spawn_rotations[id])
         self.guest_models.pose(self.guest_visuals,id,pos.x,pos.z,id<=#self.rules.guests,false,false,0)
     end
-    self.hud.table(self)
+    self.hud.hidden(self)
+    self.main_menu.act(self.menu_state,{"home"})
     self.chat_panel.hide(self.chat_widgets,false)
     self.hud.props(self,nil,nil)
     self.world_view.draw(self.world_actors,nil,0)
@@ -65,40 +72,80 @@ local function save_profile(self)
     if not self.progress.save(self.profile,Storage) then Debug.log("Last Lantern: couldn't save the profile.") end
 end
 
-local function shop_update(self)
-    local P,profile,day=self.progress,self.profile,self.today
-    local offers=P.shop(self.perks,day)
-    if Input.key_pressed("Escape") or Input.key_pressed("B") or UI.button(self.skip).clicked then
-        self.shop=nil
-        self.hud.table(self)
-        return
-    end
-    local shop=self.shop
-    for id,actor in ipairs(self.seats) do
-        if UI.button(actor).clicked or Input.key_pressed("Digit"..id) then
-            if offers[id] then shop.picked,shop.notice=id,nil
-            elseif id==#offers+1 then
-                local amount=P.claim(profile,day)
-                shop.picked=nil
-                shop.notice=amount and ("Daily reward: +"..amount.." credits. Come back tomorrow for more.")
-                    or (day and "Today's reward is already claimed." or "Daily rewards need the engine clock.")
-                if amount then save_profile(self) end
-            end
+local function menu_context(self)
+    if self.menu_state.screen=="shop" then self.today=today(self) end
+    return {rules=self.rules,perks=self.perks,progress=self.progress,profile=self.profile,loadout=self.loadout,
+        modifiers=self.modifiers,modifier_set=self.modifier_set,room_size=self.room_size,trial_mode=self.trial_mode,
+        today=self.today,map_label=self.map.label,version=self.hud.VERSION,muted=self.muted,
+        graphics_baseline=self.graphics_baseline}
+end
+
+-- Carry out an effect the menu returned.
+local function menu_effect(self, effect)
+    if not effect then return end
+    local kind, m, P = effect[1], self.menu_state, self.progress
+    if kind=="play" then self.lan_ui.practice(self,nil)
+    elseif kind=="practice" and effect[2] then self.lan_ui.practice(self,effect[2])
+    elseif kind=="lan" then
+        local ok,why=self.lan_ui.connect(self,effect[2],effect[3])
+        if not ok then m.problem=why end
+    elseif kind=="seats" then
+        self.room_size=self.main_menu.room_size(self.room_size,effect[2],self.rules.MAX_SEATS)
+    elseif kind=="trials" then self.trial_mode=self.trial_mode==false
+    elseif kind=="modifier" then self.modifier_set=self.modifiers.toggle(self.modifier_set,effect[2])
+    elseif kind=="equip" then
+        local faction,id=effect[2],effect[3]
+        if P.owns(self.profile,id) and self.perks.get(id).factions[faction] then
+            local loadout={}
+            for k,v in pairs(self.loadout) do loadout[k]=v end
+            loadout[faction]=id
+            self.profile.loadout,self.loadout=loadout,loadout
+            save_profile(self)
         end
-    end
-    if (UI.button(self.action).clicked or Input.key_pressed("Enter")) and shop.picked then
-        local id=offers[shop.picked]
-        local ok,why=P.buy(self.perks,profile,day,id)
-        shop.notice=ok and ("Bought "..self.perks.get(id).name..". Equip it with P / O / I on the main menu.") or why
+    elseif kind=="buy" then
+        local ok,why=P.buy(self.perks,self.profile,self.today,effect[2])
+        m.notice=ok and ("Bought "..self.perks.get(effect[2]).name..". Equip it under Loadout.") or why
         if ok then save_profile(self) end
+    elseif kind=="claim" then
+        local amount=P.claim(self.profile,self.today)
+        m.picked=nil
+        m.notice=amount and ("Daily reward: +"..amount.." credits. Come back tomorrow for more.")
+            or (self.today and "Today's reward is already claimed." or "Daily rewards need the engine clock.")
+        if amount then save_profile(self) end
+    elseif kind=="sound" then self.muted=self.sound.toggle()
+    elseif kind=="graphics" then toggle_performance(self) end
+end
+
+local function menu_update(self)
+    local Menu,m=self.main_menu,self.menu_state
+    local key_effect
+    for _,key in ipairs({"Escape","ArrowUp","ArrowDown","W","S"}) do
+        if Input.key_pressed(key) then key_effect=Menu.key(m,key) or key_effect end
     end
-    self.hud.shop(self)
+    menu_effect(self,key_effect)
+    if self.lan then return end
+    Menu.type(m,Input.text_input(),Input.key_pressed("Backspace"))
+    local view=Menu.view(m,menu_context(self))
+    if Input.key_pressed("Enter") then
+        if m.screen=="home" then
+            menu_effect(self,Menu.key(m,"Enter"))
+        elseif view.card and view.card.confirm and view.card.confirm.enabled~=false then
+            menu_effect(self,Menu.act(m,view.card.confirm.action))
+        end
+        if self.lan then return end
+        view=Menu.view(m,menu_context(self))
+    end
+    menu_effect(self,Menu.act(m,Menu.poll(self.menu_widgets,view)))
+    if self.lan then return end
+    Menu.draw(self.menu_widgets,Menu.view(m,menu_context(self)))
 end
 
 return {
     ready = function(self)
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
+        -- Turn the table camera clear of the menu rail and the meeting console.
+        self.MENU_YAW,self.CONSOLE_YAW,self.frame_table=14,-11,frame_table
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
             "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged","modifiers","progress"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
@@ -134,6 +181,9 @@ return {
         self.guest_visuals=self.guest_models.load(self)
         for id,rig in pairs(self.guest_visuals.rigs) do self.guests[id]=rig end
         self.hud.ready(self)
+        self.main_menu=module("main_menu")
+        self.menu_widgets=self.main_menu.mount(Modules.require("vetrace/ui/widgets.lua"))
+        self.menu_state=self.main_menu.new()
         self.world_actors=self.world_view.mount(self.hud)
         self.chat_widgets=self.chat_panel.mount(self.hud)
         self.flash_slots=self.flashlight.mount(self.hud)
@@ -147,59 +197,23 @@ return {
 
     update = function(self, dt)
         local chat_open=self.lan and self.lan.chat_ui and self.lan.chat_ui.open
-        if not chat_open and Input.key_pressed("M") then self.sound.toggle() end
+        if not chat_open and Input.key_pressed("M") then self.muted=self.sound.toggle() end
         if not chat_open and Input.key_pressed("F9") then toggle_performance(self) end
-        if self.join then
-            if not self.lan_ui.address_update(self) then menu(self) end
-            return
-        end
         if self.lan then
+            if self.menu_drawn then
+                self.main_menu.draw(self.menu_widgets,nil)
+                self.menu_drawn=false
+                frame_table(self,self.CONSOLE_YAW)
+            end
             if not self.lan_ui.update(self, dt) then menu(self) end
             return
         end
-        if self.shop then shop_update(self); return end
-        if Input.key_pressed("B") then
-            self.today=today(self)
-            self.shop={}
-            self.hud.shop(self)
-            return
+        self.menu_drawn=true
+        menu_update(self)
+        if self.lan then
+            self.main_menu.draw(self.menu_widgets,nil)
+            self.menu_drawn=false
+            frame_table(self,self.CONSOLE_YAW)
         end
-        if Input.key_pressed("Minus") or Input.key_pressed("Equal") or Input.key_pressed("K") then
-            self.lan_ui.settings(self)
-            self.hud.table(self)
-            return
-        end
-        for key,faction in pairs({P="Town",O="Mafia",I="Veil"}) do
-            if Input.key_pressed(key) then
-                self.loadout=self.progress.cycle(self.perks,self.profile,faction,1)
-                save_profile(self)
-                self.hud.table(self)
-                return
-            end
-        end
-        if Input.key_pressed("J") or Input.key_pressed("U") then
-            if Input.key_pressed("J") then
-                self.modifier_cursor=self.modifier_cursor%#self.modifiers.catalog+1
-            else
-                self.modifier_set=self.modifiers.toggle(self.modifier_set,self.modifiers.catalog[self.modifier_cursor].id)
-            end
-            self.hud.table(self)
-            return
-        end
-        if Input.key_pressed("R") then self.lan_ui.practice(self,"Tracker"); return end
-        if Input.key_pressed("Tab") then
-            self.role_page=((self.role_page or 0)+1)%5
-            self.hud.table(self)
-            return
-        end
-        local choices=self.hud.menu(self)
-        for id, actor in ipairs(self.seats) do
-            if UI.button(actor).clicked or Input.key_pressed("Digit" .. id) then
-                if choices[id] then self.lan_ui.practice(self,choices[id]); return end
-                if id==5 or id==6 then self.lan_ui.address(self,id==5 and "host" or "join"); return end
-            end
-        end
-        if UI.button(self.action).clicked or Input.key_pressed("Enter") then self.lan_ui.practice(self,nil)
-        elseif UI.button(self.skip).clicked or Input.key_pressed("Space") then self.lan_ui.practice(self,"Tracker") end
     end,
 }

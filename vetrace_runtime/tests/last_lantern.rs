@@ -85,6 +85,45 @@ fn click(runtime: &mut VetraceRuntime, x: f32, y: f32) {
     runtime.update(1.0 / 60.0).unwrap();
 }
 
+fn button<'a>(runtime: &'a VetraceRuntime, actor_name: &str) -> &'a UIButton {
+    let engine = runtime.engine();
+    engine.find_actor_by_name(actor_name).unwrap().get_component::<UIButton>(engine).unwrap()
+}
+
+/// Click the centre of a screen-space widget, on the 1280x720 design viewport.
+fn press(runtime: &mut VetraceRuntime, actor_name: &str) {
+    let (anchor, offset) = {
+        let engine = runtime.engine();
+        let actor = engine.find_actor_by_name(actor_name).unwrap();
+        let r = actor.get_component::<vetrace_render::ScreenSpaceRect>(engine).unwrap();
+        (r.anchor, r.offset_px)
+    };
+    click(runtime, anchor.x * 1280.0 + offset.x, anchor.y * 720.0 + offset.y);
+}
+
+/// Click the menu cell whose button reads `text`.
+fn choose(runtime: &mut VetraceRuntime, text: &str) {
+    let cell = (1..=20).map(|i| format!("Menu cell {i}"))
+        .find(|name| button(runtime, name).text == text)
+        .unwrap_or_else(|| panic!("no menu cell reads {text:?}"));
+    press(runtime, &cell);
+}
+
+/// Start an offline practice round as `role` from the main menu.
+fn practice(runtime: &mut VetraceRuntime, role: &str) {
+    press(runtime, "Menu nav 2");
+    choose(runtime, role);
+    assert_eq!(button(runtime, "Menu confirm").text, format!("Play as {role}"));
+    press(runtime, "Menu confirm");
+}
+
+/// Open a LAN lobby from the main menu: host when `address` is None.
+fn lan(runtime: &mut VetraceRuntime, address: Option<&str>) {
+    press(runtime, if address.is_some() { "Menu nav 4" } else { "Menu nav 3" });
+    type_text(runtime, address.unwrap_or("127.0.0.1:0"));
+    key(runtime, "Enter");
+}
+
 fn advance(runtime: &mut VetraceRuntime, steps: usize) {
     let input = runtime.engine_mut().get_resource_mut::<InputState>().unwrap();
     for name in ["W", "G", "Enter", "E", "Digit1", "Digit4"] {
@@ -99,9 +138,12 @@ fn advance(runtime: &mut VetraceRuntime, steps: usize) {
 #[test]
 fn mafia_walks_in_native_scene_and_emp_expires_without_input() {
     let mut runtime = launch();
-    assert_eq!(label(&runtime, "HUD heading"), "Take a seat.");
-    click(&mut runtime, 146.0, 615.0);
-    assert_eq!(label(&runtime, "HUD heading"), "ROLE ASSIGNMENT");
+    assert!(label(&runtime, "Menu version").contains("WATCH ROOM"), "{}", label(&runtime, "Menu version"));
+    assert_eq!(button(&runtime, "Menu nav 1").text, "Play");
+    practice(&mut runtime, "Mafia");
+    assert_eq!(label(&runtime, "HUD heading"), "Mafia");
+    assert_eq!(label(&runtime, "HUD role"), "ROLE ASSIGNMENT   /   MAFIA FACTION");
+    assert_eq!(label(&runtime, "HUD badge"), "MAFIA");
     key(&mut runtime, "Enter");
     advance(&mut runtime,1);
     assert!(label(&runtime, "HUD phase").contains("FREE ROAM"));
@@ -149,7 +191,7 @@ fn mafia_walks_in_native_scene_and_emp_expires_without_input() {
 #[test]
 fn npc_emp_blacks_out_a_town_view_then_restores_it() {
     let mut runtime = launch();
-    key(&mut runtime, "Digit4");
+    practice(&mut runtime, "Civilian");
     key(&mut runtime, "Enter");
     key(&mut runtime, "Enter");
     key(&mut runtime, "G");
@@ -187,16 +229,11 @@ fn native_udp_lobby_connects_two_players_and_syncs_movement() {
     let mut host = launch();
     let mut guest = launch();
 
-    key(&mut host, "Digit5");
-    assert_eq!(label(&host, "HUD heading"), "Host a LAN match");
-    type_text(&mut host, "127.0.0.1:0");
-    key(&mut host, "Enter");
+    lan(&mut host, None);
     pair(&mut host, &mut guest, 2);
     let address = label(&host, "HUD status").strip_prefix("Address: ").unwrap().to_owned();
 
-    key(&mut guest, "Digit6");
-    type_text(&mut guest, &address);
-    key(&mut guest, "Enter");
+    lan(&mut guest, Some(&address));
     pair(&mut host, &mut guest, 20);
     assert!(label(&host, "HUD hint").contains("2/6 humans connected"));
     assert!(label(&guest, "HUD hint").contains("2/6 humans connected"));
@@ -254,14 +291,10 @@ fn native_udp_local_camera_and_remote_model_move_between_packets() {
     }
     let mut host=launch();
     let mut guest=launch();
-    key(&mut host,"Digit5");
-    type_text(&mut host,"127.0.0.1:0");
-    key(&mut host,"Enter");
+    lan(&mut host, None);
     pair(&mut host,&mut guest,2);
     let address=label(&host,"HUD status").strip_prefix("Address: ").unwrap().to_owned();
-    key(&mut guest,"Digit6");
-    type_text(&mut guest,&address);
-    key(&mut guest,"Enter");
+    lan(&mut guest, Some(&address));
     pair(&mut host,&mut guest,16);
     key(&mut host,"Enter");
     pair(&mut host,&mut guest,8);
@@ -317,23 +350,20 @@ fn native_udp_local_camera_and_remote_model_move_between_packets() {
 #[test]
 fn second_scene_loads_and_wrong_map_lobby_shows_recovery_instruction() {
     let mut yard = launch_on(Some("assets/scenes/signal_yard.vscene"));
-    assert!(label(&yard, "HUD brand").contains("SIGNAL YARD"));
-    key(&mut yard, "R");
-    assert!(label(&yard, "HUD role").contains("TRACKER"));
+    assert!(label(&yard, "Menu version").contains("SIGNAL YARD"));
+    practice(&mut yard, "Tracker");
+    assert_eq!(label(&yard, "HUD heading"), "Tracker");
+    assert_eq!(label(&yard, "HUD badge"), "TRACKER");
     key(&mut yard, "Enter");
     advance(&mut yard,1);
     assert!(label(&yard, "HUD phase").contains("FREE ROAM"));
 
     let mut host = launch_on(Some("assets/scenes/signal_yard.vscene"));
     let mut guest = launch();
-    key(&mut host, "Digit5");
-    type_text(&mut host, "127.0.0.1:0");
-    key(&mut host, "Enter");
+    lan(&mut host, None);
     pair(&mut host, &mut guest, 2);
     let address = label(&host, "HUD status").strip_prefix("Address: ").unwrap().to_owned();
-    key(&mut guest, "Digit6");
-    type_text(&mut guest, &address);
-    key(&mut guest, "Enter");
+    lan(&mut guest, Some(&address));
     pair(&mut host, &mut guest, 15);
     assert!(label(&guest, "HUD hint").contains("Host is on Signal Yard."));
     assert!(label(&host, "HUD hint").contains("1/6 humans connected"));
@@ -343,7 +373,7 @@ fn second_scene_loads_and_wrong_map_lobby_shows_recovery_instruction() {
 #[test]
 fn native_detective_and_poisoner_practice_controls() {
     let mut detective=launch();
-    key(&mut detective,"Digit3");
+    practice(&mut detective,"Detective");
     key(&mut detective,"Enter");
     key(&mut detective,"Enter");
     key(&mut detective,"V");
@@ -355,8 +385,7 @@ fn native_detective_and_poisoner_practice_controls() {
     assert_eq!(blackout(&detective),0.0, "turning night vision off clears the dimming");
 
     let mut poisoner=launch();
-    for _ in 0..3 { key(&mut poisoner,"Tab"); }
-    key(&mut poisoner,"Digit4");
+    practice(&mut poisoner,"Poisoner");
     key(&mut poisoner,"Enter");
     advance(&mut poisoner,63);
     assert!(label(&poisoner,"HUD phase").contains("LIGHTS OUT"));
@@ -371,7 +400,7 @@ fn native_detective_and_poisoner_practice_controls() {
 #[test]
 fn midnight_mall_default_allows_ground_floor_movement() {
     let mut runtime=launch_on(None);
-    key(&mut runtime,"Digit4");
+    practice(&mut runtime,"Civilian");
     key(&mut runtime,"Enter");
     advance(&mut runtime,1);
     assert!(label(&runtime,"HUD phase").contains("FREE ROAM"));
@@ -390,22 +419,18 @@ fn midnight_mall_default_allows_ground_floor_movement() {
 #[test]
 fn midnight_mall_default_boots_and_rejects_watch_room_lan_clients() {
     let mut host = launch_on(None);
-    assert!(label(&host, "HUD brand").contains("MIDNIGHT MALL"));
+    assert!(label(&host, "Menu version").contains("MIDNIGHT MALL"));
     assert!(host.engine().find_actor_by_name("Map Midnight Mall").is_some());
     let assets = host.engine().get_resource::<vetrace_render::RenderAssets>().unwrap();
     assert!(assets.materials.values().filter(|material| material.baked_rgb_ao).count() > 30);
     assert!(assets.meshes.values().any(|mesh| mesh.vertices.iter()
         .any(|vertex| vertex.lightmap_uv.x > 0.1 && vertex.lightmap_uv.y > 0.1)));
-    key(&mut host, "Digit5");
-    type_text(&mut host, "127.0.0.1:0");
-    key(&mut host, "Enter");
+    lan(&mut host, None);
 
     let mut guest = launch();
     pair(&mut host, &mut guest, 2);
     let address = label(&host, "HUD status").strip_prefix("Address: ").unwrap().to_owned();
-    key(&mut guest, "Digit6");
-    type_text(&mut guest, &address);
-    key(&mut guest, "Enter");
+    lan(&mut guest, Some(&address));
     pair(&mut host, &mut guest, 15);
     assert!(label(&guest, "HUD hint").contains("Host is on Midnight Mall."));
     assert!(label(&host, "HUD hint").contains("1/6 humans connected"));
@@ -477,7 +502,7 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         assert!(matches!(post.gi_mode, GlobalIlluminationMode::Ambient), "{map}");
 
         let day=intensity(&runtime);
-        key(&mut runtime,"Digit1");
+        practice(&mut runtime,"Mafia");
         key(&mut runtime,"Enter");
         advance(&mut runtime, 1);
         key(&mut runtime,"Enter"); // practice can advance immediately to Night
@@ -506,8 +531,8 @@ fn f9_performance_profile_reduces_shadow_budget_and_restores_quality() {
     assert_eq!((reduced.0, reduced.1, reduced.2), (1024, 1, 27.0));
     assert!(matches!(reduced.3, AntiAliasingMode::Off));
     assert_eq!(original.4, reduced.4, "performance mode should preserve ambient lighting");
-    assert!(label(&runtime, "HUD hint").contains("restore quality"));
-    key(&mut runtime, "F9");
+    assert_eq!(button(&runtime, "Menu graphics").text, "Performance mode");
+    press(&mut runtime, "Menu graphics");
     let restored = get(&runtime);
     assert_eq!((original.0, original.1, original.2), (restored.0, restored.1, restored.2));
     assert!(matches!(restored.3, AntiAliasingMode::Fxaa));
@@ -525,7 +550,7 @@ fn native_flashlight_follows_camera_and_emp_disables_it() {
          actor.get_component::<Transform>(engine).unwrap())
     }
     let mut runtime=launch();
-    key(&mut runtime,"Digit1");
+    practice(&mut runtime,"Mafia");
     key(&mut runtime,"Enter");
     advance(&mut runtime,1);
     assert!(label(&runtime,"HUD phase").contains("FREE ROAM"));
@@ -552,15 +577,31 @@ fn native_flashlight_follows_camera_and_emp_disables_it() {
     assert_eq!(beam(&runtime).0.intensity,0.0);
 }
 
+/// The cell whose button text starts with `prefix`, after the menu redraws.
+fn cell(runtime: &VetraceRuntime, prefix: &str) -> String {
+    (1..=20).map(|i| format!("Menu cell {i}"))
+        .find(|name| button(runtime, name).text.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no menu cell starts with {prefix:?}"))
+}
+
+/// Reopen a menu screen with the mouse on the rail, so no cell hover hides the card's own detail.
+fn reopen(runtime: &mut VetraceRuntime, nav: &str) {
+    press(runtime, "Menu back");
+    press(runtime, nav);
+}
+
 #[test]
 fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
     let saves=save_folder(r#"{"credits":0,"owned":{"overcharge":true}}"#);
     let mut runtime=launch_with_saves(&saves);
-    let menu=label(&runtime,"HUD evidence").to_owned();
-    assert!(menu.contains("MAFIA Long Reach"), "{menu}");
-    key(&mut runtime,"O");
-    assert!(label(&runtime,"HUD evidence").contains("MAFIA Overcharge"));
-    key(&mut runtime,"Digit1");
+    press(&mut runtime,"Menu nav 5");
+    assert_eq!(label(&runtime,"Menu card title"),"Perks");
+    assert!(label(&runtime,"Menu detail 2").contains("Mafia: Long Reach"), "{}", label(&runtime,"Menu detail 2"));
+    choose(&mut runtime,"Overcharge");
+    reopen(&mut runtime,"Menu nav 5");
+    assert!(label(&runtime,"Menu detail 2").contains("Mafia: Overcharge"), "{}", label(&runtime,"Menu detail 2"));
+    press(&mut runtime,"Menu back");
+    practice(&mut runtime,"Mafia");
     let reveal=label(&runtime,"HUD evidence").to_owned();
     assert!(reveal.contains("PERK   Overcharge"), "{reveal}");
     key(&mut runtime,"Enter");
@@ -578,50 +619,54 @@ fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
 #[test]
 fn modifiers_toggle_from_the_menu() {
     let mut runtime=launch();
-    assert!(label(&runtime,"HUD controls").contains("[Long Night]"), "{}", label(&runtime,"HUD controls"));
-    key(&mut runtime,"U");
-    assert!(label(&runtime,"HUD controls").contains("[+Long Night]"));
-    key(&mut runtime,"J");
-    key(&mut runtime,"U");
-    let line=label(&runtime,"HUD controls").to_owned();
-    assert!(line.contains("+Long Night") && line.contains("[+Sudden Death]"), "{line}");
-    key(&mut runtime,"U");
-    assert!(label(&runtime,"HUD controls").contains("[Sudden Death]"));
+    assert!(label(&runtime,"Menu status").contains("NO MODIFIERS"), "{}", label(&runtime,"Menu status"));
+    press(&mut runtime,"Menu nav 7");
+    choose(&mut runtime,"Long Night");
+    assert!(label(&runtime,"Menu detail 1").contains("Long Night   /   on"), "{}", label(&runtime,"Menu detail 1"));
+    assert!(label(&runtime,"Menu status").contains("1 MODIFIER"));
+    choose(&mut runtime,"Sudden Death");
+    assert!(label(&runtime,"Menu status").contains("2 MODIFIERS"), "{}", label(&runtime,"Menu status"));
+    choose(&mut runtime,"Sudden Death");
+    assert!(label(&runtime,"Menu detail 1").contains("Sudden Death   /   off"));
+    assert!(label(&runtime,"Menu status").contains("1 MODIFIER"));
 }
 
 #[test]
 fn locked_perks_stay_unequipped_on_a_fresh_profile() {
     let mut runtime=launch();
-    let menu=label(&runtime,"HUD evidence").to_owned();
-    assert!(menu.contains("MAFIA Long Reach") && menu.contains("VEIL Soft Soles") && menu.contains("0c"), "{menu}");
-    key(&mut runtime,"O");
-    assert!(label(&runtime,"HUD evidence").contains("MAFIA Long Reach"), "only the starter is owned");
+    assert!(label(&runtime,"Menu profile").starts_with("0 CREDITS"), "{}", label(&runtime,"Menu profile"));
+    press(&mut runtime,"Menu nav 5");
+    let detail=label(&runtime,"Menu detail 2").to_owned();
+    assert!(detail.contains("Mafia: Long Reach") && detail.contains("Veil: Soft Soles"), "{detail}");
+    let locked=cell(&runtime,"Overcharge  ");
+    assert!(!button(&runtime,&locked).enabled, "locked perks are greyed out");
+    press(&mut runtime,&locked);
+    reopen(&mut runtime,"Menu nav 5");
+    assert!(label(&runtime,"Menu detail 2").contains("Mafia: Long Reach"), "only the starter is owned");
 }
 
 #[test]
 fn shop_claims_the_daily_reward_buys_a_perk_and_saves() {
     let saves=save_folder(r#"{"credits":1000}"#);
     let mut runtime=launch_with_saves(&saves);
-    key(&mut runtime,"B");
-    assert_eq!(label(&runtime,"HUD heading"), "Perk Shop");
-    assert!(label(&runtime,"HUD role").contains("CREDITS   1000"), "{}", label(&runtime,"HUD role"));
-    key(&mut runtime,"Digit4");
-    assert!(label(&runtime,"HUD hint").contains("Daily reward: +60"), "{}", label(&runtime,"HUD hint"));
-    assert!(label(&runtime,"HUD role").contains("CREDITS   1060"));
-    key(&mut runtime,"Digit4");
-    assert!(label(&runtime,"HUD hint").contains("already claimed"));
-    key(&mut runtime,"Digit1");
-    let offer={
-        let engine=runtime.engine();
-        let seat=engine.find_actor_by_name("Seat 1").unwrap();
-        seat.get_component::<UIButton>(engine).unwrap().text.clone()
-    };
+    press(&mut runtime,"Menu nav 6");
+    assert_eq!(label(&runtime,"Menu card title"), "Today's offers");
+    assert!(label(&runtime,"Menu profile").starts_with("1000 CREDITS"), "{}", label(&runtime,"Menu profile"));
+    let daily=cell(&runtime,"Daily");
+    assert_eq!(button(&runtime,&daily).text, "Daily  +60c");
+    press(&mut runtime,&daily);
+    assert!(label(&runtime,"Menu profile").starts_with("1060 CREDITS"), "{}", label(&runtime,"Menu profile"));
+    assert_eq!(button(&runtime,&daily).text, "Daily claimed");
+    assert!(!button(&runtime,&daily).enabled);
+    press(&mut runtime,"Menu cell 1");
+    assert!(button(&runtime,"Menu confirm").text.starts_with("Buy for "), "{}", button(&runtime,"Menu confirm").text);
     key(&mut runtime,"Enter");
-    assert!(label(&runtime,"HUD hint").starts_with("Bought "), "{} / {offer}", label(&runtime,"HUD hint"));
+    assert!(label(&runtime,"Menu detail 3").starts_with("Bought "), "{}", label(&runtime,"Menu detail 3"));
+    assert_eq!(button(&runtime,"Menu confirm").text, "Owned");
     let saved=std::fs::read_to_string(saves.join("last_lantern/profile.json")).unwrap();
     assert!(saved.contains("\"claimed_day\"") && !saved.contains("\"credits\": 1060"), "{saved}");
-    key(&mut runtime,"B");
-    assert_eq!(label(&runtime,"HUD heading"), "Take a seat.");
+    key(&mut runtime,"Escape");
+    assert_eq!(label(&runtime,"Menu card title"), "", "Escape returns to the home menu");
     let _ = std::fs::remove_dir_all(saves);
 }
 
@@ -657,6 +702,7 @@ fn authoring_tools_reproduce_the_committed_assets() {
         }
     };
     for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps", "assets/scripts/world_layout.lua",
+        "assets/scripts/ui_theme.lua",
         "assets/models/midnight_mall/shopping-mall-interior.glb"] {
         copy(relative);
     }

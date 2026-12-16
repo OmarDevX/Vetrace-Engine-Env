@@ -47,4 +47,14 @@ function VMath.interpolation(from, to, duration)
     return blend
 end
 
+-- A new look-at target for a camera at `position` aiming at `target`, turned
+-- about the vertical axis by `degrees` at the same distance. Positive turns
+-- the view so the old subject moves right on screen; points are { x, y, z }.
+function VMath.yaw_target(position, target, degrees)
+    local dx, dz = target[1] - position[1], target[3] - position[3]
+    local angle = math.rad(degrees or 0)
+    local c, s = math.cos(angle), math.sin(angle)
+    return { position[1] + dx * c + dz * s, target[2], position[3] + dz * c - dx * s }
+end
+
 return VMath

@@ -55,17 +55,6 @@ function Modifiers.names(list)
     return #out > 0 and table.concat(out, ", ") or "None"
 end
 
--- Menu line: the cursor marks the modifier J selects and U toggles.
-function Modifiers.menu_line(set, cursor)
-    local parts = {}
-    for i, mod in ipairs(Modifiers.catalog) do
-        local label = (set and set[mod.id]) and ("+" .. mod.name) or mod.name
-        if i == cursor then label = "[" .. label .. "]" end
-        parts[#parts + 1] = label
-    end
-    return "MODIFIERS  J select / U toggle   " .. table.concat(parts, "  ")
-end
-
 -- Jester's Gambit outcome when the Jester is voted out.
 -- Returns "solo" for a majority vote-out, else the list of voters to bench.
 function Modifiers.gambit(votes, players, jester)
