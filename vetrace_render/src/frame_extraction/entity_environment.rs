@@ -94,7 +94,7 @@ fn extract_lights(
             shadow_mode: light.shadow_mode,
         });
     }
-    if let Some(light) = engine.raw_world().get::<SpotLight>(entity) {
+    if let Some(light) = engine.raw_world().get::<SpotLight>(entity).filter(|light| light.intensity > 0.0) {
         scene.spot_lights.push(RenderSpotLight {
             position: transform.translation,
             direction: rotated_direction(transform.rotation, light.direction),

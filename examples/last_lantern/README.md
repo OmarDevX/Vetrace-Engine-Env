@@ -15,9 +15,9 @@ To switch maps directly from the checkout, add `--main-scene assets/scenes/watch
 - **Tab** cycles the role picker. **1–4** selects the displayed role; **R** plays Tracker. The Veil and object pages start offline practice with the chosen role and bots. **Enter** deals a random solo role. LAN uses the full roster.
 - **WASD** moves. **Mouse** or **arrows** look. **Esc** releases the pointer; click to recapture it. **M** toggles sound effects.
 - The first pre-night window lasts **15 seconds**, and later ones last **10 seconds**. The baseline night is **90 seconds**; an accepted Mafia strike cuts the remaining night to at most **15 seconds**. Mafia and Veil see the night clock. Only in offline practice, **Enter** can advance the pre-night, report-recap, and discussion stages for testing.
-- As **Mafia**, press **G** at night for one **8-second EMP**. Everyone else goes blind temporarily. Get close and aim at a guest; **E** or **left click** strikes with or without the EMP. An unblocked target goes down immediately. Dawn only gives details for reported bodies.
-- **Doctor:** aim at a downed guest and press **T** before the **10-second** revive window ends. If the window expires, the body remains where the guest fell. Aim at the amber marker up close and press **B** to report it. Dawn announces reported victims, reporters, causes and map areas. Unreported bodies add to the count without an announced name or cause. **Detective:** press **F** for charge-limited night vision, then **E** to scan an aimed nearby footprint. Keep the print in view for 1.25 seconds to finish. Scans work through EMP and privately reveal the owner, age, and direction (three per night).
-- **Meeting roles:** select a guest, then use **E** for a Suppressor, Vigilante or Detainer action. The Judge sees each live vote and skip and can decide a tie or press **Space** to pass. **Witch:** aim and press **E** during the night to silence the target’s meeting chat.
+- As **Mafia**, press **G** at night for one **8-second EMP**. Living Mafia and Witch retain normal vision. Everyone else is temporarily blinded, though a Detective can still read tracks in night vision. Get close and aim at a guest; **E** or **left click** strikes with or without the EMP. An unblocked target goes down immediately. Dawn only gives details for reported bodies.
+- **Doctor:** aim at a downed guest and press **T** before the **10-second** revive window ends. If the window expires, the body remains where the guest fell. Aim at the amber marker up close and press **B** to report it. Dawn announces reported victims, reporters, causes and map areas. Unreported bodies add to the count without an announced name or cause. **Detective:** press **V** for charge-limited night vision, then **E** to scan an aimed nearby footprint. Keep the print in view for 1.25 seconds to finish. Scans work through EMP and privately reveal the owner, age, and direction (three per night).
+- **Meeting roles:** select a guest, then use **E** for a Suppressor, Vigilante or Detainer action. The Judge sees each live vote and skip and can decide a tie or press **Space** to pass. **Witch:** aim at a nearby guest and press **T** (or **E**) for one hex per night. The target cannot send meeting chat, but can still read and vote. Witch sees during EMP; only Mafia can activate it.
 - **Detainer:** the selected guest spends the next night in a separate, walkable cell while you stay on the map. Use **Y** for anonymous private text between both players. Field actions are blocked for the detainee, and dawn returns them to the map. A voted-out **Jester** can choose a next-night revenge target with **1–6**.
 - **Veil:** the second death reveals your teammates and unlocks **F8** faction chat. **Harbinger:** during discussion, select a guest, cycle guesses with **Q**, and press **E** to submit (three charges). **Poisoner:** press **E** to plant a flask; press **E** again to detonate (two charges). **Mirage:** aim at a guest and press **E**. **Saboteur/Janitor:** press **E** by a gate marker or cloud for a contextual action. **Bodyguard** sees their assigned guest and intercepts a qualifying strike once.
 - As **Tracker**, aim at a nearby guest and press **E** to mark them. At dawn you learn privately if they acted that night, not their role or faction.
@@ -53,9 +53,16 @@ at different frame rates. The host still decides movement constraints and
 game outcomes, and hidden players' buffered positions are discarded. All
 players must use this version; the LAN wire protocol changed.
 
+## v0.10.2 flashlight and Witch
+
+Press **F** to toggle the physical flashlight beam while exploring. Other nearby
+players can see the pools from your light. EMP switches off all beams for its
+duration, but Witch and Mafia retain their baseline night vision. Detective
+night vision moved to **V**. All LAN players need this version.
+
 ## Private LAN
 
-1. Use v0.10.1 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+1. Use v0.10.2 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
 2. On each guest, press **6** and enter the host address displayed in the lobby.
 3. The host can start with two to six human players. The game fills the rest with bots and deals hidden roles. **T** opens discussion chat at dawn or during the vote. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
 

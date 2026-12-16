@@ -1,7 +1,7 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 6, HEARTBEAT = 1, TIMEOUT = 6 }
-local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true,
+local Lan = { VERSION = 7, HEARTBEAT = 1, TIMEOUT = 6 }
+local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
     ready=true, chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
 local function finite(n)
@@ -50,6 +50,9 @@ function Lan.project(state, seat)
     end
     out.clue = state.private_clues and state.private_clues[seat]
     out.silenced = state.silenced==seat
+    if state.phase=="night" and me and me.role=="Witch" then
+        out.witch_hex=state.witch_hexes and state.witch_hexes[seat]
+    end
     out.ballots = state.private_meeting and state.private_meeting[seat]
     out.judgement = out.ballots and state.judgement or nil
     out.realm = state.realm_views and state.realm_views[seat]
@@ -61,8 +64,9 @@ function Lan.project(state, seat)
     out.corruption = state.corruption
     if me and (me.role=="Doctor" or me.downed) then out.revive_remaining=state.revive_remaining end
     local living_mafia = me and me.alive and me.role == "Mafia"
+    local sees_through_emp = living_mafia or (me and me.alive and me.role=="Witch")
     local hide_positions = state.phase == "night" and (state.emp_remaining or 0) > 0
-        and not living_mafia
+        and not sees_through_emp
     if not hide_positions and not (out.vision and out.vision.on)
         and not (out.realm and out.realm.isolated) and not out.revenge then
         out.field=state.special_field
@@ -94,6 +98,8 @@ function Lan.project(state, seat)
             downed = show and player.downed or nil,
             x = show and player.x or nil, z = show and player.z or nil,
             yaw = show and player.yaw or nil,
+            lamp = show and not out.emp_active and player.lamp or nil,
+            pitch = show and not out.emp_active and player.lamp and player.pitch or nil,
         }
     end
     return out
@@ -108,9 +114,13 @@ local function normalized(p, seats)
             or math.abs(p.forward) > 1 or math.abs(p.strafe) > 1
             or math.abs(p.yaw) > 8 * math.pi then return nil end
         if p.move_id~=nil and not integer(p.move_id,1,2147483646) then return nil end
+        if p.lamp~=nil or p.pitch~=nil then
+            if type(p.lamp)~="boolean" or not finite(p.pitch) or math.abs(p.pitch)>1.12 then return nil end
+            data.lamp,data.pitch=p.lamp,p.pitch
+        end
         data.forward, data.strafe, data.yaw, data.move_id = p.forward, p.strafe, p.yaw, p.move_id
     elseif p.action=="strike" or p.action=="revive" or p.action=="vote" or p.action=="card"
-        or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" then
+        or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" or p.action=="hex" then
         if not integer(p.target, p.action=="judge" and 0 or 1, seats) then return nil end
         data.target = p.target
     elseif p.action=="guess" then

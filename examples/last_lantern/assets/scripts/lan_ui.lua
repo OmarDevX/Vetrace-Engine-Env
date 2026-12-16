@@ -152,6 +152,8 @@ local function change_view(self, lan, view, seat)
         Camera.set_fov_degrees(72)
         self.hud.field(self, true)
     elseif not field then
+        lan.lamp_on=false
+        self.flashlight.clear(self.flash_slots)
         Window.set_cursor(true, false)
         Camera.set_position(table.unpack(self.map.camera_position))
         Camera.set_target(table.unpack(self.map.camera_target))
@@ -218,21 +220,26 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             + dir("ArrowUp", "ArrowDown")*frame*1.4))
     end
     local night, emp = view.phase=="night",view.emp_remaining or (view.emp_active and .01 or 0)
-    local blind = not realm.isolated and night and view.emp_active and (view.role~="Mafia" or not own.alive)
+    local emp_sighted = own.alive and (view.role=="Mafia" or view.role=="Witch")
+    local blind = not realm.isolated and night and view.emp_active and not emp_sighted
     local range = (view.role == "Mafia" or view.role == "Doctor") and lan.match.RANGE or 4.2
 
     local confirm = controls and (Input.key_pressed("E")
+        or (view.role=="Witch" and Input.key_pressed("T"))
         or (view.role == "Mafia" and Input.mouse_button_pressed("Left")))
     local activate = controls and night and view.role == "Mafia" and Input.key_pressed("G")
     local forward,strafe=0,0
     if controls then forward,strafe=dir("W","S"),dir("D","A") end
     local can_move=own.alive and not own.downed and not realm.isolated
+    local lamp_press=can_move and controls and not view.emp_active and Input.key_pressed("F")
+    if lamp_press then lan.lamp_on=not lan.lamp_on end
     local report_press=controls and Input.key_pressed("B")
-    local instant=confirm or report_press or activate or (controls and Input.key_pressed("T"))
+    local instant=lamp_press or confirm or report_press or activate or (controls and Input.key_pressed("T"))
     local api=lan.motion_api
     lan.move_in=lan.move_in-dt
     local poses, camera=view.players,own
-    local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe}
+    local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe,
+        lamp=lan.lamp_on==true,pitch=lan.client_pitch}
     if can_move and (lan.mode=="host" or lan.move_in<=1e-7 or instant
         or forward~=lan.move_forward or strafe~=lan.move_strafe) then
         if lan.mode=="join" then net_input.move_id=api.command(lan.motion,lan.time-dt) end
@@ -256,7 +263,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     end
     if lan.practice and view.phase=="roam" and Input.key_pressed("Enter") then send(lan,seat,"practice_next") end
     if own.alive and not own.downed and not realm.isolated and controls and night then
-        if view.role=="Detective" and Input.key_pressed("F") then send(lan,seat,"vision") end
+        if view.role=="Detective" and Input.key_pressed("V") then send(lan,seat,"vision") end
         if view.role=="Detective" and vision and Input.key_pressed("E") then send(lan,seat,"scan_footprint") end
         if activate then send(lan, seat, "activate") end
         if not blind then
@@ -265,7 +272,9 @@ local function field_input(self, lan, view, seat, dt, chat_open)
                 and Input.key_pressed("E") then send(lan,seat,"hazard")
             elseif confirm and target then
                 if view.role == "Mafia" then send(lan,seat,"strike",target)
-                elseif view.role=="Witch" or view.role=="Tracker" or view.role=="Mirage" then
+                elseif view.role=="Witch" and not view.witch_hex then
+                    send(lan,seat,"hex",target)
+                elseif view.role=="Tracker" or view.role=="Mirage" then
                     send(lan,seat,"card",target)
                 end
             end
@@ -297,7 +306,9 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             controls and dir("W","S") or 0,controls and dir("D","A") or 0,dt)
         self.detention_view.camera(lan.detention)
     elseif not spectator then first_person(self,lan,camera) end
-    local hint = "WASD move   /   Mouse or arrows look   /   Esc releases pointer"
+    self.flashlight.update(self.flash_slots,self.field,view,poses,camera,seat,
+        lan.client_yaw,lan.client_pitch,lan.lamp_on,realm.isolated)
+    local hint = "WASD move   /   Mouse or arrows look   /   F flashlight"
     if realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: press 1–6 to choose one living guest."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
@@ -316,11 +327,13 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif night and view.role=="Janitor" then hint="E clears a nearby lock or Veil cloud."
     elseif night and view.role=="Mirage" then hint="Aim at a guest and press E to add fear."
     elseif night and view.role=="Harbinger" then hint="During voting, Q cycles role guesses and E submits one."
-    elseif night and view.role == "Witch" then hint = "E silences the targeted guest’s chat at the next meeting."
+    elseif night and view.role=="Witch" then
+        hint=view.witch_hex and ("Hex cast on "..view.witch_hex..". Their meeting chat is silenced; they can still vote.")
+            or "Aim at a nearby guest and press T or E to hex them. One hex per night."
     elseif night and view.role == "Detective" then
         local data=view.vision or {}
         local scan=data.scan
-        hint=string.format("%s  /  F night vision (%.1fs)  /  E scans an aimed print (1.25s, %d left)",
+        hint=string.format("%s  /  V night vision (%.1fs)  /  E scans an aimed print (1.25s, %d left)",
             vision and "Anonymous footsteps visible" or "Watch for movement",data.charge or 0,data.scans_left or 0)
         if data.windup then hint=hint..string.format("  /  Scanning %.1fs",data.windup)
         elseif scan then hint=hint.."  /  "..scan.name..": "..scan.age.."s old, "..scan.direction end
@@ -367,6 +380,9 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     if view.report_feedback and view.report_feedback~=(lan.last_report or 0) then
         lan.last_report,lan.report_toast=view.report_feedback,lan.time+3
     elseif not view.report_feedback then lan.last_report=0 end
+    if realm_line=="" and not target and not realm.isolated and own.alive and not own.downed and not blind then
+        realm_line=view.emp_active and "FLASHLIGHT OFFLINE (EMP)" or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
+    end
     local report_text=(lan.report_toast or 0)>lan.time and "REPORT FILED. It will be announced at dawn."
         or (body and "B  REPORT BODY" or nil)
     self.stage = view.phase=="roam" and "lan_roam" or "lan_night"

@@ -250,6 +250,12 @@ fn native_udp_local_camera_and_remote_model_move_between_packets() {
     let stopped=camera(&guest);
     frame(&mut guest,DT);
     assert!(camera(&guest).distance(stopped)<0.01,"release should stop the predicted camera");
+    key(&mut guest,"F");
+    pair(&mut host,&mut guest,3);
+    let engine=host.engine();
+    let beam=engine.find_actor_by_name("Guest flashlight 1").unwrap();
+    assert!(beam.get_component::<vetrace_render::SpotLight>(engine).unwrap().intensity>0.0,
+        "a joiner's flashlight must light the host's scene too");
 
     movement(&mut host,true);
     let mut previous=remote(&guest);
@@ -311,10 +317,10 @@ fn native_detective_and_poisoner_practice_controls() {
     key(&mut detective,"Digit3");
     key(&mut detective,"Enter");
     key(&mut detective,"Enter");
-    key(&mut detective,"F");
+    key(&mut detective,"V");
     advance(&mut detective,1);
     assert!(label(&detective,"HUD field status").contains("Anonymous footsteps visible"));
-    key(&mut detective,"F");
+    key(&mut detective,"V");
     advance(&mut detective,1);
     assert!(!label(&detective,"HUD field status").contains("Anonymous footsteps visible"));
 
@@ -476,4 +482,42 @@ fn f9_performance_profile_reduces_shadow_budget_and_restores_quality() {
     assert_eq!((original.0, original.1, original.2), (restored.0, restored.1, restored.2));
     assert!(matches!(restored.3, AntiAliasingMode::Fxaa));
     assert_eq!(original.4, restored.4);
+}
+
+#[test]
+fn native_flashlight_follows_camera_and_emp_disables_it() {
+    use vetrace_core::Transform;
+    use vetrace_render::SpotLight;
+    fn beam(runtime: &VetraceRuntime) -> (&SpotLight, &Transform) {
+        let engine=runtime.engine();
+        let actor=engine.find_actor_by_name("Guest flashlight 1").unwrap();
+        (actor.get_component::<SpotLight>(engine).unwrap(),
+         actor.get_component::<Transform>(engine).unwrap())
+    }
+    let mut runtime=launch();
+    key(&mut runtime,"Digit1");
+    key(&mut runtime,"Enter");
+    advance(&mut runtime,1);
+    assert!(label(&runtime,"HUD phase").contains("FREE ROAM"));
+    assert_eq!(beam(&runtime).0.intensity,0.0);
+    key(&mut runtime,"F");
+    let (light, pose)=beam(&runtime);
+    assert!(light.intensity>0.0);
+    assert!(light.range.unwrap()<16.0,"the table ahead shortens the beam");
+    let orient=pose.rotation;
+    key(&mut runtime,"ArrowRight");
+    assert!(orient.dot(beam(&runtime).1.rotation).abs() < 0.99999);
+    runtime.engine_mut().get_resource_mut::<InputState>().unwrap().set_key_down("ArrowRight",false);
+    key(&mut runtime,"Enter");
+    advance(&mut runtime,1);
+    assert!(label(&runtime,"HUD phase").contains("LIGHTS OUT"));
+    assert!(beam(&runtime).0.intensity>0.0);
+    key(&mut runtime,"G");
+    advance(&mut runtime,1);
+    assert_eq!(beam(&runtime).0.intensity,0.0);
+    assert_eq!(blackout(&runtime),0.0,"Mafia still sees without flashlight");
+    advance(&mut runtime,34);
+    assert!(beam(&runtime).0.intensity>0.0,"the beam returns after EMP");
+    key(&mut runtime,"F");
+    assert_eq!(beam(&runtime).0.intensity,0.0);
 }

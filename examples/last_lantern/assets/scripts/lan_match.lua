@@ -13,6 +13,7 @@ end
 local function phase(g, value, remaining, summary)
     g.round.phase, g.remaining, g.round.summary=value,remaining,summary
     g.moves,g.applied_moves={},{}
+    if value~="roam" and value~="night" then g.lamps={} end
 end
 
 local function name(g,id)
@@ -36,6 +37,7 @@ function Match.set_human(g,id,n)
     if not g.round.players[id] then return false end
     g.names[id],g.moves[id]=n,nil
     if g.applied_moves then g.applied_moves[id]=nil end
+    if g.lamps then g.lamps[id]=nil end
     g.round.players[id].name=name(g,id)
     return true
 end
@@ -48,6 +50,7 @@ function Match.start(g)
     g.round=g.rules.new(g.forced_role,g.rng,g.variant)
     for id,p in ipairs(g.round.players) do p.name=name(g,id) end
     g.positions=g.field.spawn(g.seats)
+    g.lamps={}
     g.field_patrol={}
     g.night,g.private_clues,g.cards,g.votes=nil,{},{},{}
     g.chat,g.chat_at={},{}
@@ -84,6 +87,7 @@ local function night(g)
     if g.special then g.special_api.night(g.special,g.round.players,g.round.day) end
     g.bot_emp_at,g.next_bot_report=nil,0
     g.cards,g.private_clues,g.activity={},{},{}
+    g.silenced=nil
     g.chat,g.chat_at={},{}
     for id,p in ipairs(g.round.players) do
         if p.alive and p.role=="Doctor" and not g.reference and not g.names[id] then
@@ -137,9 +141,11 @@ local function dawn(g)
     local attacked,blocked=g.night.target,g.night.blocked or g.night.revived
     g.silenced=nil
     for id,p in ipairs(g.round.players) do
-        if p.alive and p.role=="Witch" and g.night.downed~=id then
-            local mark=g.cards[id] or (not g.names[id] and choose(g,id,"night"))
-            if mark then
+        if p.role=="Witch" then
+            -- An accepted cast survives the caster being downed later.
+            local mark=g.cards[id] or (p.alive and g.night.downed~=id and (not g.realm or not g.realm_api.isolated(g.realm,id))
+                and not g.names[id] and choose(g,id,"night"))
+            if mark and g.round.players[mark].alive and g.night.downed~=mark then
                 g.silenced,g.activity[id]=mark,true
                 g.private_clues[id]=g.round.players[mark].name.." is silenced at this meeting."
             end
@@ -479,6 +485,9 @@ function Match.intent(g,id,msg)
             or math.abs(f)>1 or math.abs(s)>1 or math.abs(y)>8*math.pi then return false end
         g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time,move_id=msg.move_id,elapsed=0}
         g.positions[id].yaw=y
+        if type(msg.lamp)=="boolean" and finite(msg.pitch) and math.abs(msg.pitch)<=1.12 then
+            g.lamps[id]={on=msg.lamp,pitch=msg.pitch}
+        end
         return true
     elseif action=="vision" and p=="night" and g.vision and g.vision[id] then
         return g.vision_api.toggle(g.vision[id])
@@ -557,9 +566,19 @@ function Match.intent(g,id,msg)
         local aimed=g.field.aim(g.positions,g.round.players,id,Match.RANGE)==target_id
         if not aimed or not g.field.reachable(g.positions,id,target_id,Match.RANGE) then return false end
         return physical_strike(g,id,target_id,true)
+    elseif (action=="hex" or action=="card") and p=="night" and actor.role=="Witch" then
+        if g.cards[id] or id==target_id or g.night.remaining<=0
+            or not g.field.reachable(g.positions,id,target_id,Match.CARD_RANGE) then return false end
+        local eligible={}
+        for slot,guest in ipairs(g.round.players) do
+            eligible[slot]={alive=guest.alive and g.night.downed~=slot and not isolated(g,slot)}
+        end
+        if g.field.aim(g.positions,eligible,id,Match.CARD_RANGE)~=target_id then return false end
+        g.cards[id],g.activity[id]=target_id,true
+        return true
     elseif action=="card" and p=="night"
         and ((actor.role=="Doctor" and not g.reference) or
-            (((actor.role=="Detective" and not g.reference) or actor.role=="Tracker" or actor.role=="Witch") and id~=target_id)) then
+            (((actor.role=="Detective" and not g.reference) or actor.role=="Tracker") and id~=target_id)) then
         if g.encounter.blinded(g.night,id) or (id~=target_id
             and not g.field.reachable(g.positions,id,target_id,Match.CARD_RANGE)) then return false end
         if actor.role=="Doctor" then
@@ -585,7 +604,7 @@ function Match.snapshot(g)
         emp_used=g.night and g.night.used or false,
         strike_used=g.night and g.night.eliminated or false,
         strike_blocked=g.night and g.night.blocked or false,
-        players={},private_clues={},chat=g.chat,private_meeting={},silenced=g.silenced,
+        players={},private_clues={},chat=g.chat,private_meeting={},silenced=g.silenced,witch_hexes={},
         audited=g.audited,body_reports=g.evidence,report_feedback=g.report_feedback,
         votes_view=(round.phase=="vote" or round.phase=="judgement") and g.votes or nil,
         skips_view=round.phase=="vote" and g.skips or nil,
@@ -600,12 +619,19 @@ function Match.snapshot(g)
     for id,p in ipairs(round.players) do
         local pos=g.positions[id]
         out.players[id]={name=p.name,alive=p.alive,role=p.role,connected=g.names[id]~=nil,downed=g.night and g.night.downed==id or false,x=pos.x,z=pos.z,yaw=pos.yaw}
+        local lamp=g.lamps and g.lamps[id]
+        if lamp and lamp.on and p.alive and not out.players[id].downed and not isolated(g,id) then
+            out.players[id].lamp,out.players[id].pitch=true,lamp.pitch
+        end
         local applied=g.applied_moves and g.applied_moves[id]
         if applied then
             out.players[id].move_ack,out.players[id].move_elapsed=applied.move_id,applied.elapsed
         end
         out.players[id].move_speed=g.special and g.special_api.speed(g.special,id) or 1
         out.private_clues[id]=g.private_clues[id]
+        if round.phase=="night" and p.role=="Witch" and g.cards[id] then
+            out.witch_hexes[id]=round.players[g.cards[id]].name
+        end
         if g.special then out.special_views[id]=g.special_api.view(g.special,round.players,id,round.phase=="ended") end
         if g.night and g.vision and g.vision[id] then
             local vision=g.vision[id]

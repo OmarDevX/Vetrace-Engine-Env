@@ -103,6 +103,21 @@ local function build(Field, patrol)
 
     function Field.walkable(x,z) return clear(x,z) end
 
+    -- Shorten the cone on solid map geometry. This is a cheap ground-plane
+    -- obstruction check, not a realtime shadow map for every handheld light.
+    function Field.light_reach(x,z,dx,dz,distance)
+        if math.abs(dx)+math.abs(dz)<1e-5 then return distance end
+        local nearest=distance
+        for _,wall in ipairs(Field.obstacles) do
+            if wall.sight~=false then
+                local lo,hi=clip(0,nearest,x,dx,wall.min_x,wall.max_x)
+                if lo then lo=clip(lo,hi,z,dz,wall.min_z,wall.max_z) end
+                if lo and lo>.02 and lo<nearest then nearest=lo end
+            end
+        end
+        return math.min(distance,nearest+.85)
+    end
+
     function Field.restrict_gates(previous,p,spots)
         for _,spot in ipairs(spots or {}) do
             if spot.locked then

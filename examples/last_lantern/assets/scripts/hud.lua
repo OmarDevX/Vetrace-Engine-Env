@@ -64,7 +64,7 @@ function Hud.ready(self)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.10.1"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.10.2"
 end
 
 function Hud.props(self,field,illusion)
@@ -271,7 +271,7 @@ function Hud.lan_table(self, lan, view, seat)
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Both players need v0.10.1."
+            hint = "Waiting for the LAN host. Both players need v0.10.2."
         end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
     elseif phase=="reveal" then

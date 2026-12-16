@@ -52,7 +52,9 @@ end
 
 function Encounter.blinded(state, actor_id)
     -- Spectators cannot see who uses the blackout either.
-    return active_night(state) and state.emp_remaining > 0 and not living_mafia(state, actor_id)
+    local actor = state.round.players[actor_id]
+    local sees = actor and actor.alive and (actor.role=="Mafia" or actor.role=="Witch")
+    return active_night(state) and state.emp_remaining > 0 and not sees
 end
 
 -- Role controllers validate who chose the shield. Its outcome freezes with the strike.

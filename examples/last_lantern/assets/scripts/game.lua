@@ -29,6 +29,7 @@ end
 
 local function menu(self)
     self.stage = "table"
+    self.flashlight.clear(self.flash_slots)
     self.lan_ui.shade(self, false)
     Window.set_cursor(true, false)
     Camera.set_position(table.unpack(self.map.camera_position))
@@ -52,7 +53,7 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
@@ -81,6 +82,7 @@ return {
         self.guest_visuals=self.guest_models.load(self)
         for id,rig in pairs(self.guest_visuals.rigs) do self.guests[id]=rig end
         self.hud.ready(self)
+        self.flash_slots=self.flashlight.mount(self.hud)
         self.evidence_markers=self.body_view.ready(self.hud)
         self.trail_actors=self.vision.actors(self.hud,self.trails.CAP)
         self.room_light = self.hud.actor("Room light")
