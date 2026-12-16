@@ -7,7 +7,6 @@ local Perks = {
     LONG_REACH_RANGE = 3.0,     -- metres, instead of Match.RANGE
     OVERCHARGE_EMP = 12,        -- seconds, instead of Encounter.EMP_SECONDS
     CALM_MIND_FEAR = .5,        -- multiplier on Mirage fear gained
-    DEEP_ROT_CREDIT = 3,        -- corruption per first lock, instead of 2
 }
 
 Perks.catalog = {
@@ -26,11 +25,11 @@ Perks.catalog = {
     { id="hair_trigger", name="Hair Trigger", factions={Mafia=true},
       text="Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire." },
     { id="clean_gloves", name="Clean Gloves", factions={Mafia=true,Veil=true},
-      text="Doors, lockers and hazards you touch keep no handprints." },
+      text="Doors, lockers, closets and hazards you touch keep no handprints." },
     { id="soft_soles", name="Soft Soles", factions={Veil=true},
       text="You leave no footprints for the Detective." },
     { id="deep_rot", name="Deep Rot", factions={Veil=true},
-      text="Your first lock on an object adds "..Perks.DEEP_ROT_CREDIT.."% corruption instead of 2%." },
+      text="Your door locks add 50% more corruption." },
 }
 
 local by_id = {}

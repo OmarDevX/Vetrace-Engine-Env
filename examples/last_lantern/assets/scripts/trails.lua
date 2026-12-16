@@ -1,5 +1,12 @@
 -- Authority-side ground traces. Viewers only receive nearby anonymous prints.
-local Trails = { TTL = 6, STEP = .50, CAP = 32, SCANS=3, SCAN_RANGE=4, WINDUP=1.25 }
+local Trails = { TTL = 6, STEP = .50, CAP = 32, SCANS=3, SCAN_RANGE=4, WINDUP=1.25, POINTER=10,
+    NEW = 2, RECENT = 4 }
+
+-- Prints read as brand-new, recent or old; the bands stay inside TTL.
+function Trails.freshness(age)
+    if age < Trails.NEW then return "new" elseif age < Trails.RECENT then return "recent" end
+    return "old"
+end
 
 function Trails.new()
     return { tracks = {}, prints = {}, scans = {}, pending = {} }
@@ -11,6 +18,13 @@ function Trails.tick(state, dt, positions, players)
         local print = state.prints[i]
         print.age = print.age + dt
         if print.age >= Trails.TTL then table.remove(state.prints, i) end
+    end
+
+    for _, recent in pairs(state.scans) do
+        if recent.pointer then
+            recent.pointer = recent.pointer - dt
+            if recent.pointer <= 0 then recent.pointer, recent.target = nil, nil end
+        end
     end
 
     for id, p in ipairs(positions) do
@@ -53,7 +67,9 @@ function Trails.view(state, viewer, positions, maxrange)
     for _, print in ipairs(state.prints) do
         local dx, dz = p.x - print.x, p.z - print.z
         if print.owner ~= viewer and dx * dx + dz * dz <= range_sq then
-            out[#out + 1] = { x = print.x, z = print.z, yaw = print.yaw, age = print.age }
+            out[#out + 1] = { x = print.x, z = print.z, yaw = print.yaw, age = print.age,
+                fresh = Trails.freshness(print.age),
+                scanned = print.scanned_by and print.scanned_by[viewer] or nil }
         end
     end
     return out
@@ -90,7 +106,9 @@ function Trails.scan(state,viewer,positions,players,field,locked)
     print.scanned_by=print.scanned_by or {}
     print.scanned_by[viewer]=true
     recent.count=recent.count+1
-    recent.result={name=owner.name,age=math.floor(print.age+.5),direction=direction}
+    recent.result={name=owner.name,age=math.floor(print.age+.5),direction=direction,
+        fresh=Trails.freshness(print.age)}
+    recent.target,recent.pointer=print.owner,Trails.POINTER
     state.scans[viewer]=recent
     return recent.result
 end
@@ -123,6 +141,22 @@ function Trails.scan_view(state,viewer)
     local recent=state.scans[viewer]
     return recent and recent.result or nil, Trails.SCANS-(recent and recent.count or 0),
         state.pending[viewer] and state.pending[viewer].remaining or nil
+end
+
+local SIDES={"ahead","ahead-right","right","behind-right","behind","behind-left","left","ahead-left"}
+
+-- Live arrow to the last scanned owner. It follows their current position for
+-- POINTER seconds and stops when they die, so only the Detective learns it.
+function Trails.pointer(state,viewer,positions,players)
+    local recent=state.scans[viewer]
+    if not recent or not recent.target then return nil end
+    local own,to,owner=positions[viewer],positions[recent.target],players[recent.target]
+    if not own or not to or not owner or not owner.alive then return nil end
+    local dx,dz=to.x-own.x,to.z-own.z
+    local bearing=math.atan(dx,-dz)
+    local turn=(bearing-(own.yaw or 0)+math.pi)%(2*math.pi)-math.pi
+    return {name=owner.name,turn=turn,side=SIDES[1+math.floor((turn+math.pi/8)/(math.pi/4))%8],
+        distance=math.floor(math.sqrt(dx*dx+dz*dz)+.5),remaining=recent.pointer}
 end
 
 return Trails

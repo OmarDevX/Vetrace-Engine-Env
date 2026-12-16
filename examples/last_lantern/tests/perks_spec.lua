@@ -105,13 +105,13 @@ assert(peel("calm_mind")<1 and peel("sure_footing")==1)
 local function lock(perk)
     local w=match({"Town","Saboteur","Town","Town","Town","Town"},{[2]={Veil=perk}})
     to_night(w)
-    place(w,2,-6.15,4.8,-math.pi/2)
+    place(w,2,-7.03,-5.47,math.pi)
     for i=3,6 do place(w,i,20+i*3,20) end
-    assert(M.intent(w,2,{action="world_lock",target=3}))
+    assert(M.intent(w,2,{action="world_lock",target=1}))
     return w.round.corruption,#m("forensics").markers(w.forensics,w.round.day,w.time+1)
 end
 local corruption,prints=lock("deep_rot")
-assert(corruption==Perks.DEEP_ROT_CREDIT and prints==1)
+assert(corruption==2*m("sabotage").DEEP_ROT_SCALE and prints==1)
 corruption,prints=lock("clean_gloves")
 assert(corruption==2 and prints==0,"Clean Gloves leaves no handprint")
 

@@ -656,7 +656,7 @@ fn authoring_tools_reproduce_the_committed_assets() {
             std::fs::copy(&from, &to).unwrap();
         }
     };
-    for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps",
+    for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps", "assets/scripts/world_layout.lua",
         "assets/models/midnight_mall/shopping-mall-interior.glb"] {
         copy(relative);
     }

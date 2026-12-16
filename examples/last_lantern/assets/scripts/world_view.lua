@@ -1,4 +1,5 @@
--- Doors and lockers display only authored art plus the viewer-approved world rows.
+-- Doors, lockers and closets display only authored art plus the viewer-approved
+-- world rows. Each scene carries art only for the kinds its layout places.
 local View = {}
 local RENDERABLE = "vetrace.render.renderable"
 local MATERIAL = "vetrace.render.material"
@@ -7,25 +8,31 @@ local DEG = 180/math.pi
 local locked, available = {.98,.24,.08}, {.19,.76,.51}
 local glow_locked, glow_available = {.22,.037,.009}, {.021,.115,.055}
 
+View.KINDS = {"door","locker","closet"}
+View.SWING = {door=94, locker=106, closet=100}
+
 function View.mount(hud)
     local actors = {}
-    for id=1,4 do
+    for id=1,6 do
         local name = "World node "..id
         local node = {root=hud.actor(name), kinds={}, shown=false, swing=0}
-        for _,kind in ipairs({"door","locker"}) do
+        for _,kind in ipairs(View.KINDS) do
             local part = name.." "..kind
-            local meshes = {}
-            for _,actor in ipairs(Scene.find_all_by_tag(part)) do
-                meshes[#meshes+1] = hud.component(actor,RENDERABLE)
+            if Scene.find_by_name(part) then
+                local meshes = {}
+                for _,actor in ipairs(Scene.find_all_by_tag(part)) do
+                    meshes[#meshes+1] = hud.component(actor,RENDERABLE)
+                end
+                assert(#meshes>0,"Missing World furniture meshes: "..part)
+                node.kinds[kind] = {
+                    meshes=meshes,
+                    root=hud.actor(part),
+                    hinge=hud.actor(part.." hinge"),
+                    status=hud.component(hud.actor(part.." indicator"),MATERIAL),
+                }
             end
-            assert(#meshes>0,"Missing World furniture meshes: "..part)
-            node.kinds[kind] = {
-                meshes=meshes,
-                root=hud.actor(part),
-                hinge=hud.actor(part.." hinge"),
-                status=hud.component(hud.actor(part.." indicator"),MATERIAL),
-            }
         end
+        assert(next(node.kinds),"World node "..id.." has no furniture art")
         actors[id] = node
     end
     return actors
@@ -68,7 +75,7 @@ function View.draw(actors, rows, dt)
             if node.swing<target then node.swing=math.min(target,node.swing+dt*3.6)
             elseif node.swing>target then node.swing=math.max(target,node.swing-dt*3.6) end
             local t=node.swing
-            local angle=(kind=="door" and 94 or 106)*t*t*(3-2*t)
+            local angle=View.SWING[kind]*t*t*(3-2*t)
             if node.angle~=angle then
                 part.hinge:set_rotation_euler_degrees(0,angle,0)
                 node.angle=angle

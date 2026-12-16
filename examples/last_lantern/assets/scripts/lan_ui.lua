@@ -414,8 +414,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif not spectator then first_person(self,lan,camera) end
     self.flashlight.update(self.flash_slots,lan.map_field,view,poses,camera,seat,
         lan.client_yaw,lan.client_pitch,lan.lamp_on,realm.isolated or hiding~=nil)
-    local hint = "WASD move   /   X use doors or lockers   /   F flashlight   /   C chat"
-    if hiding then hint=hiding.locked and "Wait for a Janitor or dawn." or "X  Leave the locker."
+    local hint = "WASD move   /   X use doors, lockers, closets   /   F flashlight   /   C chat"
+    if hiding then hint=hiding.locked and "Wait for a Janitor or dawn." or "X  Leave the "..(hiding.kind or "locker").."."
     elseif realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: 1–6 picks a living guest. Tab turns the page."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
@@ -434,7 +434,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif night and view.role=="Bodyguard" then
         hint="Keep your assigned guest alive. You intercept one qualifying strike."
     elseif night and view.role=="Poisoner" then hint="E plants a flask; E again detonates it for 2 charges. Move out of blast range."
-    elseif night and view.role=="Saboteur" then hint="E lock an aimed door or locker. R drops a peel."
+    elseif night and view.role=="Saboteur" then hint="E lock an aimed door, locker or closet. Door locks feed corruption. R drops a peel."
     elseif night and view.role=="Janitor" then hint="E unlock an aimed object or clean a nearby hazard."
     elseif night and view.role=="Mirage" then hint="Aim at a guest and press E to add fear."
     elseif night and view.role=="Harbinger" then hint="During voting, Q cycles role guesses and E submits one."
@@ -450,7 +450,10 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         if data.forensics and data.forensics.pending then hint="Scanning evidence. Keep aiming at the same marker."
         elseif data.windup then hint=hint..string.format("  /  Scanning trail %.1fs",data.windup)
         elseif scan_kind then hint="E  Scan "..(scan_kind=="body" and "corpse outline" or "handprint").."  /  "..hint
-        elseif scan then hint=hint.."  /  "..scan.name..": "..scan.age.."s old, "..scan.direction end
+        elseif data.pointer then
+            local arrow=data.pointer
+            hint=hint..string.format("  /  %s is %s, %dm (%ds)",arrow.name,arrow.side,arrow.distance,math.ceil(arrow.remaining or 0))
+        elseif scan then hint=hint.."  /  "..scan.name..": "..scan.age.."s old ("..(scan.fresh or "old").."), "..scan.direction end
     elseif night and view.role == "Tracker" then hint = "E marks a nearby guest. At dawn learn if they used a power."
     elseif night then hint = "Stay alert until dawn." end
     if view.revenge and controls then
@@ -499,11 +502,11 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             or string.format("PRIVATE HANDPRINT  /  %s  /  %ds old",forensic.visitor,forensic.age)
     end
     if object and not forensic and not hiding then
-        local label=object.kind=="locker" and "locker" or "door"
+        local label=object.kind or "door"
         if object.locked then
             realm_line="Locked "..label..(night and view.role=="Janitor" and "   /   E unlock" or "")
         else
-            local use=object.kind=="locker" and "Hide in locker" or (object.open and "Close door" or "Open door")
+            local use=object.kind~="door" and "Hide in "..object.kind or (object.open and "Close door" or "Open door")
             realm_line="X  "..use..(night and view.role=="Saboteur" and "   /   E lock" or "")
         end
     end

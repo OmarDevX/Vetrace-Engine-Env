@@ -1,6 +1,7 @@
 -- LAN match authority. Snapshots are host-internal; use Lan.project before sending.
 local Match = { ROAM=28, DAWN=7, VOTE=20, VERDICT=6, RANGE=2.3, CARD_RANGE=4.2, INPUT_TTL=.45,
     CRAWL_SPEED=.3 } -- movement multiplier while wounded (downed)
+local Sabotage = Modules.require("assets/scripts/sabotage.lua")
 
 local function finite(n)
     return type(n)=="number" and n==n and math.abs(n)<math.huge
@@ -116,6 +117,9 @@ function Match.start(g)
     g.message_serial=0
     g.world=g.world_api and g.world_layout and g.world_api.new(g.world_layout) or nil
     g.world_notice,g.world_credit,g.world_next={},{},{}
+    g.sabotage=Sabotage.new()
+    g.world_doors=0
+    for _,o in pairs(g.world and g.world.objects or {}) do if o.kind=="door" then g.world_doors=g.world_doors+1 end end
     g.banana=g.banana_api and g.banana_api.new() or nil
     g.evidence,g.skips,g.report_feedback=nil,{},{}
     if g.audited and g.practice then
@@ -423,7 +427,7 @@ local function forensic_touch(g,id,touched)
     end
 end
 
-local world_words={open="Door opened",close="Door closed",hide="Inside locker",exit="Left locker",
+local world_words={open="Door opened",close="Door closed",hide="Inside",exit="Left",
     lock="Object locked",clean="Object unlocked",cooldown="Lock is recharging",locked="Locked from outside"}
 local function world_use(g,id,kind,target)
     if not g.world then return false end
@@ -437,12 +441,17 @@ local function world_use(g,id,kind,target)
         g.moves[id],g.lamps[id],g.applied_moves[id]=nil,nil,nil
         if g.vision and g.vision[id] then g.vision[id].on=false end
     end
-    if event.verb=="lock" and g.special and event.first_lock then
-        local credit=perk(g,id,"deep_rot") and g.perks_api.DEEP_ROT_CREDIT or 2
-        g.world_credit[target]=credit
-        g.special_api.adjust(g.special,credit)
+    if event.verb=="lock" and g.special and event.first_lock and event.kind=="door" then
+        -- Only door locks feed corruption, scaled by the map's door count and
+        -- capped per night (see sabotage.lua).
+        local credit=Sabotage.award(g.sabotage,g.round.day,g.world_doors,perk(g,id,"deep_rot"))
+        if credit>0 then
+            g.world_credit[target]=credit
+            g.special_api.adjust(g.special,credit)
+        end
     elseif event.verb=="clean" and g.special and g.world_credit[target] then
         g.special_api.adjust(g.special,-g.world_credit[target])
+        Sabotage.refund(g.sabotage,g.round.day,g.world_credit[target])
         g.world_credit[target]=nil
     end
     if g.special then g.round.corruption=g.special.corruption end
@@ -452,13 +461,17 @@ local function world_use(g,id,kind,target)
         local who=g.positions[id]
         local dx,dz=-math.sin(o.yaw),math.cos(o.yaw)
         local side=(who.x-o.x)*dx+(who.z-o.z)*dz>=0 and 1 or -1
-        local offset=(o.kind=="locker" and .43 or .17)*side
+        local offset=({locker=.43,closet=.53})[o.kind] or .17
+        offset=offset*side
         forensic_touch(g,id,{x=o.x+dx*offset,z=o.z+dz*offset})
     end
-    g.world_notice[id]={text=world_words[event.verb],expires=g.time+2.3}
+    local words=world_words[event.verb]
+    if event.verb=="hide" then words="Inside "..event.kind elseif event.verb=="exit" then words="Left "..(event.kind or "hiding spot") end
+    g.world_notice[id]={text=words,expires=g.time+2.3}
     local occupant=target and g.world.occupants[target]
     if occupant and (event.verb=="lock" or event.verb=="clean") then
-        g.world_notice[occupant]={text=event.verb=="lock" and "Locker locked" or "Locker unlocked",expires=g.time+2.3}
+        local label=(event.kind=="closet" and "Closet" or "Locker")
+        g.world_notice[occupant]={text=label..(event.verb=="lock" and " locked" or " unlocked"),expires=g.time+2.3}
     end
     return true
 end
@@ -924,6 +937,9 @@ function Match.intent(g,id,msg)
         target=g.round.players[victim]
         target.alive=false
         if done.self_eliminated and victim==target_id then actor.alive=false end
+        -- Shooting a Mafia member at the table answers the night's attack, so
+        -- trials let the town skip again.
+        if g.trial_mode and g.rules.faction(target.role)=="Mafia" then g.last_mafia_attack=false end
         local summary="Vigilante act: "..target.name.." is out."
         if done.self_eliminated and victim==target_id then summary=summary.." "..actor.name.." was also eliminated." end
         g.round.summary=summary
@@ -1133,6 +1149,7 @@ function Match.snapshot(g)
             local can_see=p.alive and g.night.downed~=id and not isolated(g,id) and not hidden(g,id)
             out.vision_views[id]={on=vision.on and can_see, charge=vision.charge, scan=can_see and result or nil,
                 scans_left=remaining,windup=can_see and windup or nil,
+                pointer=can_see and g.trails_api.pointer(g.trail_state,id,g.positions,round.players) or nil,
                 prints=vision.on and can_see and g.trails_api.view(g.trail_state,id,g.positions,10) or nil}
             local sight=out.vision_views[id]
             if g.forensics and can_see then
