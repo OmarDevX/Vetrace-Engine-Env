@@ -11,4 +11,4 @@ Last Lantern's original room layout, collision, positions, lighting, custom
 shaders, and detention room remain in the Vetrace scene. The KayKit props were
 positioned, scaled, and combined into one static GLB with the original shared
 palette texture embedded. The GLB can be regenerated with
-`tools/build_watch_room_furniture.py` and the official upstream files.
+`tools/blender/build_watch_room_furniture.py` and the official upstream files.

@@ -632,3 +632,63 @@ fn lua_specs_pass_under_the_engine_spec_runner() {
     assert!(results.len() >= 45, "found {} specs", results.len());
     vetrace_scripting_lua::spec::assert_all_passed(&results);
 }
+
+/// The authoring tools in `tools/` must reproduce the committed assets, so
+/// the assets never drift from the scripts that made them. The tools run on
+/// a copy of the project; nothing in the repository is written.
+#[test]
+fn authoring_tools_reproduce_the_committed_assets() {
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/last_lantern");
+    let work = std::env::temp_dir().join(format!("last-lantern-tools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let copy = |relative: &str| {
+        let (from, to) = (game.join(relative), work.join(relative));
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        if from.is_dir() {
+            std::fs::create_dir_all(&to).unwrap();
+            for entry in std::fs::read_dir(&from).unwrap() {
+                let entry = entry.unwrap();
+                if entry.file_type().unwrap().is_file() {
+                    std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+                }
+            }
+        } else {
+            std::fs::copy(&from, &to).unwrap();
+        }
+    };
+    for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps",
+        "assets/models/midnight_mall/shopping-mall-interior.glb"] {
+        copy(relative);
+    }
+    let tool = |script: &str, args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        vetrace_scripting_lua::tool::run(&work, Path::new(script), &args)
+            .unwrap_or_else(|error| panic!("{script} failed: {error}"));
+    };
+    tool("tools/rebuild_scenes.lua", &[]);
+    tool("tools/build_midnight_mall_collision.lua", &[]);
+    tool("tools/generate_audio.lua", &["audio"]);
+
+    for relative in ["assets/scenes/watch_room.vscene", "assets/scenes/signal_yard.vscene",
+        "assets/scenes/midnight_mall.vscene", "assets/maps/midnight_mall.json"] {
+        let committed = std::fs::read_to_string(game.join(relative)).unwrap();
+        let rebuilt = std::fs::read_to_string(work.join(relative)).unwrap();
+        assert!(committed == rebuilt, "{relative} differs from what tools/ produce; rerun the tools and commit the result");
+    }
+    let mut cues = 0;
+    for entry in std::fs::read_dir(game.join("assets/audio")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("wav") { continue; }
+        let name = path.file_name().unwrap();
+        let committed = vetrace_scripting_lua::tool::decode_wav(&std::fs::read(&path).unwrap()).unwrap();
+        let rebuilt = vetrace_scripting_lua::tool::decode_wav(&std::fs::read(work.join("audio").join(name)).unwrap())
+            .unwrap_or_else(|| panic!("generate_audio.lua did not write {name:?}"));
+        assert_eq!((committed.0, committed.1, committed.2.len()), (rebuilt.0, rebuilt.1, rebuilt.2.len()), "{name:?}");
+        // Allow one step of rounding for platform differences in sin/exp.
+        let worst = committed.2.iter().zip(&rebuilt.2).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap_or(0);
+        assert!(worst <= 1, "{name:?} differs by up to {worst}");
+        cues += 1;
+    }
+    assert_eq!(cues, 10);
+    std::fs::remove_dir_all(&work).unwrap();
+}
