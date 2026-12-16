@@ -214,6 +214,72 @@ fn native_udp_lobby_connects_two_players_and_syncs_movement() {
 
 
 #[test]
+fn native_udp_local_camera_and_remote_model_move_between_packets() {
+    const DT: f32 = 1.0 / 60.0;
+    fn frame(runtime: &mut VetraceRuntime, dt: f32) {
+        runtime.engine_mut().get_resource_mut::<InputState>().unwrap().begin_frame();
+        runtime.update(dt).unwrap();
+    }
+    fn movement(runtime: &mut VetraceRuntime, down: bool) {
+        runtime.engine_mut().get_resource_mut::<InputState>().unwrap().set_key_down("S", down);
+    }
+    let mut host=launch();
+    let mut guest=launch();
+    key(&mut host,"Digit5");
+    type_text(&mut host,"127.0.0.1:0");
+    key(&mut host,"Enter");
+    pair(&mut host,&mut guest,2);
+    let address=label(&host,"HUD status").strip_prefix("Address: ").unwrap().to_owned();
+    key(&mut guest,"Digit6");
+    type_text(&mut guest,&address);
+    key(&mut guest,"Enter");
+    pair(&mut host,&mut guest,16);
+    key(&mut host,"Enter");
+    pair(&mut host,&mut guest,8);
+    assert!(label(&guest,"HUD phase").contains("FREE ROAM"));
+    let remote=|runtime: &VetraceRuntime| {
+        let engine=runtime.engine();
+        guest_actor(engine,1).get_component::<vetrace_core::Transform>(engine).unwrap().translation
+    };
+    let camera=|runtime: &VetraceRuntime| runtime.engine().get_resource::<Camera>().unwrap().position;
+    let old=camera(&guest);
+    movement(&mut guest,true);
+    frame(&mut guest,DT); // No host tick or acknowledgement yet.
+    assert!(camera(&guest).distance(old)>0.025,"joiner input waited for the host");
+    movement(&mut guest,false);
+    let stopped=camera(&guest);
+    frame(&mut guest,DT);
+    assert!(camera(&guest).distance(stopped)<0.01,"release should stop the predicted camera");
+
+    movement(&mut host,true);
+    let mut previous=remote(&guest);
+    let mut moving_frames=0;
+    let mut biggest=0.0f32;
+    // Run the receiver at 60 Hz while the host alternates 50/67 ms updates.
+    // Most frames have no packet but still need to show smooth remote motion.
+    let mut since_send=0;
+    for n in 0..36 {
+        since_send+=1;
+        let interval=if n%7<4 { 3 } else { 4 };
+        if since_send>=interval {
+            frame(&mut host,DT*since_send as f32);
+            since_send=0;
+        }
+        frame(&mut guest,DT);
+        let next=remote(&guest);
+        let step=next.distance(previous);
+        if n>=12 {
+            if step>0.01 { moving_frames+=1; }
+            biggest=biggest.max(step);
+        }
+        previous=next;
+    }
+    assert!(moving_frames>=18,"only {moving_frames} frames moved the remote guest");
+    assert!(biggest<0.14,"remote guest visibly jumped {biggest} metres in one frame");
+}
+
+
+#[test]
 fn second_scene_loads_and_wrong_map_lobby_shows_recovery_instruction() {
     let mut yard = launch_on(Some("assets/scenes/signal_yard.vscene"));
     assert!(label(&yard, "HUD brand").contains("SIGNAL YARD"));

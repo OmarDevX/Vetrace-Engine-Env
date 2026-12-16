@@ -103,6 +103,19 @@ local function build(Field, patrol)
 
     function Field.walkable(x,z) return clear(x,z) end
 
+    function Field.restrict_gates(previous,p,spots)
+        for _,spot in ipairs(spots or {}) do
+            if spot.locked then
+                local x,z=p.x-spot.x,p.z-spot.z
+                local px,pz=previous.x-spot.x,previous.z-spot.z
+                if x*x+z*z<.78^2 and x*x+z*z<px*px+pz*pz then
+                    p.x,p.z=previous.x,previous.z
+                    return
+                end
+            end
+        end
+    end
+
     function Field.location(x,z)
         for _,area in ipairs(Field.zones or {}) do
             if x>=area.min_x and x<=area.max_x and z>=area.min_z and z<=area.max_z then return area.name end

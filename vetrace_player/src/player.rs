@@ -139,9 +139,11 @@ pub fn run(
         runtime.start().map_err(PlayerError::RuntimeSetup)?;
     }
 
-    runtime
-        .run_until_stopped(args.max_frames, fixed_dt)
-        .map_err(PlayerError::RuntimeExecution)?;
+    if args.realtime && !args.headless && args.fixed_dt.is_none() {
+        runtime.run_realtime_until_stopped(args.max_frames, fixed_dt)
+    } else {
+        runtime.run_until_stopped(args.max_frames, fixed_dt)
+    }.map_err(PlayerError::RuntimeExecution)?;
     if args.max_frames.is_some() {
         runtime.stop().map_err(PlayerError::RuntimeExecution)?;
     }

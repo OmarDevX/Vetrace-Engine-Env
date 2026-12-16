@@ -12,7 +12,7 @@ end
 
 local function phase(g, value, remaining, summary)
     g.round.phase, g.remaining, g.round.summary=value,remaining,summary
-    g.moves={}
+    g.moves,g.applied_moves={},{}
 end
 
 local function name(g,id)
@@ -35,6 +35,7 @@ end
 function Match.set_human(g,id,n)
     if not g.round.players[id] then return false end
     g.names[id],g.moves[id]=n,nil
+    if g.applied_moves then g.applied_moves[id]=nil end
     g.round.players[id].name=name(g,id)
     return true
 end
@@ -284,7 +285,9 @@ local function move(g,dt)
             pos.yaw=m.yaw
             local previous={x=pos.x,z=pos.z}
             g.field.move(pos,m.forward,m.strafe,dt*(g.special and g.special_api.speed(g.special,id) or 1))
-            if g.special then g.special_api.restrict(g.special,previous,pos) end
+            if g.special then g.field.restrict_gates(previous,pos,g.special.field.ordered) end
+            m.elapsed=m.elapsed+dt
+            if m.move_id then g.applied_moves[id]=m end
         end
     end
     local copy={}
@@ -474,7 +477,7 @@ function Match.intent(g,id,msg)
         local f,s,y=msg.forward,msg.strafe,msg.yaw
         if not finite(f) or not finite(s) or not finite(y)
             or math.abs(f)>1 or math.abs(s)>1 or math.abs(y)>8*math.pi then return false end
-        g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time}
+        g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time,move_id=msg.move_id,elapsed=0}
         g.positions[id].yaw=y
         return true
     elseif action=="vision" and p=="night" and g.vision and g.vision[id] then
@@ -597,6 +600,11 @@ function Match.snapshot(g)
     for id,p in ipairs(round.players) do
         local pos=g.positions[id]
         out.players[id]={name=p.name,alive=p.alive,role=p.role,connected=g.names[id]~=nil,downed=g.night and g.night.downed==id or false,x=pos.x,z=pos.z,yaw=pos.yaw}
+        local applied=g.applied_moves and g.applied_moves[id]
+        if applied then
+            out.players[id].move_ack,out.players[id].move_elapsed=applied.move_id,applied.elapsed
+        end
+        out.players[id].move_speed=g.special and g.special_api.speed(g.special,id) or 1
         out.private_clues[id]=g.private_clues[id]
         if g.special then out.special_views[id]=g.special_api.view(g.special,round.players,id,round.phase=="ended") end
         if g.night and g.vision and g.vision[id] then

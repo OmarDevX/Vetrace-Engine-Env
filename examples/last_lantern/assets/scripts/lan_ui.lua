@@ -16,6 +16,8 @@ local function open(self, form)
     local lan = { mode = form.mode, time = 0, publish_in = 0, move_in = 0, refresh_in = 0,
         client_pitch = 0, paused = false, net_error = nil, match = match, protocol = protocol,
         practice = form.practice }
+    lan.motion_api=Modules.require("assets/scripts/lan_motion.lua")
+    lan.motion=lan.motion_api.new()
     if lan.mode == "host" then
         lan.game = match.new({
             field=self.field,rules=self.rules,encounter=self.encounter,spawn_points=self.spawn_points,
@@ -85,10 +87,10 @@ local function send(lan, seat, action, target, extra)
     return ok
 end
 
-local function show_models(self, view, seat, field, dt)
+local function show_models(self, view, seat, field, dt, poses)
     if not view then return end
     for id, actor in ipairs(self.guests) do
-        local guest, spawn = view.players[id], self.spawn_points[id]
+        local guest, spawn = (poses or view.players)[id], self.spawn_points[id]
         if guest then
             local visible = guest.alive and not (field and id == seat)
                 and (not field or guest.x ~= nil)
@@ -162,13 +164,15 @@ local function change_view(self, lan, view, seat)
         self.effects.update(self.fx,0,{phase=phase})
     end
     LanUI.shade(self, phase == "night")
+    lan.motion_api.reset(lan.motion)
+    lan.move_in,lan.move_forward,lan.move_strafe=0,nil,nil
     lan.field, lan.phase = field, phase
 end
 
-local function local_target(self, lan, view, seat, range)
+local function local_target(self, lan, view, seat, range, own, poses)
     local coords, candidates = {}, {}
-    local own=view.players[seat]
-    for i, guest in ipairs(view.players) do
+    for i, guest in ipairs(poses) do
+        if i==seat then guest=own end
         local known=guest.x~=nil and guest.z~=nil
         coords[i] = { x = guest.x or own.x, z = guest.z or own.z, yaw = i == seat and lan.client_yaw or guest.yaw or 0 }
         candidates[i] = {alive = known and guest.alive and (not guest.downed or view.role=="Doctor")}
@@ -181,7 +185,7 @@ local function local_target(self, lan, view, seat, range)
     return id
 end
 
-local function field_input(self, lan, view, seat, dt)
+local function field_input(self, lan, view, seat, dt, chat_open)
     local own = view.players[seat]
     if not own or not own.x then return end
     local realm=view.realm or {}
@@ -193,7 +197,7 @@ local function field_input(self, lan, view, seat, dt)
         lan.client_yaw,lan.client_pitch=own.yaw or 0,-.05
     end
     local active = not lan.paused
-    if Input.key_pressed("Escape") then
+    if not chat_open and Input.key_pressed("Escape") then
         lan.paused = not lan.paused
         Window.set_cursor(lan.paused, not lan.paused)
         active = not lan.paused
@@ -203,7 +207,7 @@ local function field_input(self, lan, view, seat, dt)
         active = false
     elseif lan.paused and Input.key_pressed("Backspace") then return false end
 
-    local controls = active and lan.realm_draft==nil
+    local controls = active and lan.realm_draft==nil and not chat_open
     if controls then
         local dx, dy = Input.mouse_delta()
         dx, dy = math.max(-100, math.min(100,dx)), math.max(-100, math.min(100,dy))
@@ -216,21 +220,38 @@ local function field_input(self, lan, view, seat, dt)
     local night, emp = view.phase=="night",view.emp_remaining or (view.emp_active and .01 or 0)
     local blind = not realm.isolated and night and view.emp_active and (view.role~="Mafia" or not own.alive)
     local range = (view.role == "Mafia" or view.role == "Doctor") and lan.match.RANGE or 4.2
-    local target = not realm.isolated and not blind and local_target(self,lan,view,seat,range) or nil
+
     local confirm = controls and (Input.key_pressed("E")
         or (view.role == "Mafia" and Input.mouse_button_pressed("Left")))
     local activate = controls and night and view.role == "Mafia" and Input.key_pressed("G")
-    lan.move_in = lan.move_in - dt
+    local forward,strafe=0,0
+    if controls then forward,strafe=dir("W","S"),dir("D","A") end
+    local can_move=own.alive and not own.downed and not realm.isolated
     local report_press=controls and Input.key_pressed("B")
-    if own.alive and not own.downed and not realm.isolated and (lan.move_in <= 0 or confirm or report_press) then
-        send(lan, seat, "move", nil, {yaw = lan.client_yaw,
-            forward = controls and dir("W","S") or 0, strafe = controls and dir("D","A") or 0})
-        lan.move_in = .05
+    local instant=confirm or report_press or activate or (controls and Input.key_pressed("T"))
+    local api=lan.motion_api
+    lan.move_in=lan.move_in-dt
+    local poses, camera=view.players,own
+    local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe}
+    if can_move and (lan.mode=="host" or lan.move_in<=1e-7 or instant
+        or forward~=lan.move_forward or strafe~=lan.move_strafe) then
+        if lan.mode=="join" then net_input.move_id=api.command(lan.motion,lan.time-dt) end
+        send(lan,seat,"move",nil,net_input)
+        lan.move_in=lan.move_in<=1e-7 and api.next_due(lan.move_in,api.SEND_PERIOD) or api.SEND_PERIOD
+        lan.move_forward,lan.move_strafe=forward,strafe
     end
+    if lan.mode=="join" then
+        api.receive(lan.motion,view,lan.time)
+        poses=api.presentation(lan.motion,view,lan.time)
+        camera=api.predict(lan.motion,self.field,view,own,lan.time,dt,{
+            yaw=lan.client_yaw,forward=forward,strafe=strafe,speed=view.move_speed or 1,
+            spots=view.field and view.field.spots},can_move)
+    end
+    local target=not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
     local vision=not realm.isolated and view.vision and view.vision.on
     local body=nil
     if view.bodies and own.alive and not own.downed and not blind and not vision and not realm.isolated then
-        body=self.bodies.aim_view(view.bodies,1,{{x=own.x,z=own.z,yaw=lan.client_yaw}},self.field,2.3)
+        body=self.bodies.aim_view(view.bodies,1,{{x=camera.x,z=camera.z,yaw=lan.client_yaw}},self.field,2.3)
         if body and report_press and not lan.realm_draft then send(lan,seat,"report_body",body) end
     end
     if lan.practice and view.phase=="roam" and Input.key_pressed("Enter") then send(lan,seat,"practice_next") end
@@ -254,15 +275,15 @@ local function field_input(self, lan, view, seat, dt)
     local motion = controls and own.alive and not own.downed and (dir("W","S")~=0 or dir("D","A")~=0)
     self.effects.update(self.fx,dt,{phase=view.phase,emp=realm.isolated and 0 or emp,struck=view.strike_used,
         blocked=view.strike_blocked,downed=own.downed,move=motion})
-    show_models(self,view,seat,true,dt)
+    show_models(self,view,seat,true,dt,poses)
     self.vision.draw(self.trail_actors,vision and view.vision.prints or nil)
     self.body_view.draw(self.evidence_markers,view.bodies)
     local spectator=nil
     if not own.alive and not view.revenge and not realm.isolated and not blind then
-        local candidate=lan.spectator and view.players[lan.spectator]
+        local candidate=lan.spectator and poses[lan.spectator]
         if not candidate or not candidate.alive or not candidate.x or Input.key_pressed("Q") or Input.key_pressed("E") then
             lan.spectator=self.body_view.pick_next(view.players,lan.spectator,Input.key_pressed("Q") and -1 or 1)
-            candidate=lan.spectator and view.players[lan.spectator]
+            candidate=lan.spectator and poses[lan.spectator]
         end
         if candidate and candidate.x then
             spectator=candidate.name
@@ -275,7 +296,7 @@ local function field_input(self, lan, view, seat, dt)
         self.detention_view.move(lan.detention,lan.client_yaw,lan.client_pitch,
             controls and dir("W","S") or 0,controls and dir("D","A") or 0,dt)
         self.detention_view.camera(lan.detention)
-    elseif not spectator then first_person(self,lan,own) end
+    elseif not spectator then first_person(self,lan,camera) end
     local hint = "WASD move   /   Mouse or arrows look   /   Esc releases pointer"
     if realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: press 1–6 to choose one living guest."
@@ -400,10 +421,12 @@ function LanUI.update(self, dt)
     if lan.mode == "host" then
         lan.match.tick(lan.game,dt)
         local snap = lan.match.snapshot(lan.game)
-        lan.publish_in = lan.publish_in - dt
-        if lan.publish_in <= 0 then
+        snap.motion_time=lan.time
+        local period = (snap.phase=="roam" or snap.phase=="night") and lan.motion_api.SNAPSHOT_PERIOD or .10
+        lan.publish_in=lan.publish_in-dt
+        if snap.phase~=lan.phase or lan.publish_in<=1e-7 then
             lan.link.publish(snap)
-            lan.publish_in = .08
+            lan.publish_in=lan.motion_api.next_due(lan.publish_in,period)
         end
         seat, view = 1, lan.protocol.project(snap,1)
     else
@@ -413,9 +436,15 @@ function LanUI.update(self, dt)
     end
     local phase = view and view.phase or "lobby"
     if phase ~= lan.phase then change_view(self,lan,view,seat) end
-    if faction_input(self,lan,view,seat) then return true end
+    local chat=faction_input(self,lan,view,seat)
     if lan.field and view then
-        if field_input(self,lan,view,seat,dt) then return true end
+        local status,line=self.labels["field status"],self.labels["field target"]
+        local chat_status,chat_line=status.text,line.text
+        if field_input(self,lan,view,seat,dt,chat) then
+            if chat then status.text,line.text=chat_status,chat_line end
+            return true
+        end
+    elseif chat then return true
     else
         local can_chat = view and not view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote") and view.players[seat]
             and view.players[seat].alive

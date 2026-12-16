@@ -7,7 +7,7 @@ A native Vetrace social-deduction game inspired by the first-person night phase 
 The Linux x86_64 bundle opens **Midnight Mall** with `sh play.sh`. Use `sh play.sh --watch` for Watch Room or `sh play.sh --yard` for the outdoor Signal Yard. The playable ground-floor concourse is about 80 × 28 m (Watch Room is 18 × 18 m). Upper floors are scenery. The mall requires the bundled glTF-enabled player or a build with the gltf feature. From a Vetrace checkout:
 
 ```sh
-cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- examples/last_lantern
+cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- --realtime examples/last_lantern
 ```
 
 To switch maps directly from the checkout, add `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.
@@ -43,9 +43,19 @@ All maps use the same project lighting profile: ambient fill, a narrower stable 
 
 The bundled Linux player is compiled in release mode. Press **F9** to toggle Performance Mode: one smaller shadow cascade, a shorter shadow distance, and FXAA off. Press **F9** again to restore the original settings. Ambient lighting, the day/night cycle, EMP, maps, and LAN play are unchanged.
 
+## v0.10.1 LAN movement
+
+The joining camera responds to your controls locally and eases small
+authoritative corrections. Remote models and spectator views interpolate
+between host updates, rather than teleporting on each packet. The shipped
+desktop launcher uses elapsed frame time so the host and joiner stay in step
+at different frame rates. The host still decides movement constraints and
+game outcomes, and hidden players' buffered positions are discarded. All
+players must use this version; the LAN wire protocol changed.
+
 ## Private LAN
 
-1. Use v0.10.0 and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+1. Use v0.10.1 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
 2. On each guest, press **6** and enter the host address displayed in the lobby.
 3. The host can start with two to six human players. The game fills the rest with bots and deals hidden roles. **T** opens discussion chat at dawn or during the vote. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
 

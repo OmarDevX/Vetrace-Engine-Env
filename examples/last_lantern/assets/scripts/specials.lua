@@ -116,15 +116,6 @@ function Specials.suppressed(s,id)
     return s.mods.mirage.suppressed(s.mirage,id)
 end
 
-function Specials.restrict(s,previous,p)
-    for _,spot in ipairs(s.field.ordered) do
-        if spot.locked and dist(p,spot)<.78^2 and dist(p,spot)<dist(previous,spot) then
-            p.x,p.z=previous.x,previous.z
-            return
-        end
-    end
-end
-
 function Specials.view(s,players,id,ended)
     Specials.sync(s,players)
     local v=s.mods.extra.private_view(s.extra,players,id) or {}

@@ -1,6 +1,6 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 5, HEARTBEAT = 1, TIMEOUT = 6 }
+local Lan = { VERSION = 6, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true,
     ready=true, chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
@@ -24,12 +24,14 @@ end
 function Lan.project(state, seat)
     local out = {
         phase = state.phase, day = state.day, summary = state.summary,
-        winner = state.winner, remaining = state.remaining,
+        winner = state.winner, remaining = state.remaining, motion_time=state.motion_time,
         emp_remaining = state.emp_remaining, players = {}, chat = {},
         audited=state.audited,living=state.living,skip_allowed=state.skip_allowed,
     }
     local me = state.players[seat]
     out.role = me and me.role
+    -- Movement acknowledgements identify only the recipient's own input.
+    out.move_ack,out.move_elapsed,out.move_speed=me and me.move_ack,me and me.move_elapsed,me and me.move_speed
     out.report_feedback=state.report_feedback and state.report_feedback[seat]
     if state.body_reports then
         local public=state.body_reports
@@ -105,7 +107,8 @@ local function normalized(p, seats)
         if not finite(p.forward) or not finite(p.strafe) or not finite(p.yaw)
             or math.abs(p.forward) > 1 or math.abs(p.strafe) > 1
             or math.abs(p.yaw) > 8 * math.pi then return nil end
-        data.forward, data.strafe, data.yaw = p.forward, p.strafe, p.yaw
+        if p.move_id~=nil and not integer(p.move_id,1,2147483646) then return nil end
+        data.forward, data.strafe, data.yaw, data.move_id = p.forward, p.strafe, p.yaw, p.move_id
     elseif p.action=="strike" or p.action=="revive" or p.action=="vote" or p.action=="card"
         or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" then
         if not integer(p.target, p.action=="judge" and 0 or 1, seats) then return nil end
