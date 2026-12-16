@@ -93,6 +93,10 @@ pub struct ScreenSpaceReflections {
     pub history_clamp: f32,
     /// Reject history when its color differs strongly from the current result.
     pub disocclusion_threshold: f32,
+    /// Only surfaces whose reconstructed world normal has at least this
+    /// upward (+Y) component reflect. 0 keeps every surface reflective;
+    /// around 0.7 limits SSR to floors, water and other flat ground.
+    pub surface_up_min: f32,
     pub order: i32,
 }
 
@@ -115,6 +119,7 @@ impl Default for ScreenSpaceReflections {
             temporal_weight: 0.18,
             history_clamp: 0.08,
             disocclusion_threshold: 0.22,
+            surface_up_min: 0.0,
             order: 10,
         }
     }
@@ -142,6 +147,7 @@ impl ScreenSpaceReflections {
                 self.temporal_weight.clamp(0.0, 0.95),
                 self.history_clamp.max(0.0),
                 self.disocclusion_threshold.max(0.001),
+                self.surface_up_min.clamp(0.0, 1.0),
             ],
             order: self.order,
             enabled: self.enabled,
@@ -160,14 +166,16 @@ mod tests {
         let settings = ScreenSpaceReflections {
             enabled: true,
             max_steps: 200,
+            surface_up_min: 3.0,
             ..ScreenSpaceReflections::default()
         };
         let pass = settings.as_custom_post_process_pass();
         assert_eq!(pass.pass_id, SCREEN_SPACE_REFLECTIONS_PASS_ID);
         assert!(pass.enabled);
         assert_eq!(pass.input, PostProcessInput::SceneColorDepth);
-        assert_eq!(pass.params.len(), 16);
+        assert_eq!(pass.params.len(), 17);
         assert_eq!(pass.params[4], 96.0);
+        assert_eq!(pass.params[16], 1.0);
         assert!(pass.wgsl_source.as_deref().is_some_and(|source| source.contains("depth_continuity")));
     }
 }

@@ -87,7 +87,7 @@ pub(crate) fn lua_completions(context: CompletionContext<'_>) -> Vec<CompletionI
         ("Application.quit", "Application.quit()", "Stop the running game"),
         ("Window.set_cursor", "Window.set_cursor(true, false)", "Set cursor visibility and grab mode"),
         ("Rendering.get", "Rendering.get(\"vsync\")", "Read a runtime render setting"),
-        ("Rendering.set", "Rendering.set(\"vsync\", true)", "Change a render or post-processing setting (bloom, exposure, tone_mapper, ssao_*)"),
+        ("Rendering.set", "Rendering.set(\"vsync\", true)", "Change a render or post-processing setting (bloom, exposure, tone_mapper, ssao_*, ssr_*)"),
         ("Storage.write_text", "Storage.write_text(\"settings.json\", \"\")", "Write project-local user data"),
         ("Modules.require", "Modules.require(\"assets/scripts/module.lua\")", "Load a cached project-local Lua module"),
         ("Modules.invalidate", "Modules.invalidate(\"assets/scripts/module.lua\")", "Invalidate a cached Lua module"),

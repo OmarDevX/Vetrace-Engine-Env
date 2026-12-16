@@ -5,7 +5,7 @@ struct CustomPostProcessUniform {
     p1: vec4<f32>, // max steps, edge fade, start distance, enabled
     p2: vec4<f32>, // origin bias, distance-fade start, normal rejection, max confidence
     p3: vec4<f32>, // temporal enabled, history weight, clamp expansion, disocclusion threshold
-    p4: vec4<f32>,
+    p4: vec4<f32>, // minimum surface normal Y, unused, unused, unused
     p5: vec4<f32>,
     p6: vec4<f32>,
     p7: vec4<f32>,
@@ -182,6 +182,7 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let surface_world = world_from_depth(pixel, center_depth);
     let normal = reconstructed_normal(pixel, surface_world);
     if (dot(normal, normal) < 0.5) { return base; }
+    if (normal.y < post.p4.x) { return base; }
     let view = normalize(post.camera_position.xyz - surface_world);
     let ray = normalize(reflect(-view, normal));
     let origin = surface_world + normal * max(post.p2.x, 0.0);
