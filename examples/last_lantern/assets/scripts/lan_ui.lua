@@ -38,7 +38,7 @@ local function open(self, form)
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
-            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,
+            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,ranged=self.ranged,
             world=self.world_objects,world_layout=self.world_layout[self.map_id],object_field=self.object_field,banana=self.banana_traps,
         })
     end
@@ -268,6 +268,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         or (view.role=="Witch" and Input.key_pressed("T"))
         or (view.role == "Mafia" and Input.mouse_button_pressed("Left")))
     local activate = controls and night and view.role == "Mafia" and Input.key_pressed("G")
+    local aim_press = controls and night and view.role=="Mafia" and own.alive and not own.downed
+        and not hiding and not realm.isolated and Input.key_pressed("Q")
     local forward,strafe=0,0
     if controls and not hiding then forward,strafe=dir("W","S"),dir("D","A") end
     local can_move=own.alive and not own.downed and not realm.isolated and not hiding
@@ -295,6 +297,13 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             spots=view.field and view.field.spots},can_move)
     end
     local target=not hiding and not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
+    if aim_press then
+        if view.aim then send(lan,seat,"aim")
+        else
+            local far=local_target(self,lan,view,seat,self.ranged.RANGE,camera,poses)
+            if far then send(lan,seat,"aim",far) end
+        end
+    end
     local vision=not hiding and not realm.isolated and view.vision and view.vision.on
     local object
     if can_move and not blind and view.world then
@@ -388,9 +397,12 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif not own.alive then hint=spectator and ("Spectating "..spectator.."   /   Q/E switch guest")
         or "Eliminated. Waiting for visible living players."
     elseif night and view.role == "Mafia" then
+        local aiming=view.aim and view.players[view.aim.target]
         if view.strike_used then hint = view.strike_blocked and "Your strike was blocked." or "Target down."
-        elseif emp > 0 then hint = "EMP active. Aim at a nearby guest and press E or click."
-        else hint = "E strikes up close. G deploys one optional EMP for cover." end
+        elseif aiming then hint = string.format("Aiming at %s   %.1fs   /   Keep them in your sights   /   Q cancel",
+            aiming.name,view.aim.remaining)
+        elseif emp > 0 then hint = "EMP active. Aim at a nearby guest and press E or click.   /   Q aims a loud shot"
+        else hint = "E strikes up close. Q aims a loud shot. G deploys one optional EMP." end
     elseif night and view.role == "Doctor" then hint = "Aim up close at a downed guest and press T to revive."
     elseif night and view.role=="Bodyguard" then
         hint="Keep your assigned guest alive. You intercept one qualifying strike."
@@ -469,6 +481,13 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     end
     if view.world_notice and (not object or hiding) then realm_line=view.world_notice end
     if view.slipped then realm_line="SLIPPED  /  Movement slowed" end
+    if view.gunshot then
+        if view.gunshot.serial~=lan.last_gunshot then
+            lan.last_gunshot=view.gunshot.serial
+            self.sound.play("gunshot")
+        end
+        if not hiding then realm_line="GUNSHOT  /  "..(view.gunshot.area and ("near "..view.gunshot.area) or "somewhere close") end
+    end
     local report_text=(lan.report_toast or 0)>lan.time and "REPORT FILED. It will be announced at dawn."
         or (body and "B  REPORT BODY" or nil)
     self.stage = view.phase=="roam" and "lan_roam" or "lan_night"

@@ -57,7 +57,7 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)

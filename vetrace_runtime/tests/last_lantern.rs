@@ -540,4 +540,5 @@ fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
     key(&mut runtime,"G");
     advance(&mut runtime,1);
     assert!(label(&runtime,"HUD field clock").contains("EMP  12s"), "{}", label(&runtime,"HUD field clock"));
+    assert!(label(&runtime,"HUD field status").contains("Q aims a loud shot"), "{}", label(&runtime,"HUD field status"));
 }

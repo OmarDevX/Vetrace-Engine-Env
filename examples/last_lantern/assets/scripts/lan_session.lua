@@ -2,7 +2,7 @@
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
 local Lan = { VERSION = 11, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
-    ready=true, world_use=true, world_lock=true, world_clean=true, banana=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, loadout=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
+    ready=true, world_use=true, world_lock=true, world_clean=true, banana=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, loadout=true, aim=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
 local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
@@ -68,6 +68,8 @@ function Lan.project(state, seat)
     end
     out.clue = state.private_clues and state.private_clues[seat]
     out.perk = state.perks and state.perks[seat]
+    out.aim = state.aims and state.aims[seat]
+    out.gunshot = state.gunshot
     out.silenced = state.silenced==seat
     if state.phase=="night" and me and me.role=="Witch" then
         out.witch_hex=state.witch_hexes and state.witch_hexes[seat]
@@ -155,6 +157,9 @@ local function normalized(p, seats)
         if not integer(p.target,1,seats) or type(p.role)~="string" or #p.role>16
             or p.role:find("[^A-Za-z]") then return nil end
         data.target,data.role=p.target,p.role
+    elseif p.action=="aim" then
+        if p.target~=nil and not integer(p.target,1,seats) then return nil end
+        data.target=p.target
     elseif p.action=="loadout" then
         if type(p.loadout)~="table" then return nil end
         local loadout={}

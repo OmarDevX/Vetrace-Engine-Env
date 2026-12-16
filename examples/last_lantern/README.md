@@ -98,11 +98,18 @@ Each guest equips one perk per faction before a match. At the main menu, **P** c
 | Town | Calm Mind | Mirage fear builds on you at half the usual rate. |
 | Mafia | Long Reach | Your strike reaches 3.0m instead of 2.3m. |
 | Mafia | Overcharge | A blackout you trigger lasts 12s instead of 8s. |
+| Mafia | Hair Trigger | Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire. A misfire is still heard and blocks aiming for 4s. |
 | Mafia, Veil | Clean Gloves | Doors, lockers and hazards you touch keep no handprints. |
 | Veil | Soft Soles | You leave no footprints for the Detective. |
 | Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
 
 Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
+
+## Aimed shots
+
+At night the Mafia can press **Q** to aim at a guest up to 14m away in clear sight. Keep them inside your sights for 1.5 seconds and the shot fires; **Q** again cancels. Losing sight, the target hiding, or either of you being detained or downed drops the aim. The shot is the night's single attack, so the Doctor's protection and revive window and the Bodyguard's interception all still apply.
+
+Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hears it, but the notice never names the shooter. A body left by a shot records the cause as **Gunshot** for reports and the Detective's autopsy. Bot Mafia fall back to a shot late in the night when nobody is in strike range. Values live in `assets/scripts/ranged.lua`; `tools/generate_gunshot.py` rebuilds the sound.
 
 ## Private LAN
 

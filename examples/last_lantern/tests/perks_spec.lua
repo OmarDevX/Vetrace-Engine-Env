@@ -2,9 +2,7 @@ local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Perks=m("perks")
 
 -- Catalog and loadout rules.
-for _,faction in ipairs(Perks.FACTIONS) do
-    assert(#Perks.choices(faction)==3,faction.." should offer three perks")
-end
+assert(#Perks.choices("Town")==3 and #Perks.choices("Mafia")==4 and #Perks.choices("Veil")==3)
 assert(#Perks.choices("Neutral")==0)
 local loadout=Perks.default_loadout()
 assert(loadout.Town=="steady_pulse" and loadout.Mafia=="long_reach" and loadout.Veil=="clean_gloves")

@@ -21,6 +21,8 @@ Perks.catalog = {
       text="Your strike reaches "..Perks.LONG_REACH_RANGE.."m instead of 2.3m." },
     { id="overcharge", name="Overcharge", factions={Mafia=true},
       text="A blackout you trigger lasts "..Perks.OVERCHARGE_EMP.."s instead of 8s." },
+    { id="hair_trigger", name="Hair Trigger", factions={Mafia=true},
+      text="Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire." },
     { id="clean_gloves", name="Clean Gloves", factions={Mafia=true,Veil=true},
       text="Doors, lockers and hazards you touch keep no handprints." },
     { id="soft_soles", name="Soft Soles", factions={Veil=true},

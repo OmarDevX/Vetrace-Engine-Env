@@ -165,7 +165,7 @@ function Hud.table(self)
         end
         if phase == "reveal" then
             local descriptions = {
-                Mafia = "At night, get close and aim to strike. G activates a blackout for cover.",
+                Mafia = "At night, strike up close with E or hold a guest in your sights after Q for a loud shot. G activates a blackout for cover.",
                 Doctor = "At night, aim at a downed guest up close and press T before their revive timer expires.",
                 Detective = "Press V at night for charge-limited vision that reveals anonymous footsteps.",
                 Town = "Explore before night. Watch the guests and vote out the Mafia.",
