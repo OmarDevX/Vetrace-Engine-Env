@@ -164,7 +164,7 @@ function Hud.table(self)
             local descriptions = {
                 Mafia = "At night, get close and aim to strike. G activates a blackout for cover.",
                 Doctor = "At night, aim at a downed guest up close and press T before their revive timer expires.",
-                Detective = "Press F at night for charge-limited vision that reveals anonymous footsteps.",
+                Detective = "Press V at night for charge-limited vision that reveals anonymous footsteps.",
                 Town = "Explore before night. Watch the guests and vote out the Mafia.",
                 Tracker = "At night, aim and press E to mark a guest. At dawn you'll learn if they acted.",
             }

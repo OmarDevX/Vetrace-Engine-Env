@@ -319,10 +319,11 @@ fn native_detective_and_poisoner_practice_controls() {
     key(&mut detective,"Enter");
     key(&mut detective,"V");
     advance(&mut detective,1);
-    assert!(label(&detective,"HUD field status").contains("Anonymous footsteps visible"));
+    assert!(label(&detective,"HUD field status").contains("V night vision"));
+    assert!((blackout(&detective)-0.65).abs()<0.01, "night vision dims the view");
     key(&mut detective,"V");
     advance(&mut detective,1);
-    assert!(!label(&detective,"HUD field status").contains("Anonymous footsteps visible"));
+    assert_eq!(blackout(&detective),0.0, "turning night vision off clears the dimming");
 
     let mut poisoner=launch();
     for _ in 0..3 { key(&mut poisoner,"Tab"); }
