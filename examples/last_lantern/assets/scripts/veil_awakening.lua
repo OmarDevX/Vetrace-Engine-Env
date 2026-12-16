@@ -50,7 +50,10 @@ function Veil.view(s,players,id)
                 out.members[#out.members+1]={id=i,name=other.name,role=other.role,alive=other.alive}
             end
         end
-        for i,row in ipairs(s.chat) do out.chat[i]={name=row.name,text=row.text} end
+        for i=math.max(1,#s.chat-3),#s.chat do
+            local row=s.chat[i]
+            out.chat[#out.chat+1]={name=row.name,text=row.text}
+        end
     end
     return out
 end
@@ -63,7 +66,7 @@ function Veil.speak(s,players,id,phase,raw,now)
     if value=="" then return false end
     s.last_chat[id]=now
     s.chat[#s.chat+1]={name=p.name,text=value}
-    if #s.chat>4 then table.remove(s.chat,1) end
+    if #s.chat>48 then table.remove(s.chat,1) end
     return true
 end
 return Veil

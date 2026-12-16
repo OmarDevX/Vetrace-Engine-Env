@@ -64,7 +64,7 @@ function Hud.ready(self)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.11.0"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.12.0"
 end
 
 function Hud.props(self,field,illusion)
@@ -120,7 +120,7 @@ function Hud.table(self)
     local phase = round and round.phase
     write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "OFFLINE PLAYTEST   /   09")
     write(self, "heading", phase and headings[phase] or "Take a seat.")
-    write(self, "status", round and round.summary or "Pick a role or take a random seat. L changes the room size; K changes the rules.")
+    write(self, "status", round and round.summary or "Pick a role or take a random seat. Use − / + to size the room, or K to change the rules.")
     write(self, "controls", "1-6  select seat     /     ENTER  confirm     /     SPACE  pass")
     local hint, evidence = "", ""
     local action, skip = "Deal random role", "—"
@@ -238,11 +238,17 @@ function Hud.address(self, mode, address, problem)
     write(self, "hint", problem or (mode == "host"
         and "Use this PC’s private IPv4 and a port. 127.0.0.1 is for this PC only."
         or "Use the address shown on the host’s lobby. IPv4 addresses only."))
-    write(self, "evidence", mode=="host" and ("L: "..(self.room_size or 6).." seats   /   K: "..
+    write(self, "evidence", mode=="host" and ((self.room_size or 6).." seats (6–20)   /   K: "..
         (self.trial_mode~=false and "Trials" or "Standard").."   /   Example: 192.168.1.25:28842")
         or "Example: 192.168.1.25:28842")
     write(self, "controls", "TYPE  address   /   BACKSPACE  delete   /   ENTER  connect   /   ESC  back")
     for _, seat in ipairs(self.seats) do button(seat, "—", false) end
+    if mode=="host" then
+        local n=self.room_size or 6
+        button(self.seats[1],"−  Remove seat",n>6)
+        button(self.seats[2],"+  Add seat",n<self.rules.MAX_SEATS)
+        button(self.seats[3],self.trial_mode~=false and "K   Trials" or "K   Standard",true)
+    end
     button(self.action, mode == "host" and "Open lobby" or "Connect", true)
     button(self.skip, "Back", true)
 end
@@ -258,7 +264,7 @@ function Hud.lan_table(self, lan, view, seat)
     write(self, "heading", accused and (accused.name.." is on trial") or (headings[phase] or "LAN lobby"))
     local headline = "Address: " .. lan.link.address
     if not view then
-        headline = headline .. "   /   Waiting for host..."
+        headline = headline .. (lan.mode=="host" and "   /   Opening lobby..." or "   /   Waiting for host...")
     elseif phase ~= "lobby" then
         headline = view.summary or ""
     end
@@ -270,11 +276,11 @@ function Hud.lan_table(self, lan, view, seat)
     local count = 0
     for _, guest in ipairs(view and view.players or {}) do if guest.connected then count = count + 1 end end
     if phase == "lobby" then
-        hint = "Share the address with a friend on your LAN. " .. count .. "/"..(view and #view.players or 6).." humans connected; empty seats use bots."
+        hint = "Share the address with a friend on your LAN. " .. count .. "/"..(view and #view.players or (lan.game and #lan.game.seats) or 6).." humans connected; empty seats use bots."
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Everyone needs v0.11.0."
+            hint = "Waiting for the LAN host. Everyone needs v0.12.0."
         end
         if view then headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD") end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
@@ -373,7 +379,6 @@ function Hud.lan_table(self, lan, view, seat)
         if evidence ~= "" then hint = hint .. "  " .. evidence end
         evidence = newest.name .. ": " .. newest.text
     end
-    if lan.draft ~= nil then evidence = "CHAT: " .. lan.draft .. " |  ENTER sends / ESC cancels" end
     write(self, "hint", hint)
     write(self, "evidence", evidence)
     local pages=view and math.ceil(#view.players/6) or 1

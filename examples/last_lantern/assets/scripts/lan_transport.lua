@@ -50,7 +50,7 @@ function Transport.open(opts)
     end
     local protocol = opts.protocol
     local cfg = {
-        now = opts.now, send = send, host = address, on_intent = opts.on_intent,
+        now = opts.now, send = send, host = address, on_intent = opts.on_intent, on_chat_page=opts.on_chat_page,
         on_join = opts.on_join, on_leave = opts.on_leave, can_join = opts.can_join,
         max_seats = opts.max_seats, map_id = opts.map_id,
     }
@@ -93,6 +93,18 @@ function Transport.open(opts)
         if closed then return nil, nil end
         if is_host then return nil, 1 end
         return session.view, session.seat
+    end
+
+    function link.request_chat(channel,offset)
+        if closed or is_host then return false end
+        last_error=nil
+        local accepted=session.request_chat(channel,offset)
+        return accepted and last_error==nil,last_error
+    end
+
+    function link.chat_page()
+        if closed or is_host then return nil end
+        return session.chat_page()
     end
 
     function link.map_problem()

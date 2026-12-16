@@ -1,6 +1,6 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 8, HEARTBEAT = 1, TIMEOUT = 6 }
+local Lan = { VERSION = 9, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
     ready=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
@@ -10,6 +10,11 @@ end
 
 local function integer(n, low, high)
     return finite(n) and n == math.floor(n) and n >= low and n <= high
+end
+
+local channel_keys={here=true,mafia=true,veil=true,realm=true}
+local function valid_channel(key)
+    return type(key)=="string" and channel_keys[key]==true
 end
 
 local function packet(kind)
@@ -30,6 +35,7 @@ function Lan.project(state, seat)
     }
     local me = state.players[seat]
     out.role = me and me.role
+    out.chat_channels = state.chat_channels and state.chat_channels[seat]
     out.trial_mode, out.trial_target, out.trial_result=state.trial_mode,state.trial_target,state.trial_result
     local trial=state.trial_views and state.trial_views[seat]
     out.trial_eligible, out.trial_vote=trial and trial.eligible,trial and trial.vote
@@ -196,10 +202,21 @@ function Lan.host(opts)
         if p.kind == "intent" then
             intent = normalized(p, max_seats)
             if not intent then return false end
+        elseif p.kind=="chat_query" then
+            if not valid_channel(p.channel) or not integer(p.offset,0,48) or not opts.on_chat_page then return false end
         elseif p.kind ~= "ping" then
             return false
         end
         session.seq, session.last_seen = p.seq, opts.now()
+        if p.kind=="chat_query" then
+            if session.last_chat_query and session.last_seen-session.last_chat_query<.075 then return true end
+            session.last_chat_query=session.last_seen
+            local page=opts.on_chat_page(session.seat,p.channel,p.offset)
+            local reply=packet("chat_page")
+            reply.generation,reply.seq,reply.channel,reply.requested=session.generation,p.seq,p.channel,p.offset
+            reply.page=page
+            opts.send(addr,reply)
+        end
         if intent and opts.on_intent then opts.on_intent(session.seat, intent) end
         return true
     end
@@ -227,6 +244,7 @@ function Lan.join(opts)
     local attempt = opts.attempt or math.random(1, 2147483647)
     local seq, revision = 0, 0
     local generation, last_sent, last_seen
+    local pending_chat, completed_chat
 
     local function send(p)
         last_sent = opts.now()
@@ -239,6 +257,7 @@ function Lan.join(opts)
             client.seat, client.view, generation = nil, nil, nil
             attempt = attempt % 2147483647 + 1
             seq, revision, last_sent = 0, 0, nil
+            pending_chat,completed_chat=nil,nil
         end
         if last_sent and now - last_sent < Lan.HEARTBEAT then return end
         if client.seat then
@@ -266,11 +285,48 @@ function Lan.join(opts)
             client.seat, generation, last_seen, client.problem = p.seat, p.generation, opts.now(), nil
             return true
         end
+        if p.kind=="chat_page" and client.seat and p.generation==generation
+            and pending_chat and p.seq==pending_chat.seq and p.channel==pending_chat.channel
+            and p.requested==pending_chat.offset then
+            local requested_epoch=pending_chat.epoch
+            pending_chat=nil
+            local channels=client.view and client.view.chat_channels
+            if channels and channels[p.channel] and type(p.page)=="table"
+                and p.page.epoch==requested_epoch and channels[p.channel].epoch==requested_epoch and integer(p.page.offset,0,48) and integer(p.page.total,0,48)
+                and type(p.page.rows)=="table" and #p.page.rows<=6 then
+                completed_chat={channel=p.channel,requested=p.requested,rows=p.page.rows,offset=p.page.offset,total=p.page.total,epoch=requested_epoch}
+            else completed_chat=nil end
+            return true
+        end
         if p.kind ~= "snapshot" or not client.seat or p.generation ~= generation
             or not integer(p.revision, revision + 1, 2147483647)
             or type(p.view) ~= "table" then return false end
         revision, last_seen, client.view = p.revision, opts.now(), p.view
+        local channels=p.view.chat_channels or {}
+        local function current(request)
+            local entry=channels[request.channel]
+            return entry and entry.epoch==request.epoch
+        end
+        if completed_chat and not current(completed_chat) then completed_chat=nil end
+        if pending_chat and not current(pending_chat) then pending_chat=nil end
         return true
+    end
+
+    function client.request_chat(channel,offset)
+        if not client.seat or not valid_channel(channel) or not integer(offset,0,48) then return false end
+        seq=seq+1
+        local p=packet("chat_query")
+        p.seq,p.generation,p.channel,p.offset=seq,generation,channel,offset
+        local channels=client.view and client.view.chat_channels
+        pending_chat={seq=seq,channel=channel,offset=offset,epoch=channels and channels[channel] and channels[channel].epoch}
+        send(p)
+        return true
+    end
+
+    function client.chat_page()
+        if not completed_chat then return nil end
+        local channels=client.view and client.view.chat_channels
+        return channels and channels[completed_chat.channel] and completed_chat or nil
     end
 
     function client.intent(input)

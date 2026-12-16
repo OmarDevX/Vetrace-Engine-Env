@@ -43,6 +43,7 @@ local function menu(self)
         self.guest_models.pose(self.guest_visuals,id,pos.x,pos.z,id<=#self.rules.guests,false,false,0)
     end
     self.hud.table(self)
+    self.chat_panel.hide(self.chat_widgets,false)
     self.hud.props(self,nil,nil)
     self.body_view.draw(self.evidence_markers,nil)
     self.vision.draw(self.trail_actors,nil)
@@ -54,7 +55,7 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
@@ -84,6 +85,7 @@ return {
         self.guest_visuals=self.guest_models.load(self)
         for id,rig in pairs(self.guest_visuals.rigs) do self.guests[id]=rig end
         self.hud.ready(self)
+        self.chat_widgets=self.chat_panel.mount(self.hud)
         self.flash_slots=self.flashlight.mount(self.hud)
         self.evidence_markers=self.body_view.ready(self.hud)
         self.trail_actors=self.vision.actors(self.hud,self.trails.CAP)
@@ -94,8 +96,9 @@ return {
     end,
 
     update = function(self, dt)
-        if Input.key_pressed("M") then self.sound.toggle() end
-        if Input.key_pressed("F9") then toggle_performance(self) end
+        local chat_open=self.lan and self.lan.chat_ui and self.lan.chat_ui.open
+        if not chat_open and Input.key_pressed("M") then self.sound.toggle() end
+        if not chat_open and Input.key_pressed("F9") then toggle_performance(self) end
         if self.join then
             if not self.lan_ui.address_update(self) then menu(self) end
             return
@@ -104,7 +107,7 @@ return {
             if not self.lan_ui.update(self, dt) then menu(self) end
             return
         end
-        if Input.key_pressed("L") or Input.key_pressed("K") then
+        if Input.key_pressed("Minus") or Input.key_pressed("Equal") or Input.key_pressed("K") then
             self.lan_ui.settings(self)
             self.hud.table(self)
             return

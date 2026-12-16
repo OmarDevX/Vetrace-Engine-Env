@@ -47,6 +47,7 @@ function Match.start(g)
     local count=0
     for _, n in pairs(g.names) do if n then count=count+1 end end
     if count<(g.practice and 1 or 2) then return false end
+    g.chat_epoch=(g.chat_epoch or 0)+1
     g.round=g.rules.new(g.forced_role,g.rng,g.variant,#g.seats)
     for id,p in ipairs(g.round.players) do p.name=name(g,id) end
     g.positions=g.field.spawn(g.seats)
@@ -90,7 +91,6 @@ local function night(g)
     g.bot_emp_at,g.next_bot_report=nil,0
     g.cards,g.private_clues,g.activity={},{},{}
     g.silenced=nil
-    g.chat,g.chat_at={},{}
     for id,p in ipairs(g.round.players) do
         if p.alive and p.role=="Doctor" and not g.reference and not g.names[id] then
             local target=choose(g,id,"night")
@@ -570,7 +570,7 @@ function Match.intent(g,id,msg)
         if text=="" or (last[id] and g.time-last[id]<2) then return false end
         last[id]=g.time
         messages[#messages+1]={name=actor.name,text=text}
-        if #messages>3 then table.remove(messages,1) end
+        if #messages>48 then table.remove(messages,1) end
         return true
     end
     local target_id=msg.target
@@ -661,6 +661,45 @@ function Match.intent(g,id,msg)
     return false
 end
 
+local function channel(g,id,key)
+    local p,phase=g.round.players[id],g.round.phase
+    if not p then return nil end
+    local active=p.alive and not isolated(g,id) and not (g.night and g.night.downed==id)
+    local meeting=phase=="dawn" or phase=="discussion" or phase=="vote" or phase=="trial"
+    if key=="here" then return g.chat or {},active and meeting and id~=g.silenced end
+    if key=="realm" and g.realm then
+        return g.realm_api.history(g.realm,phase,g.round.players,id)
+    end
+    if not active or phase=="lobby" or phase=="reveal" or phase=="ended" then return nil end
+    local faction=p.role and g.rules.faction(p.role)
+    if key=="mafia" and faction=="Mafia" then return g.mafia_chat or {},true end
+    if key=="veil" and faction=="Veil" and g.special and g.special.veil and g.special.veil.awake then
+        return g.special.veil.chat,true
+    end
+end
+
+local function chat_slice(rows,offset,id,limit)
+    offset=math.max(0,math.min(#rows>0 and #rows-1 or 0,math.floor(offset)))
+    local out={}
+    for i=math.max(1,#rows-offset-limit+1),#rows-offset do
+        local row=rows[i]
+        out[#out+1]={name=row.name or (row.sender==id and "You" or "Other guest"),text=row.text}
+    end
+    return out,offset
+end
+
+local function chat_epoch(g,key)
+    return tostring(g.chat_epoch or 0)..(key=="realm" and (":"..tostring(g.round.day)) or "")
+end
+
+function Match.chat_page(g,id,key,offset)
+    if not finite(offset) then return nil end
+    local rows=channel(g,id,key)
+    if not rows then return nil end
+    local selected,skipped=chat_slice(rows,offset,id,6)
+    return {rows=selected,offset=skipped,total=#rows,epoch=chat_epoch(g,key)}
+end
+
 function Match.snapshot(g)
     local round=g.round
     local out={phase=round.phase,day=round.day,summary=round.summary,winner=round.winner,
@@ -668,7 +707,7 @@ function Match.snapshot(g)
         emp_used=g.night and g.night.used or false,
         strike_used=g.night and g.night.eliminated or false,
         strike_blocked=g.night and g.night.blocked or false,
-        players={},private_clues={},chat=g.chat,private_meeting={},silenced=g.silenced,witch_hexes={},
+        players={},private_clues={},chat=chat_slice(g.chat or {},0,0,3),chat_channels={},private_meeting={},silenced=g.silenced,witch_hexes={},
         audited=g.audited,trial_mode=g.trial_mode,trial_target=g.trial and g.trial.target,
         trial_result=g.trial_result,trial_views={},mafia_views={},body_reports=g.evidence,report_feedback=g.report_feedback,
         votes_view=(round.phase=="vote" or round.phase=="judgement") and g.votes or nil,
@@ -688,12 +727,17 @@ function Match.snapshot(g)
         end
     end
     for id,p in ipairs(round.players) do
+        out.chat_channels[id]={}
+        for _,key in ipairs({"here","mafia","veil","realm"}) do
+            local rows,write=channel(g,id,key)
+            if rows then out.chat_channels[id][key]={write=write==true,epoch=chat_epoch(g,key)} end
+        end
         if g.trial then
             out.trial_views[id]={eligible=trial_eligible(g,id)==true,vote=g.trial.votes[id]}
         end
         if p.alive and p.role and g.rules.faction(p.role)=="Mafia" and not isolated(g,id)
             and round.phase~="lobby" and round.phase~="ended" then
-            out.mafia_views[id]={members=mafia_members,chat=g.mafia_chat}
+            out.mafia_views[id]={members=mafia_members,chat=chat_slice(g.mafia_chat or {},0,id,3)}
         end
         local pos=g.positions[id]
         out.players[id]={name=p.name,alive=p.alive,role=p.role,connected=g.names[id]~=nil,downed=g.night and g.night.downed==id or false,x=pos.x,z=pos.z,yaw=pos.yaw}
@@ -710,7 +754,11 @@ function Match.snapshot(g)
         if round.phase=="night" and p.role=="Witch" and g.cards[id] then
             out.witch_hexes[id]=round.players[g.cards[id]].name
         end
-        if g.special then out.special_views[id]=g.special_api.view(g.special,round.players,id,round.phase=="ended") end
+        if g.special then
+            local v=g.special_api.view(g.special,round.players,id,round.phase=="ended")
+            if v and not out.chat_channels[id].veil then v.chat,v.members=nil,nil end
+            out.special_views[id]=v
+        end
         if g.night and g.vision and g.vision[id] then
             local vision=g.vision[id]
             local result,remaining,windup=g.trails_api.scan_view(g.trail_state,id)
@@ -719,6 +767,9 @@ function Match.snapshot(g)
         end
         if g.realm then
             out.realm_views[id]=g.realm_api.view(g.realm,id)
+            if not out.chat_channels[id].realm then
+                out.realm_views[id].channel,out.realm_views[id].messages=nil,nil
+            end
             out.isolated[id]=isolated(g,id)
             out.revenge[id]=g.realm_api.can_revenge(g.realm,round.phase,round.day,id)
         end

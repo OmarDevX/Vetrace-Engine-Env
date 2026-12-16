@@ -51,6 +51,13 @@ function Roles.can_interact(state,actor,target)
     return not Roles.isolated(state,actor) and not Roles.isolated(state,target)
 end
 
+function Roles.history(state,phase,players,actor)
+    local partner=state.pairs[actor]
+    if phase~="night" or not partner or not players[actor] or not players[actor].alive
+        or not players[partner] or not players[partner].alive then return nil end
+    return state.chat[actor],true
+end
+
 function Roles.private_chat(state,phase,players,actor,body,time)
     local partner=state.pairs[actor]
     if phase~="night" or not partner or not players[actor].alive
@@ -62,7 +69,7 @@ function Roles.private_chat(state,phase,players,actor,body,time)
     if #body==0 then return false end
     local box=state.chat[actor]
     box[#box+1]={sender=actor,text=body}
-    if #box>Roles.CHAT_HISTORY then table.remove(box,1) end
+    if #box>48 then table.remove(box,1) end
     state.chat_at[actor]=time
     return true
 end
@@ -73,7 +80,10 @@ function Roles.view(state,viewer)
     if box then
         out.channel=true
         out.messages={}
-        for i,v in ipairs(box) do out.messages[i]={from_self=v.sender==viewer,text=v.text} end
+        for i=math.max(1,#box-Roles.CHAT_HISTORY+1),#box do
+            local v=box[i]
+            out.messages[#out.messages+1]={from_self=v.sender==viewer,text=v.text}
+        end
     end
     return out
 end

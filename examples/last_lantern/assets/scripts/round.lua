@@ -37,26 +37,38 @@ end
 
 -- Expanded rooms keep multiple Town information roles without replacing all
 -- civilians. Mafia and Witch share a single team attack and EMP per night.
-local function expanded_deck(size, role)
-    local deck={"Mafia","Mafia","Doctor","Detective","Judge","Witch","Town","Town",
-        "Detainer","Janitor","Saboteur","Mirage"}
-    if size>=20 then
-        for _,card in ipairs({"Mafia","Doctor","Vigilante","Suppressor","Poisoner","Harbinger","Jester","Bodyguard"}) do
-            deck[#deck+1]=card
-        end
-    end
-    if role then
-        local present=false
-        for _,card in ipairs(deck) do if card==role then present=true; break end end
-        if not present then
-            for i=#deck,1,-1 do if deck[i]=="Town" then deck[i]=role; break end end
-        end
+-- Minimum seat counts for each card, in shipped 12/20-seat deck order.
+-- Keep two ordinary Town cards in every expanded deck.
+local expanded_cards = {
+    {"Mafia",7}, {"Mafia",11}, {"Doctor",7}, {"Detective",7}, {"Judge",7},
+    {"Witch",8}, {"Town",7}, {"Town",7}, {"Detainer",7}, {"Janitor",9},
+    {"Saboteur",10}, {"Mirage",12},
+    {"Mafia",16}, {"Doctor",13}, {"Vigilante",14}, {"Suppressor",15},
+    {"Poisoner",17}, {"Harbinger",19}, {"Jester",18}, {"Bodyguard",20},
+}
+
+local function expanded_deck(size)
+    local deck = {}
+    for _, entry in ipairs(expanded_cards) do
+        if size >= entry[2] then deck[#deck+1] = entry[1] end
     end
     return deck
 end
 
+local function known_role(role)
+    if role == "Tracker" then return true end
+    for _, name in ipairs(Round.reference_roster) do
+        if role == name then return true end
+    end
+    return false
+end
+
 function Round.new(role, rng, variant, size)
     rng = rng or math.random
+    if size == nil then size = #Round.guests end
+    assert(type(size) == "number" and size >= #Round.guests and size <= Round.MAX_SEATS
+        and size == math.floor(size), "Unsupported seat count")
+    assert(role == nil or known_role(role), "Unknown role")
     local deck = { "Mafia", "Doctor", "Detective", "Town", "Town", "Town" }
     if variant == "shuffle" then deck[#deck] = "Tracker" end
     if variant=="parity" or variant=="full" then
@@ -79,8 +91,16 @@ function Round.new(role, rng, variant, size)
         if featured=="Janitor" then deck[#deck-1]="Saboteur"
         elseif featured=="Saboteur" or featured=="Poisoner" then deck[#deck-1]="Janitor" end
     end
-    size=size or #Round.guests
-    if size==12 or size==20 then deck=expanded_deck(size,role) end
+    if size > #Round.guests then deck = expanded_deck(size) end
+    if role then
+        local present = false
+        for _, card in ipairs(deck) do if card == role then present = true; break end end
+        if not present then
+            for i = #deck, 1, -1 do
+                if deck[i] == "Town" then deck[i] = role; break end
+            end
+        end
+    end
     assert(#deck==size,"Unsupported seat count")
     if role then
         for i, card in ipairs(deck) do

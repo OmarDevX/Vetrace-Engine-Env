@@ -46,7 +46,7 @@ def build(watch_room, seats):
         roots.append(light("Mall fill "+name,pos,color,11,20))
     for old in watch_room["roots"]:
         name=old["name"]
-        if (name.startswith(("HUD ","Seat ","Trail mark ","Veil ","Evidence marker ","Detention ","Guest flashlight "))
+        if (name.startswith(("HUD ","Seat ","Trail mark ","Veil ","Evidence marker ","Detention ","Guest flashlight ","Chat "))
             or name in {"Top rail","Round console","Primary action","Secondary action","Blackout screen",
                         "Field console","Feedback tint"}):
             roots.append(old)
