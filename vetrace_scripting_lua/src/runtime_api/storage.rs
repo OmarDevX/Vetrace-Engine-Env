@@ -44,7 +44,7 @@ pub(super) fn install_storage_api(lua: &Lua, env: &Table) -> mlua::Result<()> {
 pub(super) fn storage_path(engine: &vetrace_core::Engine, raw: &str) -> mlua::Result<PathBuf> {
     let relative = ProjectPath::new(raw).map_err(mlua::Error::external)?;
     let context = engine.get_resource::<crate::LuaProjectContext>().ok_or_else(|| mlua::Error::external("Lua project context is unavailable"))?;
-    Ok(context.project().root().join(".vetrace/user").join(relative.as_path()))
+    Ok(context.user_root().join(relative.as_path()))
 }
 
 pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> mlua::Result<()> {

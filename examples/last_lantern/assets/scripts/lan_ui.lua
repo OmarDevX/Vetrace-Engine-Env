@@ -163,6 +163,18 @@ function LanUI.shade(self, night)
         night and self.map.night_lantern or self.map.day_lantern
 end
 
+-- Pay this player for a finished match and save it right away.
+function LanUI.award(self, lan, view, seat)
+    local me=view and view.players[seat]
+    if not (self.progress and self.profile and me and view.role) then return end
+    local amount=self.progress.match_reward(view.winner,self.rules.faction(view.role),view.role,me.alive)
+    if amount<=0 then return end
+    self.progress.earn(self.profile,amount)
+    lan.award=amount
+    self.profile.loadout=self.loadout
+    self.progress.save(self.profile,Storage)
+end
+
 local function change_view(self, lan, view, seat)
     if lan.detention then
         lan.detention=nil
@@ -173,6 +185,10 @@ local function change_view(self, lan, view, seat)
     lan.world_rows=nil
     lan.page=view and view.trial_target and math.floor((view.trial_target-1)/6) or 0
     if phase~="night" then lan.last_report,lan.report_toast=0,nil end
+    if phase=="ended" and not lan.paid then
+        lan.paid=true
+        LanUI.award(self,lan,view,seat)
+    elseif phase~="ended" then lan.paid,lan.award=nil,nil end
     -- Each night starts a fresh shot serial, so forget the last one heard.
     if phase=="night" then lan.last_gunshot=nil end
     if field and not lan.field then

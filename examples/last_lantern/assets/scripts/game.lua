@@ -24,11 +24,14 @@ local function toggle_performance(self)
     end
     Debug.log(self.graphics_baseline and "Last Lantern: performance mode on."
         or "Last Lantern: quality mode restored.")
-    if not self.lan and not self.join and self.stage=="table" then self.hud.table(self) end
+    if not self.lan and not self.join and self.stage=="table" then
+        if self.shop then self.hud.shop(self) else self.hud.table(self) end
+    end
 end
 
 local function menu(self)
     self.stage = "table"
+    self.shop = nil
     self.flashlight.clear(self.flash_slots)
     self.lan_ui.shade(self, false)
     Window.set_cursor(true, false)
@@ -52,18 +55,59 @@ local function menu(self)
     self.effects.update(self.fx,0,{phase="lobby"})
 end
 
+local function today(self)
+    local ok,unix=pcall(function() return Time.unix and Time.unix() end)
+    return self.progress.day_of(ok and unix or nil)
+end
+
+local function save_profile(self)
+    self.profile.loadout=self.loadout
+    if not self.progress.save(self.profile,Storage) then Debug.log("Last Lantern: couldn't save the profile.") end
+end
+
+local function shop_update(self)
+    local P,profile,day=self.progress,self.profile,self.today
+    local offers=P.shop(self.perks,day)
+    if Input.key_pressed("Escape") or Input.key_pressed("B") or UI.button(self.skip).clicked then
+        self.shop=nil
+        self.hud.table(self)
+        return
+    end
+    local shop=self.shop
+    for id,actor in ipairs(self.seats) do
+        if UI.button(actor).clicked or Input.key_pressed("Digit"..id) then
+            if offers[id] then shop.picked,shop.notice=id,nil
+            elseif id==#offers+1 then
+                local amount=P.claim(profile,day)
+                shop.picked=nil
+                shop.notice=amount and ("Daily reward: +"..amount.." credits. Come back tomorrow for more.")
+                    or (day and "Today's reward is already claimed." or "Daily rewards need the engine clock.")
+                if amount then save_profile(self) end
+            end
+        end
+    end
+    if (UI.button(self.action).clicked or Input.key_pressed("Enter")) and shop.picked then
+        local id=offers[shop.picked]
+        local ok,why=P.buy(self.perks,profile,day,id)
+        shop.notice=ok and ("Bought "..self.perks.get(id).name..". Equip it with P / O / I on the main menu.") or why
+        if ok then save_profile(self) end
+    end
+    self.hud.shop(self)
+end
+
 return {
     ready = function(self)
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged","modifiers"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged","modifiers","progress"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
         end
         self.special_mods={field=module("veil_field"),extra=module("extra_roles"),mirage=module("veil_mirage"),veil=module("veil_awakening")}
-        self.loadout=self.perks.default_loadout()
+        self.profile=self.progress.load(self.perks,Storage)
+        self.loadout=self.profile.loadout
         self.modifier_set,self.modifier_cursor={},1
         self.map_id = "watch_room" -- Legacy Watch Room has no marker.
         for id,map in pairs(self.maps) do
@@ -113,6 +157,13 @@ return {
             if not self.lan_ui.update(self, dt) then menu(self) end
             return
         end
+        if self.shop then shop_update(self); return end
+        if Input.key_pressed("B") then
+            self.today=today(self)
+            self.shop={}
+            self.hud.shop(self)
+            return
+        end
         if Input.key_pressed("Minus") or Input.key_pressed("Equal") or Input.key_pressed("K") then
             self.lan_ui.settings(self)
             self.hud.table(self)
@@ -120,7 +171,8 @@ return {
         end
         for key,faction in pairs({P="Town",O="Mafia",I="Veil"}) do
             if Input.key_pressed(key) then
-                self.loadout=self.perks.cycle(self.loadout,faction,1)
+                self.loadout=self.progress.cycle(self.perks,self.profile,faction,1)
+                save_profile(self)
                 self.hud.table(self)
                 return
             end
