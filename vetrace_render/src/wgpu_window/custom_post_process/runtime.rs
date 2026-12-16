@@ -150,6 +150,7 @@ impl WgpuRenderer {
                 self.core.config.height,
                 self.post_process.previous_post_process_view_proj,
                 history_valid_at_frame_start,
+                self.post_process.surface_buffer_valid,
             );
             let uniform_buffer = &self.post_process.custom_post_process_uniform_buffers[pass_index];
             self.core.queue.write_buffer(uniform_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -327,6 +328,7 @@ impl WgpuRenderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.core.depth.sample_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: uniform_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(history_view) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(self.surface_buffer_view()) },
             ],
         })
     }

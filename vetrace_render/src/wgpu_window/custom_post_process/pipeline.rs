@@ -8,6 +8,7 @@ pub(super) fn custom_post_process_uniform_for_pass(
     height: u32,
     previous_view_proj: Mat4,
     history_valid: bool,
+    surface_valid: bool,
 ) -> CustomPostProcessUniform {
     let mut params = [[0.0_f32; 4]; 8];
     for (index, value) in pass.params.iter().take(32).enumerate() {
@@ -21,7 +22,7 @@ pub(super) fn custom_post_process_uniform_for_pass(
     CustomPostProcessUniform {
         params,
         screen_time: [width.max(1) as f32, height.max(1) as f32, frame.settings.time_seconds, pass_index as f32],
-        info: [pass.params.len().min(32) as f32, input_mode, if history_valid { 1.0 } else { 0.0 }, 0.0],
+        info: [pass.params.len().min(32) as f32, input_mode, if history_valid { 1.0 } else { 0.0 }, if surface_valid { 1.0 } else { 0.0 }],
         view_proj: camera.view_proj,
         inverse_view_proj: camera.inverse_view_proj,
         camera_position: camera.camera_position,
@@ -75,6 +76,18 @@ pub(super) fn create_custom_post_process_layout(device: &wgpu::Device) -> wgpu::
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            // Surface buffer (normal, roughness, metallic) for screen-space
+            // effects; a black stand-in when it was not drawn (info.w = 0).
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
@@ -153,7 +166,7 @@ struct CustomPostProcessUniform {
     p6: vec4<f32>,
     p7: vec4<f32>,
     screen_time: vec4<f32>, // width, height, time_seconds, pass_index
-    info: vec4<f32>,        // param_count, input_mode, history_valid, reserved
+    info: vec4<f32>,        // param_count, input_mode, history_valid, surface_buffer_valid
 };
 
 @group(0) @binding(0)

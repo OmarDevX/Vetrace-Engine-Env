@@ -157,8 +157,17 @@ checks a saved value.
 `tone_mapper` (`off`, `aces`, `neutral`, `reinhard`), and the render keys
 `ssao_intensity`, `ssao_radius`, `ssao_samples` and `shadow_pcf_quality`,
 beside the existing shadow, anti-aliasing and ambient-occlusion keys.
-Rust code sets the same fields on the `PostProcessing` and `RenderSettings`
-resources.
+Screen-space reflections use `ssr`, `ssr_intensity` (0..2),
+`ssr_max_distance`, `ssr_max_steps` (4..96), `ssr_temporal` and
+`ssr_max_roughness`. How much each pixel reflects comes from its own
+material: the renderer draws a surface buffer (world normal, roughness,
+metallic) while reflections are on, so polished floors, water and metal
+reflect, metals more strongly head-on, and materials rougher than
+`ssr_max_roughness` don't reflect at all. Custom-shader materials count as
+matte. High and Ultra turn reflections on; Ultra marches longer rays and lets
+slightly rougher materials reflect.
+Rust code sets the same fields on the `PostProcessing`, `RenderSettings` and
+`ScreenSpaceReflections` resources.
 
 ```lua
 local Graphics = Modules.require("vetrace/graphics.lua")

@@ -300,6 +300,10 @@ use ambient_occlusion_shaders::*;
 mod default_fragment_shader;
 #[allow(unused_imports)]
 use default_fragment_shader::*;
+#[path = "surface_buffer.rs"]
+pub(super) mod surface_buffer;
+#[allow(unused_imports)]
+use surface_buffer::*;
 #[path = "outline_overlay_shaders.rs"]
 mod outline_overlay_shaders;
 #[allow(unused_imports)]
@@ -340,6 +344,8 @@ mod active_inline_shader_validation_tests {
             ("outline mask", OUTLINE_MASK_FRAGMENT_WGSL),
             ("outline overlay", OUTLINE_FRAGMENT_WGSL),
             ("screen overlay", OVERLAY_WGSL),
+            ("surface buffer", SURFACE_BUFFER_WGSL),
+            ("screen-space reflections", include_str!("screen_space_reflections.wgsl")),
         ] {
             validate_shader(label, source);
         }

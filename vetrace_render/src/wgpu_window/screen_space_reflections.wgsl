@@ -5,12 +5,12 @@ struct CustomPostProcessUniform {
     p1: vec4<f32>, // max steps, edge fade, start distance, enabled
     p2: vec4<f32>, // origin bias, distance-fade start, normal rejection, max confidence
     p3: vec4<f32>, // temporal enabled, history weight, clamp expansion, disocclusion threshold
-    p4: vec4<f32>,
+    p4: vec4<f32>, // max roughness, unused, unused, unused
     p5: vec4<f32>,
     p6: vec4<f32>,
     p7: vec4<f32>,
     screen_time: vec4<f32>,
-    info: vec4<f32>,
+    info: vec4<f32>, // param count, input mode, history valid, surface buffer valid
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
     camera_position: vec4<f32>,
@@ -23,6 +23,8 @@ struct CustomPostProcessUniform {
 @group(0) @binding(2) var scene_depth: texture_depth_2d;
 @group(0) @binding(3) var<uniform> post: CustomPostProcessUniform;
 @group(0) @binding(4) var history_color: texture_2d<f32>;
+// Renderer surface buffer: xy octahedral world normal, z roughness, w metallic.
+@group(0) @binding(5) var surface_buffer: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) position: vec4<f32>,
@@ -70,6 +72,20 @@ fn project_world(world: vec3<f32>) -> vec3<f32> {
 fn shorter_vector(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
     return select(b, a, dot(a, a) < dot(b, b));
 }
+
+fn octahedral_decode(e: vec2<f32>) -> vec3<f32> {
+    var n = vec3<f32>(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) {
+        let s = select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+        n = vec3<f32>((vec2<f32>(1.0) - abs(n.yx)) * s, n.z);
+    }
+    return normalize(n);
+}
+
+fn has_surface_buffer() -> bool { return post.info.w > 0.5; }
+
+// Per-pixel material from the surface buffer: (normal, roughness, metallic).
+fn surface_at(pixel: vec2<i32>) -> vec4<f32> { return textureLoad(surface_buffer, clamp_pixel(pixel), 0); }
 
 fn reconstructed_normal(pixel: vec2<i32>, center_world: vec3<f32>) -> vec3<f32> {
     let left = world_from_depth(pixel + vec2<i32>(-1, 0), depth_at(pixel + vec2<i32>(-1, 0)));
@@ -180,7 +196,19 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     if (center_depth >= 0.9999) { return base; }
 
     let surface_world = world_from_depth(pixel, center_depth);
-    let normal = reconstructed_normal(pixel, surface_world);
+    // Without a surface buffer every surface reflects with depth-reconstructed
+    // normals; with one, each material's roughness decides how much it does.
+    var normal = reconstructed_normal(pixel, surface_world);
+    var reflectivity = 1.0;
+    var metallic = 0.0;
+    if (has_surface_buffer()) {
+        let surface = surface_at(pixel);
+        let max_roughness = clamp(post.p4.x, 0.01, 1.0);
+        reflectivity = 1.0 - smoothstep(max_roughness * 0.5, max_roughness, surface.z);
+        if (reflectivity <= 0.001) { return base; }
+        normal = octahedral_decode(surface.xy);
+        metallic = clamp(surface.w, 0.0, 1.0);
+    }
     if (dot(normal, normal) < 0.5) { return base; }
     let view = normalize(post.camera_position.xyz - surface_world);
     let ray = normalize(reflect(-view, normal));
@@ -235,16 +263,19 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
 
     let hit_pixel = clamp_pixel(vec2<i32>(hit_uv * dims));
     let hit_world = world_from_depth(hit_pixel, hit_depth);
-    let hit_normal = reconstructed_normal(hit_pixel, hit_world);
+    var hit_normal = reconstructed_normal(hit_pixel, hit_world);
+    if (has_surface_buffer()) { hit_normal = octahedral_decode(surface_at(hit_pixel).xy); }
     let facing = smoothstep(post.p2.z, 1.0, clamp(dot(hit_normal, -ray), 0.0, 1.0));
     let continuity = depth_continuity(hit_pixel, hit_depth);
     let source_edge = edge_confidence(input.uv, post.p1.y * 0.7);
     let hit_edge = edge_confidence(hit_uv, post.p1.y);
     let fade_start = clamp(post.p2.y, 0.0, 1.0) * max_distance;
     let distance_confidence = 1.0 - smoothstep(fade_start, max_distance, hit_travel);
-    let fresnel = 0.18 + 0.82 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
+    // Metals reflect strongly head-on; dielectrics mostly at grazing angles.
+    let f0 = mix(0.18, 0.85, metallic);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
     let confidence = clamp(
-        source_edge * hit_edge * hit_quality * facing * continuity * distance_confidence * fresnel * intensity,
+        source_edge * hit_edge * hit_quality * facing * continuity * distance_confidence * fresnel * reflectivity * intensity,
         0.0,
         clamp(post.p2.w, 0.0, 1.0),
     );

@@ -8,6 +8,10 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                 let post = engine.get_resource::<PostProcessing>().cloned().unwrap_or_default();
                 return post_setting_to_lua(lua, &post, &key);
             }
+            if SSR_KEYS.contains(&key.as_str()) {
+                let ssr = engine.get_resource::<ScreenSpaceReflections>().cloned().unwrap_or_default();
+                return Ok(ssr_setting_to_lua(&ssr, &key));
+            }
             let settings = engine.get_resource::<RenderSettings>().cloned().unwrap_or_default();
             render_setting_to_lua(lua, &settings, &key)
         })
@@ -21,6 +25,14 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                 let post = engine.get_resource_mut::<PostProcessing>()
                     .ok_or_else(|| mlua::Error::external("post-processing settings are unavailable"))?;
                 return set_post_setting(post, &key, value);
+            }
+            if SSR_KEYS.contains(&key.as_str()) {
+                if engine.get_resource::<ScreenSpaceReflections>().is_none() {
+                    engine.insert_resource(ScreenSpaceReflections::default());
+                }
+                let ssr = engine.get_resource_mut::<ScreenSpaceReflections>()
+                    .ok_or_else(|| mlua::Error::external("screen-space reflections are unavailable"))?;
+                return set_ssr_setting(ssr, &key, value);
             }
             let settings = engine
                 .get_resource_mut::<RenderSettings>()
@@ -70,6 +82,36 @@ pub(super) fn set_post_setting(post: &mut PostProcessing, key: &str, value: Valu
             }
         }
         other => return Err(mlua::Error::external(format!("unknown post-processing setting '{other}'"))),
+    }
+    Ok(())
+}
+
+/// Keys that live on the `ScreenSpaceReflections` resource.
+pub(super) const SSR_KEYS: &[&str] = &["ssr", "ssr_intensity", "ssr_max_distance", "ssr_max_steps", "ssr_temporal", "ssr_max_roughness"];
+
+pub(super) fn ssr_setting_to_lua(ssr: &ScreenSpaceReflections, key: &str) -> Value {
+    match key {
+        "ssr" => Value::Boolean(ssr.enabled),
+        "ssr_intensity" => Value::Number(ssr.intensity.into()),
+        "ssr_max_distance" => Value::Number(ssr.max_distance.into()),
+        "ssr_max_steps" => Value::Integer(ssr.max_steps.into()),
+        "ssr_temporal" => Value::Boolean(ssr.temporal_enabled),
+        "ssr_max_roughness" => Value::Number(ssr.max_roughness.into()),
+        _ => Value::Nil,
+    }
+}
+
+pub(super) fn set_ssr_setting(ssr: &mut ScreenSpaceReflections, key: &str, value: Value) -> mlua::Result<()> {
+    match key {
+        "ssr" => ssr.enabled = expect_bool(value, key)?,
+        "ssr_intensity" => ssr.intensity = expect_number(value, key)?.clamp(0.0, 2.0),
+        "ssr_max_distance" => ssr.max_distance = expect_number(value, key)?.clamp(0.1, 200.0),
+        // The shader clamps its march to 4..=96 steps.
+        "ssr_max_steps" => ssr.max_steps = expect_number(value, key)?.round().clamp(4.0, 96.0) as u32,
+        "ssr_temporal" => ssr.temporal_enabled = expect_bool(value, key)?,
+        // Materials rougher than this don't reflect at all.
+        "ssr_max_roughness" => ssr.max_roughness = expect_number(value, key)?.clamp(0.01, 1.0),
+        other => return Err(mlua::Error::external(format!("unknown reflection setting '{other}'"))),
     }
     Ok(())
 }
@@ -204,6 +246,20 @@ mod tests {
         assert!(matches!(post_setting_to_lua(&lua, &post, "bloom").unwrap(), Value::Boolean(true)));
         assert!(set_post_setting(&mut post, "tone_mapper", Value::String(lua.create_string("filmic").unwrap())).is_err());
         assert!(POST_KEYS.iter().all(|key| !matches!(post_setting_to_lua(&lua, &post, key).unwrap(), Value::Nil)));
+    }
+
+    #[test]
+    fn reflection_keys_round_trip_and_clamp() {
+        let mut ssr = ScreenSpaceReflections::default();
+        set_ssr_setting(&mut ssr, "ssr", Value::Boolean(true)).unwrap();
+        set_ssr_setting(&mut ssr, "ssr_max_steps", Value::Integer(500)).unwrap();
+        set_ssr_setting(&mut ssr, "ssr_temporal", Value::Boolean(false)).unwrap();
+        set_ssr_setting(&mut ssr, "ssr_max_roughness", Value::Number(4.0)).unwrap();
+        assert!(ssr.enabled && !ssr.temporal_enabled);
+        assert_eq!(ssr.max_roughness, 1.0, "roughness is clamped");
+        assert_eq!(ssr.max_steps, 96);
+        assert!(set_ssr_setting(&mut ssr, "ssr_colour", Value::Boolean(true)).is_err());
+        assert!(SSR_KEYS.iter().all(|key| !matches!(ssr_setting_to_lua(&ssr, key), Value::Nil)));
     }
 
     #[test]

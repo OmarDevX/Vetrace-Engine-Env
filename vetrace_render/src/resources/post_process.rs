@@ -93,6 +93,11 @@ pub struct ScreenSpaceReflections {
     pub history_clamp: f32,
     /// Reject history when its color differs strongly from the current result.
     pub disocclusion_threshold: f32,
+    /// Material roughness at which reflections have faded out completely.
+    /// Each pixel's own roughness and metallic come from the renderer's
+    /// surface buffer: polished floors, water and metal reflect, matte walls
+    /// and fabric do not. Reflections start fading at half this value.
+    pub max_roughness: f32,
     pub order: i32,
 }
 
@@ -115,6 +120,7 @@ impl Default for ScreenSpaceReflections {
             temporal_weight: 0.18,
             history_clamp: 0.08,
             disocclusion_threshold: 0.22,
+            max_roughness: 0.6,
             order: 10,
         }
     }
@@ -142,6 +148,7 @@ impl ScreenSpaceReflections {
                 self.temporal_weight.clamp(0.0, 0.95),
                 self.history_clamp.max(0.0),
                 self.disocclusion_threshold.max(0.001),
+                self.max_roughness.clamp(0.01, 1.0),
             ],
             order: self.order,
             enabled: self.enabled,
@@ -160,14 +167,16 @@ mod tests {
         let settings = ScreenSpaceReflections {
             enabled: true,
             max_steps: 200,
+            max_roughness: 3.0,
             ..ScreenSpaceReflections::default()
         };
         let pass = settings.as_custom_post_process_pass();
         assert_eq!(pass.pass_id, SCREEN_SPACE_REFLECTIONS_PASS_ID);
         assert!(pass.enabled);
         assert_eq!(pass.input, PostProcessInput::SceneColorDepth);
-        assert_eq!(pass.params.len(), 16);
+        assert_eq!(pass.params.len(), 17);
         assert_eq!(pass.params[4], 96.0);
+        assert_eq!(pass.params[16], 1.0);
         assert!(pass.wgsl_source.as_deref().is_some_and(|source| source.contains("depth_continuity")));
     }
 }
