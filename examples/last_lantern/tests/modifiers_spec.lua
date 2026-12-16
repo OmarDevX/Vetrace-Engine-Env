@@ -11,14 +11,14 @@ assert(not Mods.valid({no_skips="yes"}).no_skips,"only literal true enables")
 assert(Mods.names(Mods.list({no_skips=true,long_night=true}))=="Long Night, No Skips")
 assert(Mods.menu_line({no_skips=true},3):find("%[%+No Skips%]"))
 
-local function match(mods,roles)
+local function match(mods,roles,trials)
     local points,names={},{}
     for i=1,6 do points[i]={x=4,z=-5+i*.5}; names[i]="P"..i end
     local g=Match.new({field=load("field"),rules=Round,encounter=Encounter,
         meeting=load("meeting_roles"),realm=load("realm_roles"),
         flow=Flow,bodies=load("body_reports"),spawn_points=points,names=names,
         modifier_rules=Mods,modifier_set=mods,
-        variant="full",trial_mode=false,reference=true,rng=function(max) return max end})
+        variant="full",trial_mode=trials==true,reference=true,rng=function(max) return max end})
     assert(Match.start(g))
     for id,p in ipairs(g.round.players) do p.role=roles and roles[id] or (id==1 and "Mafia" or "Town") end
     Match.tick(g,Flow.FIRST_GRACE)
@@ -92,6 +92,35 @@ to_vote(jg)
 assert(Lan.project(Match.snapshot(jg),2).benched and not Lan.project(Match.snapshot(jg),5).benched)
 assert(not vote(jg,2,1) and not Match.intent(jg,3,{action="skip_vote"}),"benched voters can't vote or skip")
 assert(vote(jg,5,1),"other guests vote normally")
+-- Suppressed ballots don't count toward the majority or the bench.
+jg=match({jesters_gambit=true},roles)
+to_vote(jg)
+for id=1,4 do assert(vote(jg,id,6)) end
+jg.meeting.suppressed[4]=true -- 3 counted of 6 living
+Match.tick(jg,Flow.VOTE)
+assert(jg.round.phase=="verdict" and jg.round.winner==nil,jg.round.summary)
+assert(jg.benched[1] and jg.benched[2] and jg.benched[3] and not jg.benched[4])
+
+-- With trials, the guilty ballots decide the Gambit, not the nominations.
+local tj=match({jesters_gambit=true},roles,true)
+to_vote(tj)
+for id=2,4 do assert(vote(tj,id,6)) end -- 3 nominations: not a majority
+assert(vote(tj,5,1))
+Match.tick(tj,Flow.VOTE)
+assert(tj.round.phase=="trial",tj.round.phase)
+for id=1,5 do assert(Match.intent(tj,id,{action="convict"})) end
+Match.tick(tj,Flow.TRIAL)
+assert(tj.round.phase=="ended" and tj.round.winner=="Jester",tj.round.summary)
+tj=match({jesters_gambit=true},roles,true)
+to_vote(tj)
+for id=1,4 do assert(vote(tj,id,6)) end -- 4 nominations, but one guilty ballot
+Match.tick(tj,Flow.VOTE)
+assert(tj.round.phase=="trial")
+assert(Match.intent(tj,5,{action="convict"}))
+Match.tick(tj,Flow.TRIAL)
+assert(tj.round.phase=="verdict" and tj.round.winner==nil and not tj.round.players[6].alive,tj.round.summary)
+assert(tj.benched[5] and not tj.benched[1],"only the guilty voter is benched")
+
 -- Without the modifier the same vote is an ordinary elimination.
 local nj=match({},roles)
 to_vote(nj)

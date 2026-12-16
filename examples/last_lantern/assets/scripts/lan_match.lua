@@ -259,11 +259,19 @@ local function dawn(g)
     result(g,"dawn",g.audited and g.flow.ANNOUNCE or Match.DAWN,summary)
 end
 
-local function finish_vote(g,leader,tied)
+-- ballots: the counted ballots that eliminated the leader (voter -> target).
+-- Defaults to the plurality ballots, minus any the Suppressor voided.
+local function finish_vote(g,leader,tied,ballots)
     local summary="No ballots were cast."
     if leader and g.round.players[leader].role=="Jester" and mod(g,"jesters_gambit") then
         local p=g.round.players[leader]
-        local outcome,voters=g.mods_api.gambit(g.votes or {},g.round.players,leader)
+        if not ballots then
+            ballots={}
+            for id,target in pairs(g.votes or {}) do
+                if not (g.meeting and g.meeting.suppressed[id]) then ballots[id]=target end
+            end
+        end
+        local outcome,voters=g.mods_api.gambit(ballots,g.round.players,leader)
         if outcome=="solo" then
             p.alive=false
             g.round.winner="Jester"
@@ -303,7 +311,7 @@ end
 
 local function trial_verdict(g)
     local t=g.trial
-    local guilty,spare=0,0
+    local guilty,spare,convicting=0,0,{}
     for id,p in ipairs(g.round.players) do
         if trial_eligible(g,id) then
             local vote=t.votes[id]
@@ -317,13 +325,13 @@ local function trial_verdict(g)
                 -- voting no on every plurality nomination in a large room.
                 elseif (id+g.round.day+t.target)%5==0 then vote="spare" end
             end
-            if vote=="guilty" then guilty=guilty+1 elseif vote=="spare" then spare=spare+1 end
+            if vote=="guilty" then guilty=guilty+1; convicting[id]=t.target elseif vote=="spare" then spare=spare+1 end
         end
     end
     local convict=guilty>spare
     g.trial_result={target=t.target,guilty=guilty,spare=spare,convicted=convict}
     g.trial=nil
-    if convict then finish_vote(g,t.target,false)
+    if convict then finish_vote(g,t.target,false,convicting)
     else result(g,"verdict",Match.VERDICT,g.round.players[t.target].name.." was spared.") end
     g.round.summary=g.round.summary.." ("..guilty.." guilty / "..spare.." spare)"
 end

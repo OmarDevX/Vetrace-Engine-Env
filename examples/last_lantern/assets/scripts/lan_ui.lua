@@ -173,6 +173,8 @@ local function change_view(self, lan, view, seat)
     lan.world_rows=nil
     lan.page=view and view.trial_target and math.floor((view.trial_target-1)/6) or 0
     if phase~="night" then lan.last_report,lan.report_toast=0,nil end
+    -- Each night starts a fresh shot serial, so forget the last one heard.
+    if phase=="night" then lan.last_gunshot=nil end
     if field and not lan.field then
         local own = view.players[seat]
         lan.client_yaw, lan.client_pitch, lan.paused = own.yaw or 0, -.05, false
