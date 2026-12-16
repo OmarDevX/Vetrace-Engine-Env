@@ -398,8 +398,8 @@ fn native_detective_and_poisoner_practice_controls() {
 
 #[cfg(feature = "gltf")]
 #[test]
-fn midnight_mall_default_allows_ground_floor_movement() {
-    let mut runtime=launch_on(None);
+fn midnight_mall_allows_ground_floor_movement() {
+    let mut runtime=launch_on(Some("assets/scenes/midnight_mall.vscene"));
     practice(&mut runtime,"Civilian");
     key(&mut runtime,"Enter");
     advance(&mut runtime,1);
@@ -417,8 +417,42 @@ fn midnight_mall_default_allows_ground_floor_movement() {
 
 #[cfg(feature = "gltf")]
 #[test]
-fn midnight_mall_default_boots_and_rejects_watch_room_lan_clients() {
-    let mut host = launch_on(None);
+fn lantern_town_is_the_default_map() {
+    let runtime = launch_on(None);
+    assert!(label(&runtime, "Menu version").contains("LANTERN TOWN"));
+    let engine = runtime.engine();
+    assert!(engine.find_actor_by_name("Map Lantern Town").is_some());
+    assert!(engine.find_actor_by_name("Lantern Town level").is_some(), "the kit-built town model is mounted");
+    assert!(engine.find_actor_by_name("Street lantern 1").is_some());
+    let grass = engine.find_actor_by_name("Town grass").unwrap();
+    assert!(grass.get_component::<vetrace_render::Renderable>(engine).is_some_and(|r| r.visible));
+}
+
+#[cfg(feature = "gltf")]
+#[test]
+fn lantern_town_spawn_walks_out_along_its_street() {
+    let mut runtime = launch_on(None);
+    practice(&mut runtime, "Civilian");
+    key(&mut runtime, "Enter");
+    advance(&mut runtime, 1);
+    assert!(label(&runtime, "HUD phase").contains("FREE ROAM"));
+    let initial = runtime.engine().get_resource::<Camera>().unwrap().position;
+    let chair = runtime.engine().find_actor_by_name("Chair 1 back").unwrap()
+        .get_component::<vetrace_core::GlobalTransform>(runtime.engine()).unwrap().translation;
+    assert!(initial.z > chair.z + 0.3, "the guest starts past its chair back: {initial:?} vs {chair:?}");
+    key(&mut runtime, "W");
+    for _ in 0..20 {
+        runtime.engine_mut().get_resource_mut::<InputState>().unwrap().begin_frame();
+        runtime.update(0.05).unwrap();
+    }
+    let next = runtime.engine().get_resource::<Camera>().unwrap().position;
+    assert!(next.distance(initial) > 1.0, "the guest walks: {initial:?} -> {next:?}");
+}
+
+#[cfg(feature = "gltf")]
+#[test]
+fn midnight_mall_boots_and_rejects_watch_room_lan_clients() {
+    let mut host = launch_on(Some("assets/scenes/midnight_mall.vscene"));
     assert!(label(&host, "Menu version").contains("MIDNIGHT MALL"));
     assert!(host.engine().find_actor_by_name("Map Midnight Mall").is_some());
     let assets = host.engine().get_resource::<vetrace_render::RenderAssets>().unwrap();
@@ -443,7 +477,8 @@ fn imported_guests_play_authored_skeletal_clips() {
     use vetrace_core::Transform;
 
     for scene in [
-        None, Some("assets/scenes/watch_room.vscene"), Some("assets/scenes/signal_yard.vscene"),
+        None, Some("assets/scenes/midnight_mall.vscene"),
+        Some("assets/scenes/watch_room.vscene"), Some("assets/scenes/signal_yard.vscene"),
     ] {
         let mut runtime = launch_on(scene);
         let engine = runtime.engine();
@@ -501,15 +536,16 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
             .get_component::<DirectionalLight>(engine).unwrap().intensity
     }
 
-    for map in ["watch_room", "signal_yard", "midnight_mall"] {
-        if map == "midnight_mall" && !cfg!(feature = "gltf") { continue; }
+    for map in ["watch_room", "signal_yard", "midnight_mall", "lantern_town"] {
+        if matches!(map, "midnight_mall" | "lantern_town") && !cfg!(feature = "gltf") { continue; }
         let mut runtime=launch_on(Some(&format!("assets/scenes/{map}.vscene")));
         let render=runtime.engine().get_resource::<RenderSettings>().unwrap();
         assert!(matches!(render.anti_aliasing_mode, AntiAliasingMode::Fxaa), "{map}");
         assert!(matches!(render.shadow_filter_mode, ShadowFilterMode::Pcf), "{map}");
         assert_eq!(render.shadow_soft_radius, 1.25, "{map}");
         let is_mall = map == "midnight_mall";
-        let day_ambient = if is_mall { 0.90 } else { 0.72 };
+        let is_town = map == "lantern_town";
+        let day_ambient = if is_mall { 0.90 } else if is_town { 0.48 } else { 0.72 };
         assert!((render.ambient_fallback_scale-day_ambient).abs()<0.001, "{map}");
         let baked_shadows = if is_mall { 0.7 } else { 0.0 };
         assert!((render.baked_shadow_strength-baked_shadows).abs()<0.001, "{map}: character shadows darken the baked mall");
@@ -534,7 +570,7 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         let (foggy, density)=fog(&runtime);
         assert!(foggy && density>0.01, "{map}: night fog is on");
         let render=runtime.engine().get_resource::<RenderSettings>().unwrap();
-        let night_ambient = if is_mall { 0.29 } else { 0.30 };
+        let night_ambient = if is_mall { 0.29 } else if is_town { 0.26 } else { 0.30 };
         assert!((render.ambient_fallback_scale-night_ambient).abs()<0.001, "{map}");
         let night_baked_shadows = if is_mall { 0.45 } else { 0.0 };
         assert!((render.baked_shadow_strength-night_baked_shadows).abs()<0.001, "{map}");
@@ -746,7 +782,7 @@ fn authoring_tools_reproduce_the_committed_assets() {
             std::fs::copy(&from, &to).unwrap();
         }
     };
-    for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps", "assets/scripts/world_layout.lua",
+    for relative in ["tools", "tools/lib", "assets/scenes", "assets/shaders", "assets/maps", "assets/scripts/world_layout.lua",
         "assets/scripts/ui_theme.lua",
         "assets/models/midnight_mall/shopping-mall-interior.glb"] {
         copy(relative);
@@ -761,7 +797,8 @@ fn authoring_tools_reproduce_the_committed_assets() {
     tool("tools/generate_audio.lua", &["audio"]);
 
     for relative in ["assets/scenes/watch_room.vscene", "assets/scenes/signal_yard.vscene",
-        "assets/scenes/midnight_mall.vscene", "assets/maps/midnight_mall.json"] {
+        "assets/scenes/midnight_mall.vscene", "assets/scenes/lantern_town.vscene",
+        "assets/maps/midnight_mall.json"] {
         let committed = std::fs::read_to_string(game.join(relative)).unwrap();
         let rebuilt = std::fs::read_to_string(work.join(relative)).unwrap();
         assert!(committed == rebuilt, "{relative} differs from what tools/ produce; rerun the tools and commit the result");

@@ -17,6 +17,7 @@ pub const MODULES: &[(&str, &str)] = &[
     ("vetrace/tools/scene.lua", include_str!("../lua/vetrace/tools/scene.lua")),
     ("vetrace/tools/ui.lua", include_str!("../lua/vetrace/tools/ui.lua")),
     ("vetrace/tools/gltf.lua", include_str!("../lua/vetrace/tools/gltf.lua")),
+    ("vetrace/tools/level_kit.lua", include_str!("../lua/vetrace/tools/level_kit.lua")),
 ];
 
 /// Paths under this prefix are resolved here instead of in the project.

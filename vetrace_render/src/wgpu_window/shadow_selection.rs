@@ -176,12 +176,20 @@ pub(super) fn geometry_cache_key(object: &RenderObject, extra: Option<f32>) -> u
         0x7368617065000000_u64 ^ shape_signature(object.shape.as_ref())
     };
     let scale = outline_scale_signature(object, extra);
+    // A skinned pose changes every frame. Key it by its entity, not by its
+    // pose, so a new pose replaces that entity's buffers (the signature still
+    // carries the pose) instead of piling up a cache entry per frame.
+    let revision = if object.skin.is_some() {
+        0x736b696e00000000_u64 ^ object.entity.0.wrapping_mul(0x9e3779b97f4a7c15)
+    } else {
+        object.geometry_revision
+    };
     base
         ^ extra_bits.rotate_left(17)
         ^ (scale[0] as u64).rotate_left(7)
         ^ (scale[1] as u64).rotate_left(23)
         ^ (scale[2] as u64).rotate_left(41)
-        ^ object.geometry_revision.rotate_left(13)
+        ^ revision.rotate_left(13)
 }
 
 pub(super) fn geometry_buffer_signature(object: &RenderObject, geometry: &IndexedGeometry, extra: Option<f32>) -> GeometryBufferSignature {
@@ -358,5 +366,32 @@ mod shadow_distance_tests {
         let (min, max) = (Vec3::new(-50.0, 0.0, -50.0), Vec3::new(50.0, 10.0, 50.0));
         assert_eq!(bounds_distance_squared(min, max, Vec3::new(3.0, 2.0, 3.0)), 0.0, "inside a big level mesh");
         assert_eq!(bounds_distance_squared(min, max, Vec3::new(53.0, 14.0, 0.0)), 25.0);
+    }
+
+    #[test]
+    fn a_skinned_pose_reuses_its_entity_cache_slot() {
+        let object = |entity: u64, skin: Option<f32>| RenderObject {
+            entity: vetrace_core::Entity(entity),
+            name: None,
+            transform: vetrace_core::GlobalTransform::default(),
+            shape: None,
+            mesh: Some(crate::MeshHandle(4)),
+            material: Material::default(),
+            custom_shader: None,
+            outline: None,
+            skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)] }),
+            geometry_revision: skin.map(|x| x.to_bits() as u64).unwrap_or(1),
+            render_layers: 1,
+            baked_lightmap: None,
+            baked_probes: None,
+        };
+        let (a, b) = (object(7, Some(0.0)), object(7, Some(1.0)));
+        assert_eq!(geometry_cache_key(&a, None), geometry_cache_key(&b, None), "one slot per skinned entity");
+        assert_ne!(geometry_buffer_signature(&a, &IndexedGeometry { vertices: vec![], indices: None }, None),
+            geometry_buffer_signature(&b, &IndexedGeometry { vertices: vec![], indices: None }, None),
+            "a new pose still rebuilds the slot's buffers");
+        assert_ne!(geometry_cache_key(&a, None), geometry_cache_key(&object(8, Some(0.0)), None));
+        assert_eq!(geometry_cache_key(&object(7, None), None), geometry_cache_key(&object(9, None), None),
+            "static meshes stay shared between entities");
     }
 }

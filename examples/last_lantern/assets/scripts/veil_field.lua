@@ -11,6 +11,10 @@ local layouts={
         {id="west_entry",x=-42,z=-7},{id="escalator_gate",x=-17,z=8},
         {id="central_gallery",x=4,z=-8},{id="east_anchor",x=25,z=8},
     },
+    lantern_town={
+        {id="mill_gate",x=-21.25,z=-37.5},{id="market_well",x=9,z=-13},
+        {id="weavers_lane",x=-37.5,z=21},{id="bakers_lane",x=37.5,z=-21},
+    },
     watch_room={
         {id="west_crate",x=-4.65,z=-5.5},{id="east_crate",x=4.65,z=-5.5},
         {id="south_gate",x=0,z=6.8},

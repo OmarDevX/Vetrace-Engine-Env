@@ -66,7 +66,17 @@ local function build(Field, patrol)
             local x, z = seat.x or seat[1], seat.z or seat[2]
             local dx = (Field.seat_focus and Field.seat_focus.x or 0)-x
             local dz = z-(Field.seat_focus and Field.seat_focus.z or 0)
-            if Field.face_outward then dx,dz=-dx,-dz end
+            if Field.face_outward then
+                -- Facing away from the table: start a step out, past the
+                -- chair back, instead of looking into it.
+                dx,dz=-dx,-dz
+                local len=math.sqrt(dx*dx+dz*dz)
+                local step=Field.spawn_step or 1
+                for _,k in ipairs({1,.5}) do
+                    local nx,nz=x+dx/len*step*k,z-dz/len*step*k
+                    if len>0 and (not Field.walkable or Field.walkable(nx,nz)) then x,z=nx,nz break end
+                end
+            end
             out[id] = {x=x,z=z,yaw=math.atan(dx,dz)}
         end
         return out
@@ -250,15 +260,18 @@ end
 
 local default = build(watch_room, watch_patrol)
 local yard = build(signal_yard, signal_patrol)
-local mall
+local loaded={}
+-- Maps with a layout file (maps.lua `layout`) build their field from it;
+-- pass layout to rebuild one from a table (tests).
 function default.for_map(id,layout)
-    if id == "midnight_mall" then
-        if not mall or layout then
-            layout = layout or Json.decode(Assets.read_text("assets/maps/midnight_mall.json"))
+    local map=id and Modules.require("assets/scripts/maps.lua")[id]
+    if map and map.layout then
+        if not loaded[id] or layout then
+            layout = layout or Json.decode(Assets.read_text(map.layout))
             layout.radius,layout.speed=.28,3.8
-            mall=build(layout,layout.patrol)
+            loaded[id]=build(layout,layout.patrol)
         end
-        return mall
+        return loaded[id]
     end
     if id == "signal_yard" then return yard end
     if id == "watch_room" or id == nil then return default end

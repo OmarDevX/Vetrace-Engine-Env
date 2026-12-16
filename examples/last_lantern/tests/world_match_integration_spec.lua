@@ -1,11 +1,18 @@
 dofile("tests/modules.lua")
 local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Field,World,Layout= m("field"),m("world_objects"),m("world_layout")
-local file=assert(io.open("assets/maps/midnight_mall.json","r"))
-local json=file:read("*a"); file:close()
-local mall=assert(load("return "..json:gsub('"([%a_][%w_]*)"%s*:',"%1="):gsub("%[","{"):gsub("%]","}")))()
+local Maps=m("maps")
+-- Specs have no Json API; the checked-in layouts are plain JSON with
+-- identifier keys, so they read as Lua tables after a rewrite.
+local function layout(map)
+    local path=Maps[map] and Maps[map].layout
+    if not path then return nil end
+    local file=assert(io.open(path,"r"))
+    local json=file:read("*a"); file:close()
+    return assert(load("return "..json:gsub('"([%a_][%w_]*)"%s*:',"%1="):gsub("%[","{"):gsub("%]","}")))()
+end
 for map,objects in pairs(Layout) do
-    local base=Field.for_map(map,map=="midnight_mall" and mall or nil)
+    local base=Field.for_map(map,layout(map))
     local state=World.new(objects)
     local field=m("object_field").wrap(base,World,function() return World.snapshot(state) end)
     for _,o in ipairs(objects) do

@@ -35,6 +35,16 @@ jpeg_quality }])` (images only opaque materials use become JPEG) do one job
 each. Pair it with `vetrace/humanoid.lua`'s `Humanoid.from_vrm(doc)` to read a
 VRM file's bone names.
 
+`Modules.require("vetrace/tools/level_kit.lua")` assembles a level from a
+modular kit with one GLB per piece. `LevelKit.new({ folder, scale })` reads
+`<folder>/<name>.glb` on demand, bakes node transforms and embeds
+external textures. `kit:place(name, { x, y, z, yaw, scale })` returns the
+placed piece's world bounds `{min_x, min_y, min_z, max_x, max_y, max_z}`,
+ready for collision layouts. `kit:write(path, { chunk, name })` merges every
+placed piece into one mesh per material per square chunk (default 32 m), so
+thousands of pieces draw in a handful of calls and still cull and shadow by
+chunk.
+
 JSON keeps the difference between `{}` and `[]`, and keeps `null`. Decoded
 objects and arrays remember their kind, `Json.null` stands for `null`, and
 `Json.object()` / `Json.array()` mark tables a tool builds. An unmarked table
