@@ -4,7 +4,7 @@ local PANEL = "vetrace.ui.panel"
 local function role_name(role) return role=="Town" and "Civilian" or role end
 local headings = {
     reveal = "ROLE ASSIGNMENT", roam = "FREE ROAM", night = "LIGHTS OUT",
-    dawn = "FIRST LIGHT", discussion = "DISCUSSION", vote = "AT THE TABLE", verdict = "THE VERDICT",
+    dawn = "FIRST LIGHT", discussion = "DISCUSSION", vote = "AT THE TABLE", trial = "ON TRIAL", verdict = "THE VERDICT",
     ended = "ROUND COMPLETE", judgement = "TIEBREAK",
 }
 
@@ -64,7 +64,7 @@ function Hud.ready(self)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.10.3"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.11.0"
 end
 
 function Hud.props(self,field,illusion)
@@ -120,7 +120,7 @@ function Hud.table(self)
     local phase = round and round.phase
     write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "OFFLINE PLAYTEST   /   09")
     write(self, "heading", phase and headings[phase] or "Take a seat.")
-    write(self, "status", round and round.summary or "Six guests. One Mafia. Pick a role or take a random seat.")
+    write(self, "status", round and round.summary or "Pick a role or take a random seat. L changes the room size; K changes the rules.")
     write(self, "controls", "1-6  select seat     /     ENTER  confirm     /     SPACE  pass")
     local hint, evidence = "", ""
     local action, skip = "Deal random role", "—"
@@ -136,7 +136,7 @@ function Hud.table(self)
                 or ((i==5 and "5   Host LAN") or (i==6 and "6   Join LAN") or "—")
             button(actor, title, i<=#menu or i>=5)
         end
-        write(self, "role", "LOCAL GAME   /   FIVE CPU GUESTS")
+        write(self, "role", ("LOCAL GAME   /   "..(self.room_size or 6).." SEATS   /   "..(self.trial_mode~=false and "TRIALS" or "STANDARD")))
     else
         local player = round.players[1]
         write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
@@ -238,7 +238,9 @@ function Hud.address(self, mode, address, problem)
     write(self, "hint", problem or (mode == "host"
         and "Use this PC’s private IPv4 and a port. 127.0.0.1 is for this PC only."
         or "Use the address shown on the host’s lobby. IPv4 addresses only."))
-    write(self, "evidence", "Example: 192.168.1.25:28842")
+    write(self, "evidence", mode=="host" and ("L: "..(self.room_size or 6).." seats   /   K: "..
+        (self.trial_mode~=false and "Trials" or "Standard").."   /   Example: 192.168.1.25:28842")
+        or "Example: 192.168.1.25:28842")
     write(self, "controls", "TYPE  address   /   BACKSPACE  delete   /   ENTER  connect   /   ESC  back")
     for _, seat in ipairs(self.seats) do button(seat, "—", false) end
     button(self.action, mode == "host" and "Open lobby" or "Connect", true)
@@ -252,7 +254,8 @@ function Hud.lan_table(self, lan, view, seat)
     local role = view and view.role
     write(self, "role", role and ("YOUR ROLE   /   " .. string.upper(role_name(role))
         .. (view.realm and view.realm.victory and "   /   PERSONAL WIN" or "")) or ("LAN   /   " .. string.upper(lan.mode)))
-    write(self, "heading", phase == "lobby" and "LAN lobby" or (headings[phase] or "LAN lobby"))
+    local accused=view and view.trial_target and view.players[view.trial_target]
+    write(self, "heading", accused and (accused.name.." is on trial") or (headings[phase] or "LAN lobby"))
     local headline = "Address: " .. lan.link.address
     if not view then
         headline = headline .. "   /   Waiting for host..."
@@ -267,12 +270,13 @@ function Hud.lan_table(self, lan, view, seat)
     local count = 0
     for _, guest in ipairs(view and view.players or {}) do if guest.connected then count = count + 1 end end
     if phase == "lobby" then
-        hint = "Share the address with a friend on your LAN. " .. count .. "/6 humans connected; empty seats use bots."
+        hint = "Share the address with a friend on your LAN. " .. count .. "/"..(view and #view.players or 6).." humans connected; empty seats use bots."
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Both players need v0.10.2 or newer."
+            hint = "Waiting for the LAN host. Everyone needs v0.11.0."
         end
+        if view then headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD") end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
     elseif phase=="reveal" then
         hint=self.rules.role_help[role] or "Learn your role before entering the map."
@@ -286,12 +290,26 @@ function Hud.lan_table(self, lan, view, seat)
             hint="Discuss for "..math.ceil(view.remaining or 0).."s. Press T to talk. Ballots open afterward."
             action,enabled=lan.practice and "Open voting" or "Discussion",lan.practice
         else
-            hint="Voting closes in "..math.ceil(view.remaining or 0).."s. Press T to talk."
+            hint=(view.trial_mode and "Nominations close in " or "Voting closes in ")..math.ceil(view.remaining or 0).."s. Press T to talk."
             if view.my_skip then hint=hint.." You voted to skip."
             elseif view.my_vote and view.players[view.my_vote] then hint=hint.." Your ballot: "..view.players[view.my_vote].name.."." end
+            local locked=view.trial_mode and (view.my_skip or view.my_vote)
+            if locked or not view.players[seat].alive then valid={} end
             enabled=lan.picked~=nil and valid[lan.picked]==true
-            action=enabled and ("Vote "..view.players[lan.picked].name) or "Pick a guest"
+            action=enabled and ((view.trial_mode and "Nominate " or "Vote ")..view.players[lan.picked].name)
+                or (locked and (lan.practice and "Enter: finish nominations" or "Ballot locked") or "Pick a guest")
+            if view.trial_mode and not view.skip_allowed and (view.living or 0)>5 then
+                hint=hint.." Mafia attacked last night: no skip."
+            end
         end
+    elseif phase == "trial" then
+        local seconds=math.ceil(view.remaining or 0).."s left."
+        enabled=view.trial_eligible==true and not view.trial_vote
+        hint=view.trial_vote and ("Your vote: "..view.trial_vote..". "..seconds)
+            or (seat==view.trial_target and ("T to give your defense. "..seconds)
+            or (enabled and ("T to discuss. Y/Enter: guilty. N: spare. "..seconds)
+            or ("You cannot vote in this trial. "..seconds)))
+        action=enabled and "Guilty" or (view.trial_vote and "Vote locked" or "Waiting")
     elseif phase == "judgement" then
         for _,id in ipairs(view.judgement or {}) do valid[id]=true end
         enabled=lan.picked and valid[lan.picked] or false
@@ -309,16 +327,18 @@ function Hud.lan_table(self, lan, view, seat)
         else action="Waiting" end
     end
     for i, actor in ipairs(self.seats) do
-        local guest = view and view.players[i]
+        local id=(lan.page or 0)*6+i
+        local guest = view and view.players[id]
         local title = guest and (i .. "  " .. guest.name) or "—"
         if guest and phase == "lobby" then
             title = title .. (guest.connected and " / Player" or " / Bot")
         elseif guest then
             if not guest.alive then title = title .. "  OUT" end
             if phase == "ended" and guest.role then title = title .. " / " .. role_name(guest.role) end
-            if lan.picked == i then title = title .. "  *" end
+            if view and id==view.trial_target then title=title.." / ACCUSED" end
+            if lan.picked == id then title = title .. "  *" end
         end
-        button(actor, title, valid[i] == true)
+        button(actor, title, valid[id] == true)
     end
     if view and (phase=="vote" or phase=="discussion") and view.role=="Harbinger" then
         hint="Q cycles guesses; E submits one for the selected guest. Guess: "
@@ -327,7 +347,7 @@ function Hud.lan_table(self, lan, view, seat)
     if view and view.special and view.special.won then hint="Bodyguard personal win. Your charge survived." end
     if view and view.corruption and view.corruption>0 then headline=headline.."  /  Corruption "..view.corruption.."%" end
     write(self,"status",headline)
-    if view and view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote") then
+    if view and view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote" or phase=="trial") then
         hint="You are silenced at this meeting. You can still vote."
     elseif view and (phase=="discussion" or phase=="vote") and (view.role=="Vigilante" or view.role=="Suppressor" or view.role=="Detainer") then
         hint="Pick a seat and use E for your role ability."
@@ -336,8 +356,10 @@ function Hud.lan_table(self, lan, view, seat)
     if view and view.ballots then
         local list={}
         for _,row in ipairs(view.ballots) do
-            local target=row.skip and "Skip" or view.players[row.target].name
-            list[#list+1]=view.players[row.voter].name.." → "..target..(row.counted and "" or " (suppressed)")
+            if math.floor((row.voter-1)/6)==(lan.page or 0) then
+                local target=row.skip and "Skip" or (row.target.." "..view.players[row.target].name)
+                list[#list+1]=view.players[row.voter].name.." → "..target..(row.counted and "" or " (blocked)")
+            end
         end
         if phase=="vote" or phase=="judgement" then
             evidence="JUDGE ONLY: "..(#list>0 and table.concat(list," / ") or "No ballots yet.")
@@ -354,11 +376,15 @@ function Hud.lan_table(self, lan, view, seat)
     if lan.draft ~= nil then evidence = "CHAT: " .. lan.draft .. " |  ENTER sends / ESC cancels" end
     write(self, "hint", hint)
     write(self, "evidence", evidence)
-    write(self, "controls", "1-6  select guest   /   ENTER  confirm   /   ESC  leave   /   F9 "
-        ..(self.graphics_baseline and "restore quality" or "performance mode"))
+    local pages=view and math.ceil(#view.players/6) or 1
+    local controls=phase=="trial" and "Y  guilty / N  spare / T  chat" or "1-6  select / ENTER confirm"
+    if pages>1 then controls=controls.." / TAB  page "..((lan.page or 0)+1).."/"..pages end
+    if view and (view.mafia_chat or view.faction_chat) then controls=controls.." / F8  team chat" end
+    write(self, "controls", controls.." / ESC leave")
     button(self.action, action, enabled)
-    button(self.skip,phase=="vote" and view.skip_allowed and "Skip vote"
-        or (lan.practice and "Return to menu" or "Leave LAN"),true)
+    local skip=phase=="vote" and view.skip_allowed and not (view.trial_mode and (view.my_vote or view.my_skip)) and view.players[seat].alive
+    button(self.skip,phase=="trial" and "Spare" or (skip and "Skip vote"
+        or (lan.practice and "Return to menu" or "Leave LAN")),phase~="trial" or enabled)
     lan.valid, lan.can_confirm = valid, enabled
 end
 

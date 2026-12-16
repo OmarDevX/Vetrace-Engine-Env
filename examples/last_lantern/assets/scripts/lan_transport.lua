@@ -61,7 +61,7 @@ function Transport.open(opts)
     function link.update()
         if closed then return false, "LAN link is closed." end
         last_error = nil
-        local read, inbox = pcall(net.poll, CHANNEL, POLL_LIMIT)
+        local read, inbox = pcall(net.poll, CHANNEL, (opts.max_seats or 6)>6 and POLL_LIMIT*2 or POLL_LIMIT)
         if read then
             for _, item in ipairs(inbox) do
                 if type(item.addr) == "string" and type(item.data) == "table" then

@@ -37,9 +37,10 @@ local function menu(self)
     Camera.set_fov_degrees(self.map.camera_fov or 49)
     for id,actor in ipairs(self.guests) do
         local pos=self.spawn_points[id]
-        actor:set_translation(pos.x,0,pos.z)
+        self.guest_visuals.visible[id]=id<=#self.rules.guests
+        actor:set_translation(pos.x,self.guest_visuals.visible[id] and 0 or -45,pos.z)
         self.guest_models.seated(self.guest_visuals,id,actor,self.spawn_rotations[id])
-        self.guest_models.pose(self.guest_visuals,id,pos.x,pos.z,true,false,false,0)
+        self.guest_models.pose(self.guest_visuals,id,pos.x,pos.z,id<=#self.rules.guests,false,false,0)
     end
     self.hud.table(self)
     self.hud.props(self,nil,nil)
@@ -71,10 +72,11 @@ return {
         self.field = assert(module("field").for_map(self.map_id))
         self.fx = self.effects.new(self.sound)
         self.guests, self.spawn_points, self.spawn_rotations = {}, {}, {}
-        for index = 1, #self.rules.guests do
+        for index = 1, self.rules.MAX_SEATS do
             local actor = self.hud.actor("Guest " .. index)
             self.guests[index] = actor
             local x, _, z = actor:translation()
+            assert(self.field.walkable(x,z), "Seat outside walkable space: "..index)
             self.spawn_points[index] = {x = x, z = z}
             self.spawn_rotations[index] = {actor:rotation()}
         end
@@ -100,6 +102,11 @@ return {
         end
         if self.lan then
             if not self.lan_ui.update(self, dt) then menu(self) end
+            return
+        end
+        if Input.key_pressed("L") or Input.key_pressed("K") then
+            self.lan_ui.settings(self)
+            self.hud.table(self)
             return
         end
         if Input.key_pressed("R") then self.lan_ui.practice(self,"Tracker"); return end

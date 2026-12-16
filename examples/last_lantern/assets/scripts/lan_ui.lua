@@ -4,6 +4,14 @@ local function dir(plus, minus)
     return (Input.key_down(plus) and 1 or 0) - (Input.key_down(minus) and 1 or 0)
 end
 
+function LanUI.settings(self)
+    if Input.key_pressed("L") then
+        local next_size={[6]=12,[12]=20,[20]=6}
+        self.room_size=next_size[self.room_size or 6]
+    end
+    if Input.key_pressed("K") then self.trial_mode=self.trial_mode==false end
+end
+
 function LanUI.address(self, mode)
     self.join = {mode = mode, address = "", problem = nil}
     self.hud.address(self, self.join.mode, "", nil)
@@ -18,9 +26,12 @@ local function open(self, form)
         practice = form.practice }
     lan.motion_api=Modules.require("assets/scripts/lan_motion.lua")
     lan.motion=lan.motion_api.new()
+    local max_seats=self.rules.MAX_SEATS
     if lan.mode == "host" then
+        max_seats=self.room_size or 6
+        local spawn={table.unpack(self.spawn_points,1,max_seats)}
         lan.game = match.new({
-            field=self.field,rules=self.rules,encounter=self.encounter,spawn_points=self.spawn_points,
+            field=self.field,rules=self.rules,encounter=self.encounter,spawn_points=spawn,trial_mode=self.trial_mode~=false,
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
@@ -34,7 +45,7 @@ local function open(self, form)
         return lan
     end
     local link, err = transport.open({
-        mode = lan.mode, protocol = protocol, map_id = self.map_id,
+        mode = lan.mode, protocol = protocol, map_id = self.map_id, max_seats=max_seats,
         address = form.address ~= "" and form.address or nil,
         now = function() return lan.time end,
         on_join = function(id) match.set_human(lan.game, id, "Player " .. id) end,
@@ -62,6 +73,7 @@ function LanUI.address_update(self)
         self.join = nil
         return false
     end
+    if form.mode=="host" then LanUI.settings(self) end
     local typed = Input.text_input():gsub("[^%d%.:]", "")
     if typed ~= "" then form.address = (form.address .. typed):sub(1, 21); form.problem = nil end
     if Input.key_pressed("Backspace") then form.address = form.address:sub(1, -2); form.problem = nil end
@@ -88,9 +100,9 @@ local function send(lan, seat, action, target, extra)
 end
 
 local function show_models(self, view, seat, field, dt, poses)
-    if not view then return end
+    local joined=poses or view and view.players or {}
     for id, actor in ipairs(self.guests) do
-        local guest, spawn = (poses or view.players)[id], self.spawn_points[id]
+        local guest, spawn = joined[id], self.spawn_points[id]
         if guest then
             local visible = guest.alive and not (field and id == seat)
                 and (not field or guest.x ~= nil)
@@ -104,7 +116,11 @@ local function show_models(self, view, seat, field, dt, poses)
             else
                 self.guest_models.seated(self.guest_visuals,id,actor,self.spawn_rotations[id])
             end
+        elseif self.guest_visuals.visible[id]~=false then
+            actor:set_translation(spawn.x,-45,spawn.z)
+            self.guest_visuals.visible[id]=false
         end
+        if guest then self.guest_visuals.visible[id]=true end
     end
 end
 
@@ -143,7 +159,8 @@ local function change_view(self, lan, view, seat)
     local phase = view and view.phase or "lobby"
     local field = phase == "roam" or phase == "night"
     lan.picked, lan.valid, lan.can_confirm = nil, {}, false
-    if phase~="dawn" and phase~="discussion" and phase~="vote" then lan.draft = nil end
+    lan.page=view and view.trial_target and math.floor((view.trial_target-1)/6) or 0
+    if phase~="dawn" and phase~="discussion" and phase~="vote" and phase~="trial" then lan.draft = nil end
     if phase~="night" then lan.last_report,lan.report_toast=0,nil end
     if field and not lan.field then
         local own = view.players[seat]
@@ -157,7 +174,7 @@ local function change_view(self, lan, view, seat)
         Window.set_cursor(true, false)
         Camera.set_position(table.unpack(self.map.camera_position))
         Camera.set_target(table.unpack(self.map.camera_target))
-        Camera.set_fov_degrees(49)
+        Camera.set_fov_degrees(self.map.camera_fov or 49)
         self.hud.lan_table(self, lan, view, seat)
         show_models(self, view, seat, false)
         self.vision.draw(self.trail_actors,nil)
@@ -310,7 +327,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         lan.client_yaw,lan.client_pitch,lan.lamp_on,realm.isolated)
     local hint = "WASD move   /   Mouse or arrows look   /   F flashlight"
     if realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
-    elseif view.revenge then hint="Jester revenge: press 1–6 to choose one living guest."
+    elseif view.revenge then hint="Jester revenge: 1–6 picks a living guest. Tab turns the page."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
     elseif own.downed then hint=string.format("Downed. A Doctor can revive you for %.0fs.",view.revive_remaining or 0)
     elseif not own.alive then hint=spectator and ("Spectating "..spectator.."   /   Q/E switch guest")
@@ -340,8 +357,12 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif night and view.role == "Tracker" then hint = "E marks a nearby guest. At dawn learn if they used a power."
     elseif night then hint = "Stay alert until dawn." end
     if view.revenge then
-        for i,other in ipairs(view.players) do
-            if other.alive and Input.key_pressed("Digit"..i) then send(lan,seat,"revenge",i); break end
+        local pages=math.ceil(#view.players/6)
+        if Input.key_pressed("Tab") then lan.page=((lan.page or 0)+1)%pages end
+        for slot=1,6 do
+            local id=(lan.page or 0)*6+slot
+            local other=view.players[id]
+            if other and other.alive and Input.key_pressed("Digit"..slot) then send(lan,seat,"revenge",id); break end
         end
     end
     local realm_line=""
@@ -374,7 +395,11 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     self.hud.props(self,view.field,hallucination)
     if view.revenge then
         local choices={}
-        for i,p in ipairs(view.players) do if p.alive then choices[#choices+1]=i.." "..p.name end end
+        for slot=1,6 do
+            local id=(lan.page or 0)*6+slot
+            local p=view.players[id]
+            if p and p.alive then choices[#choices+1]=slot.." "..p.name end
+        end
         realm_line=table.concat(choices,"  /  ")
     end
     if view.report_feedback and view.report_feedback~=(lan.last_report or 0) then
@@ -390,14 +415,15 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         report_text or (realm_line~="" and realm_line or (target and view.players[target].name or "")),
         view.role,self.fx,view.revenge and "JESTER REVENGE" or nil,vision,view.show_night_clock)
     self.hud.lan_clock(self,view)
-    if view.faction_chat and self.labels["field target"].text=="" then
-        self.labels["field target"].text="F8   Private Veil chat"..(#view.faction_chat>0 and "  •  messages available" or "")
+    if self.labels["field target"].text=="" and (view.mafia_chat or view.faction_chat) then
+        self.labels["field target"].text=view.mafia_chat and "F8   Private Mafia chat" or "F8   Private Veil chat"
     end
     return true
 end
 
 local function faction_input(self,lan,view,seat)
-    if not view or not view.faction_chat or not view.players[seat].alive
+    local stream=view and (view.mafia_chat or view.faction_chat)
+    if not stream or not view.players[seat].alive
         or (view.realm and view.realm.isolated) then
         lan.faction_draft=nil
         return false
@@ -410,19 +436,20 @@ local function faction_input(self,lan,view,seat)
         if Input.key_pressed("Backspace") then lan.faction_draft=lan.faction_draft:sub(1,-2) end
         if Input.key_pressed("Enter") or Input.key_pressed("Escape") then
             if Input.key_pressed("Enter") and lan.faction_draft:find("%S") then
-                send(lan,seat,"faction_chat",nil,{text=lan.faction_draft})
+                send(lan,seat,view.mafia_chat and "mafia_chat" or "faction_chat",nil,{text=lan.faction_draft})
             end
             lan.faction_draft=nil
             return true
         end
     end
     local names={}
-    for _,p in ipairs(view.faction_members or {}) do names[#names+1]=p.name.." ("..p.role..")" end
-    local last=view.faction_chat[#view.faction_chat]
+    for _,p in ipairs(view.mafia_members or view.faction_members or {}) do names[#names+1]=p.name.." ("..p.role..")" end
+    local team=view.mafia_chat and "MAFIA" or "VEIL"
+    local last=stream[#stream]
     self.labels[lan.field and "field status" or "hint"].text=
-        #names>0 and ("VEIL TEAM: "..table.concat(names,", ")) or "PRIVATE VEIL CHAT"
+        #names>0 and (team.." TEAM: "..table.concat(names,", ")) or ("PRIVATE "..team.." CHAT")
     self.labels[lan.field and "field target" or "evidence"].text=
-        (last and (last.name..": "..last.text.."   |   ") or "").."VEIL > "..lan.faction_draft.." [Enter / Esc]"
+        (last and (last.name..": "..last.text.."   |   ") or "")..team.." > "..lan.faction_draft.." [Enter / Esc]"
     return true
 end
 
@@ -451,7 +478,8 @@ function LanUI.update(self, dt)
         lan.map_problem = wrong_map and (self.maps[wrong_map] and self.maps[wrong_map].label or wrong_map) or nil
     end
     local phase = view and view.phase or "lobby"
-    if phase ~= lan.phase then change_view(self,lan,view,seat) end
+    if phase ~= lan.phase or (view~=nil)~=lan.had_view then change_view(self,lan,view,seat) end
+    lan.had_view=view~=nil
     local chat=faction_input(self,lan,view,seat)
     if lan.field and view then
         local status,line=self.labels["field status"],self.labels["field target"]
@@ -462,7 +490,7 @@ function LanUI.update(self, dt)
         end
     elseif chat then return true
     else
-        local can_chat = view and not view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote") and view.players[seat]
+        local can_chat = view and not view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote" or phase=="trial") and view.players[seat]
             and view.players[seat].alive
         if can_chat and lan.draft ~= nil then
             local typed = Input.text_input():gsub("[^ -~]", "")
@@ -489,9 +517,16 @@ function LanUI.update(self, dt)
                 self.hud.lan_table(self,lan,view,seat)
                 lan.refresh_in = .1
             end
+            local pages=view and math.max(1,math.ceil(#view.players/6)) or 1
+            if pages>1 and (Input.key_pressed("Tab") or Input.key_pressed("A") or Input.key_pressed("D")) then
+                lan.page=((lan.page or 0)+(Input.key_pressed("A") and -1 or 1))%pages
+                self.hud.lan_table(self,lan,view,seat)
+                return true
+            end
             for i, actor in ipairs(self.seats) do
-                if lan.valid[i] and (Input.key_pressed("Digit"..i) or UI.button(actor).clicked) then
-                    lan.picked = i
+                local id=(lan.page or 0)*6+i
+                if lan.valid[id] and (Input.key_pressed("Digit"..i) or UI.button(actor).clicked) then
+                    lan.picked = id
                     self.hud.lan_table(self,lan,view,seat)
                     return true
                 end
@@ -505,15 +540,24 @@ function LanUI.update(self, dt)
                     send(lan,seat,"guess",lan.picked,{role=self.rules.reference_roster[lan.guess or 1]})
                 else send(lan,seat,"meeting",lan.picked) end
             end
-            if phase=="judgement" and view and view.judgement and Input.key_pressed("Space") then
+            if phase=="trial" then
+                if lan.can_confirm then
+                    if Input.key_pressed("Y") or Input.key_pressed("Enter") or UI.button(self.action).clicked then
+                        send(lan,seat,"convict")
+                    elseif secondary or Input.key_pressed("N") then send(lan,seat,"acquit") end
+                end
+            elseif phase=="judgement" and view and view.judgement and Input.key_pressed("Space") then
                 send(lan,seat,"judge",0)
-            elseif phase=="vote" and view and view.skip_allowed and (secondary or Input.key_pressed("Space")) then
+            elseif phase=="vote" and view and view.skip_allowed and (secondary or Input.key_pressed("Space"))
+                and not (view.trial_mode and (view.my_vote or view.my_skip)) then
                 send(lan,seat,"skip_vote")
             elseif (Input.key_pressed("Enter") or UI.button(self.action).clicked) then
                 if lan.can_confirm and (phase=="reveal" or phase=="lobby" or phase=="ended") then send(lan,seat,"ready")
                 elseif lan.can_confirm and phase=="vote" then send(lan,seat,"vote",lan.picked)
                 elseif lan.can_confirm and phase=="judgement" then send(lan,seat,"judge",lan.picked)
-                elseif lan.practice and (phase=="dawn" or phase=="discussion") then send(lan,seat,"practice_next") end
+                elseif lan.practice and (phase=="dawn" or phase=="discussion" or (phase=="vote" and view.trial_mode)) then
+                    send(lan,seat,"practice_next")
+                end
             elseif secondary then exit=true end
             if not exit then return true end
         end

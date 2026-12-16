@@ -17,13 +17,13 @@ local function phase(g, value, remaining, summary)
 end
 
 local function name(g,id)
-    return g.names[id] or g.rules.guests[id]
+    return g.names[id] or g.rules.guest_name(id)
 end
 
 function Match.new(opts)
     local g={
         field=opts.field, encounter=opts.encounter, rules=opts.rules,
-        seats=opts.spawn_points, variant=opts.variant, reference=opts.reference, vision_api=opts.vision, trails_api=opts.trails, meeting_api=opts.meeting, realm_api=opts.realm, special_api=opts.specials, special_mods=opts.special_mods, map_id=opts.map_id, practice=opts.practice, forced_role=opts.forced_role, names={}, rng=opts.rng or math.random, moves={},
+        seats=opts.spawn_points, trial_mode=opts.trial_mode==true, variant=opts.variant, reference=opts.reference, vision_api=opts.vision, trails_api=opts.trails, meeting_api=opts.meeting, realm_api=opts.realm, special_api=opts.specials, special_mods=opts.special_mods, map_id=opts.map_id, practice=opts.practice, forced_role=opts.forced_role, names={}, rng=opts.rng or math.random, moves={},
         remaining=0, private_clues={}, positions=opts.field.spawn(opts.spawn_points),
         flow=opts.flow,bodies_api=opts.bodies,audited=opts.flow~=nil and opts.bodies~=nil,
         round={phase="lobby",day=1,players={},summary="Waiting for the host to start."},
@@ -47,7 +47,7 @@ function Match.start(g)
     local count=0
     for _, n in pairs(g.names) do if n then count=count+1 end end
     if count<(g.practice and 1 or 2) then return false end
-    g.round=g.rules.new(g.forced_role,g.rng,g.variant)
+    g.round=g.rules.new(g.forced_role,g.rng,g.variant,#g.seats)
     for id,p in ipairs(g.round.players) do p.name=name(g,id) end
     g.positions=g.field.spawn(g.seats)
     g.lamps={}
@@ -59,7 +59,8 @@ function Match.start(g)
     g.special=g.special_api and g.special_api.new(g.special_mods,g.map_id,g.round.players,g.rng,g.rules.reference_roster) or nil
     g.round.realm_api,g.round.realm=g.realm_api,g.realm
     g.round.audited_veil=g.special and g.special.veil~=nil
-    g.silenced=nil
+    g.silenced,g.trial,g.trial_result=nil,nil,nil
+    g.mafia_chat,g.mafia_chat_at={},{}
     g.time=0
     g.bodies=g.audited and g.bodies_api.new() or nil
     g.evidence,g.skips,g.report_feedback=nil,{},{}
@@ -73,6 +74,7 @@ function Match.start(g)
 end
 
 local function night(g)
+    g.trial,g.trial_result=nil,nil
     phase(g,"night",0,"Night has fallen.")
     g.night=g.encounter.new(g.round,g.reference,g.audited)
     g.remaining=g.night.remaining
@@ -139,6 +141,7 @@ local function dawn(g)
         g.round.corruption=g.special.corruption
     end
     local attacked,blocked=g.night.target,g.night.blocked or g.night.revived
+    g.last_mafia_attack=attacked~=nil
     g.silenced=nil
     for id,p in ipairs(g.round.players) do
         if p.role=="Witch" then
@@ -200,6 +203,51 @@ local function finish_vote(g,leader,tied)
     result(g,"verdict",Match.VERDICT,summary)
 end
 
+local function begin_verdict(g,leader,tied)
+    if g.trial_mode and leader then
+        local accused=g.round.players[leader]
+        g.trial={target=leader,votes={}}
+        phase(g,"trial",g.flow.TRIAL,accused.name.." is on trial. Hear their defense, then decide.")
+    else finish_vote(g,leader,tied) end
+end
+
+local function can_skip(g,living)
+    return g.flow.skip_allowed(living) and not (g.trial_mode and g.last_mafia_attack)
+end
+
+local function trial_eligible(g,id)
+    local p=g.round.players[id]
+    return g.trial and id~=g.trial.target and p.alive
+        and not (g.meeting and g.meeting.suppressed[id])
+end
+
+local function trial_verdict(g)
+    local t=g.trial
+    local guilty,spare=0,0
+    for id,p in ipairs(g.round.players) do
+        if trial_eligible(g,id) then
+            local vote=t.votes[id]
+            -- Bots generally stick with their nomination, but Mafia protect teammates.
+            if not vote and not g.names[id] then
+                local teammate=g.rules.faction(p.role)=="Mafia"
+                    and g.rules.faction(g.round.players[t.target].role)=="Mafia"
+                if teammate then vote="spare"
+                elseif g.votes[id]==t.target then vote="guilty"
+                -- Unpersuaded bots mostly abstain instead of automatically
+                -- voting no on every plurality nomination in a large room.
+                elseif (id+g.round.day+t.target)%5==0 then vote="spare" end
+            end
+            if vote=="guilty" then guilty=guilty+1 elseif vote=="spare" then spare=spare+1 end
+        end
+    end
+    local convict=guilty>spare
+    g.trial_result={target=t.target,guilty=guilty,spare=spare,convicted=convict}
+    g.trial=nil
+    if convict then finish_vote(g,t.target,false)
+    else result(g,"verdict",Match.VERDICT,g.round.players[t.target].name.." was spared.") end
+    g.round.summary=g.round.summary.." ("..guilty.." guilty / "..spare.." spare)"
+end
+
 local function verdict(g)
     local totals={}
     for id,p in ipairs(g.round.players) do
@@ -231,7 +279,7 @@ local function verdict(g)
         for id in pairs(g.skips) do
             if g.round.players[id].alive and not (g.meeting and g.meeting.suppressed[id]) then skip_total=skip_total+1 end
         end
-        if g.flow.skip_allowed(living) and skip_total>highest then
+        if can_skip(g,living) and skip_total>highest then
             if g.meeting then g.meeting_api.close(g.meeting) end
             result(g,"verdict",Match.VERDICT,"Skip received the most ballots. No one was eliminated.")
             return
@@ -247,13 +295,13 @@ local function verdict(g)
                     else
                         local chosen=tally.tied[g.rng(#tally.tied)]
                         g.meeting_api.judge(g.meeting,g.round.players,id,chosen)
-                        finish_vote(g,chosen,false)
+                        begin_verdict(g,chosen,false)
                     end
                     return
                 end
             end
         end
-        finish_vote(g,tally.leader,#tally.tied>1)
+        begin_verdict(g,tally.leader,#tally.tied>1)
         return
     end
     local leader,count,tied=nil,0,false
@@ -261,7 +309,7 @@ local function verdict(g)
         if n>count then leader,count,tied=id,n,false
         elseif n==count then tied=true end
     end
-    finish_vote(g,not tied and leader or nil,tied)
+    begin_verdict(g,not tied and leader or nil,tied)
 end
 
 local function isolated(g,id)
@@ -282,9 +330,11 @@ local function physical_strike(g,id,target,reachable)
 end
 
 local function move(g,dt)
-    local maf, downed = nil, g.night and g.night.downed
+    local maf, human_mafia, downed = nil, false, g.night and g.night.downed
     for id,p in ipairs(g.round.players) do
-        if p.alive and p.role=="Mafia" and not isolated(g,id) then maf=id end
+        if p.alive and p.role=="Mafia" and not isolated(g,id) and id~=downed then
+            if g.names[id] then human_mafia=true else maf=maf or id end
+        end
         local m=g.moves[id]
         if p.alive and downed~=id and not isolated(g,id) and g.names[id] and m and g.time-m.at<=Match.INPUT_TTL then
             local pos=g.positions[id]
@@ -306,7 +356,8 @@ local function move(g,dt)
             active[id]={alive=p.alive and id~=downed and not isolated(g,id),role=p.role,name=p.name}
         end
     end
-    g.field.bot_step(copy,active,dt,g.time,g.night and maf or nil,emp,g.field_patrol)
+    if human_mafia then maf=nil end
+    g.field.bot_step(copy,active,dt,g.time,g.night and maf or nil,emp,g.field_patrol,g.names)
     for id,p in ipairs(copy) do if not g.names[id] then g.positions[id]=p end end
     if g.special and g.night then
         g.special_api.sync(g.special,g.round.players)
@@ -414,12 +465,14 @@ local function step(g,dt)
             phase(g,"discussion",g.flow.DISCUSS,"Discuss what happened. Voting opens when this timer ends.")
         else phase(g,"vote",Match.VOTE,"Cast your vote before the clock expires.") end
     elseif p=="discussion" then
-        phase(g,"vote",g.flow.VOTE,"Cast your ballot before voting closes.")
+        phase(g,"vote",g.flow.VOTE,g.trial_mode and "Nominate one guest for trial." or "Cast your ballot before voting closes.")
     elseif p=="vote" then verdict(g)
+    elseif p=="trial" then trial_verdict(g)
     elseif p=="judgement" then
         g.meeting_api.close(g.meeting)
         finish_vote(g,nil,true)
     elseif p=="verdict" then
+        g.trial_result=nil
         g.round.day=g.round.day+1
         phase(g,"roam",g.audited and g.flow.GRACE or Match.ROAM,"The surviving guests return to the map.")
     end
@@ -447,7 +500,9 @@ function Match.intent(g,id,msg)
         return id==1 and Match.start(g)
     end
     if action=="practice_next" and g.practice and g.audited and id==1 then
-        if p=="roam" or p=="dawn" or p=="discussion" then g.remaining=0; return true end
+        if p=="roam" or p=="dawn" or p=="discussion" or (g.trial_mode and p=="vote") then
+            g.remaining=0; return true
+        end
         return false
     end
     if action=="realm_chat" then
@@ -472,10 +527,14 @@ function Match.intent(g,id,msg)
         local ok=g.bodies_api.report(g.bodies,p,g.round.day,id,msg.target,g.round.players,g.positions,g.field)
         if ok then g.report_feedback[id]=(g.report_feedback[id] or 0)+1 end
         return ok
+    elseif (action=="convict" or action=="acquit") and p=="trial" then
+        if not trial_eligible(g,id) or g.trial.votes[id] then return false end
+        g.trial.votes[id]=action=="convict" and "guilty" or "spare"
+        return true
     elseif action=="skip_vote" and p=="vote" and g.audited then
         local living=0
         for _,guest in ipairs(g.round.players) do if guest.alive then living=living+1 end end
-        if not g.flow.skip_allowed(living) or (g.meeting and g.meeting.suppressed[id]) then return false end
+        if (g.meeting and g.meeting.suppressed[id]) or not can_skip(g,living) or (g.trial_mode and (g.votes[id] or g.skips[id])) then return false end
         g.votes[id],g.skips[id]=nil,true
         return true
     end
@@ -499,15 +558,19 @@ function Match.intent(g,id,msg)
     if action=="faction_chat" then
         return g.special and g.special_api.chat(g.special,g.round.players,id,p,msg.text,g.time) or false
     end
-    if action=="chat" then
-        if (p~="dawn" and p~="discussion" and p~="vote") or id==g.silenced then return false end
+    if action=="chat" or action=="mafia_chat" then
+        local mafia=action=="mafia_chat"
+        if mafia then
+            if g.rules.faction(actor.role)~="Mafia" or p=="lobby" or p=="reveal" or p=="ended" then return false end
+        elseif (p~="dawn" and p~="discussion" and p~="vote" and p~="trial") or id==g.silenced then return false end
+        local messages,last=mafia and g.mafia_chat or g.chat,mafia and g.mafia_chat_at or g.chat_at
         local raw=msg.text
         if type(raw)~="string" or #raw>80 or raw:find("[^ -~]") then return false end
         local text=raw:match("^%s*(.-)%s*$")
-        if text=="" or (g.chat_at[id] and g.time-g.chat_at[id]<2) then return false end
-        g.chat_at[id]=g.time
-        g.chat[#g.chat+1]={name=actor.name,text=text}
-        if #g.chat>3 then table.remove(g.chat,1) end
+        if text=="" or (last[id] and g.time-last[id]<2) then return false end
+        last[id]=g.time
+        messages[#messages+1]={name=actor.name,text=text}
+        if #messages>3 then table.remove(messages,1) end
         return true
     end
     local target_id=msg.target
@@ -533,7 +596,7 @@ function Match.intent(g,id,msg)
         if target_id==0 then target_id=nil end
         local answer=g.meeting_api.judge(g.meeting,g.round.players,id,target_id)
         if not answer then return false end
-        finish_vote(g,answer.leader,not answer.leader)
+        begin_verdict(g,answer.leader,not answer.leader)
         return true
     end
     if not finite(target_id) or target_id~=math.floor(target_id) then return false end
@@ -590,6 +653,7 @@ function Match.intent(g,id,msg)
         g.cards[id]=target_id
         return true
     elseif action=="vote" and p=="vote" and id~=target_id then
+        if g.trial_mode and (g.votes[id] or g.skips[id]) then return false end
         g.votes[id]=target_id
         if g.skips then g.skips[id]=nil end
         return true
@@ -605,7 +669,8 @@ function Match.snapshot(g)
         strike_used=g.night and g.night.eliminated or false,
         strike_blocked=g.night and g.night.blocked or false,
         players={},private_clues={},chat=g.chat,private_meeting={},silenced=g.silenced,witch_hexes={},
-        audited=g.audited,body_reports=g.evidence,report_feedback=g.report_feedback,
+        audited=g.audited,trial_mode=g.trial_mode,trial_target=g.trial and g.trial.target,
+        trial_result=g.trial_result,trial_views={},mafia_views={},body_reports=g.evidence,report_feedback=g.report_feedback,
         votes_view=(round.phase=="vote" or round.phase=="judgement") and g.votes or nil,
         skips_view=round.phase=="vote" and g.skips or nil,
         night_clocks={},
@@ -616,7 +681,20 @@ function Match.snapshot(g)
         corruption=round.phase~="night" and round.corruption or nil,
         judgement=g.meeting and g.meeting.phase=="judge" and g.meeting.tied or nil,
         revive_remaining=g.night and g.night.revive_remaining or 0}
+    local mafia_members={}
     for id,p in ipairs(round.players) do
+        if p.role and g.rules.faction(p.role)=="Mafia" then
+            mafia_members[#mafia_members+1]={id=id,name=p.name,role=p.role,alive=p.alive}
+        end
+    end
+    for id,p in ipairs(round.players) do
+        if g.trial then
+            out.trial_views[id]={eligible=trial_eligible(g,id)==true,vote=g.trial.votes[id]}
+        end
+        if p.alive and p.role and g.rules.faction(p.role)=="Mafia" and not isolated(g,id)
+            and round.phase~="lobby" and round.phase~="ended" then
+            out.mafia_views[id]={members=mafia_members,chat=g.mafia_chat}
+        end
         local pos=g.positions[id]
         out.players[id]={name=p.name,alive=p.alive,role=p.role,connected=g.names[id]~=nil,downed=g.night and g.night.downed==id or false,x=pos.x,z=pos.z,yaw=pos.yaw}
         local lamp=g.lamps and g.lamps[id]
@@ -652,7 +730,7 @@ function Match.snapshot(g)
     if g.audited then
         out.living=0
         for _,player in ipairs(round.players) do if player.alive then out.living=out.living+1 end end
-        out.skip_allowed=round.phase=="vote" and g.flow.skip_allowed(out.living)
+        out.skip_allowed=round.phase=="vote" and can_skip(g,out.living)
     end
     return out
 end

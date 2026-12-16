@@ -1,7 +1,7 @@
 -- Reference-based phase timings, with local presentation windows named separately.
 local Flow = {
     FIRST_GRACE = 15, GRACE = 10, DISCUSS = 60, VOTE = 30,
-    ANNOUNCE = 6, JUDGE = 10,
+    ANNOUNCE = 6, JUDGE = 10, TRIAL = 20,
     SKIP = "skip",
 }
 

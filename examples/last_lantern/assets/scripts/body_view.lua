@@ -16,8 +16,8 @@ end
 function BodyView.draw(markers, public_bodies)
     local visible = {}
     for _, body in ipairs(public_bodies or {}) do
-        if markers[body.id] and type(body.x) == "number" and type(body.z) == "number" then
-            visible[body.id] = body
+        if #visible<#markers and type(body.x) == "number" and type(body.z) == "number" then
+            visible[#visible+1] = body
         end
     end
     for id, marker in ipairs(markers) do

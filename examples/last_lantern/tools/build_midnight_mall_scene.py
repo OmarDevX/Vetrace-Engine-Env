@@ -14,6 +14,8 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SCENES = ASSETS / "scenes"
 NS = uuid.UUID("2b59535d-c4b0-4598-b7e8-cdaff207f3cf")
 MALL_CENTER = -8.0
+GALLERY_SEATS = ((-12.5,5.5),(-10.2,5.5),(-5.8,5.5),(-3.5,5.5),(-13.8,2.7),(-2.2,2.7),
+                 (-13.8,-2.7),(-2.2,-2.7),(-12.5,-5.5),(-10.2,-5.5),(-5.8,-5.5),(-3.5,-5.5),(-14.8,0),(-1.2,0))
 DEFAULT_SEATS = ((-8,4.15),(-11.7,2.2),(-11.7,-2.2),(-8,-4.15),(-4.3,-2.2),(-4.3,2.2))
 
 
@@ -44,16 +46,17 @@ def build(watch_room, seats):
         roots.append(light("Mall fill "+name,pos,color,11,20))
     for old in watch_room["roots"]:
         name=old["name"]
-        if (name.startswith(("HUD ","Seat ","Trail mark ","Veil ","Evidence marker ","Detention "))
+        if (name.startswith(("HUD ","Seat ","Trail mark ","Veil ","Evidence marker ","Detention ","Guest flashlight "))
             or name in {"Top rail","Round console","Primary action","Secondary action","Blackout screen",
                         "Field console","Feedback tint"}):
             roots.append(old)
         elif name.startswith(("Guest ","Chair ")):
             index=int(name.split()[-1])-1
-            x,z=seats[index]
+            gallery=index>=len(seats)
+            x,z=GALLERY_SEATS[index-len(seats)] if gallery else seats[index]
             node=deepcopy(old)
             angle=math.atan2(x-MALL_CENTER,z)
-            node["transform"]["translation"]=[x,0,z]
+            node["transform"]["translation"]=[x,-45 if gallery else 0,z]
             node["transform"]["rotation"]=[0,math.sin(angle/2),0,math.cos(angle/2)]
             roots.append(node)
     return dict(version=1,name="Last Lantern — Midnight Mall",roots=roots,resources={"source_files":[]})

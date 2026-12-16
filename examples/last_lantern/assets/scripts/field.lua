@@ -150,7 +150,7 @@ local function build(Field, patrol)
         if not from or not players[id] or not players[id].alive or range < 0 then return nil end
         local s, c, best, distance = math.sin(from.yaw), math.cos(from.yaw), nil, range*range
         for i, to in ipairs(positions) do
-            if i ~= id and players[i] and players[i].alive then
+            if i ~= id and players[i] and players[i].alive and players[i].role~="Mafia" and players[i].role~="Witch" then
                 local dx, dz = to.x-from.x, to.z-from.z
                 local d = dx*dx+dz*dz
                 if d > 0 and d <= distance and (not best or d < distance)
@@ -191,10 +191,10 @@ local function build(Field, patrol)
         return nearest or goal
     end
 
-    function Field.bot_step(positions, players, dt, elapsed, maf_id, emp_active, memory)
+    function Field.bot_step(positions, players, dt, elapsed, maf_id, emp_active, memory, humans)
         for id = 2, #positions do
             local pos = positions[id]
-            if players[id] and players[id].alive then
+            if players[id] and players[id].alive and not (humans and humans[id]) then
                 local goal, chase = nil, id == maf_id
                 if chase then
                     local best

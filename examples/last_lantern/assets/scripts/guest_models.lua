@@ -3,9 +3,10 @@
 local Guests={}
 
 function Guests.load(self)
-    local visual={rigs={},last={}}
+    local visual={rigs={},last={},visible={}}
     if not Model or not Model.available then return visual end
-    for id,proxy in ipairs(self.guests) do
+    for id=1,#self.rules.guests do
+        local proxy=self.guests[id]
         local ok,rig=pcall(Model.load,"assets/characters/guest-"..id..".glb","Guest rig "..id)
         if ok and rig then
             visual.rigs[id]=rig

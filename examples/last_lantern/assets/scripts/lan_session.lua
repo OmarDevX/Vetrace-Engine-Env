@@ -1,8 +1,8 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 7, HEARTBEAT = 1, TIMEOUT = 6 }
+local Lan = { VERSION = 8, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
-    ready=true, chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
+    ready=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
 local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
@@ -30,6 +30,12 @@ function Lan.project(state, seat)
     }
     local me = state.players[seat]
     out.role = me and me.role
+    out.trial_mode, out.trial_target, out.trial_result=state.trial_mode,state.trial_target,state.trial_result
+    local trial=state.trial_views and state.trial_views[seat]
+    out.trial_eligible, out.trial_vote=trial and trial.eligible,trial and trial.vote
+    local mafia=state.mafia_views and state.mafia_views[seat]
+    out.mafia_chat=mafia and mafia.chat
+    out.mafia_members=mafia and mafia.members
     -- Movement acknowledgements identify only the recipient's own input.
     out.move_ack,out.move_elapsed,out.move_speed=me and me.move_ack,me and me.move_elapsed,me and me.move_speed
     out.report_feedback=state.report_feedback and state.report_feedback[seat]
@@ -82,7 +88,7 @@ function Lan.project(state, seat)
         out.strike_used = state.strike_used == true
         if out.strike_used then out.strike_blocked = state.strike_blocked == true end
     end
-    if state.phase=="dawn" or state.phase=="discussion" or state.phase=="vote" then
+    if state.phase=="dawn" or state.phase=="discussion" or state.phase=="vote" or state.phase=="trial" then
         for _, entry in ipairs(state.chat or {}) do
             out.chat[#out.chat+1] = {name = entry.name, text = entry.text}
         end
@@ -121,13 +127,13 @@ local function normalized(p, seats)
         data.forward, data.strafe, data.yaw, data.move_id = p.forward, p.strafe, p.yaw, p.move_id
     elseif p.action=="strike" or p.action=="revive" or p.action=="vote" or p.action=="card"
         or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" or p.action=="hex" then
-        if not integer(p.target, p.action=="judge" and 0 or 1, seats) then return nil end
+        if not integer(p.target, p.action=="judge" and 0 or 1, p.action=="report_body" and 2147483646 or seats) then return nil end
         data.target = p.target
     elseif p.action=="guess" then
         if not integer(p.target,1,seats) or type(p.role)~="string" or #p.role>16
             or p.role:find("[^A-Za-z]") then return nil end
         data.target,data.role=p.target,p.role
-    elseif p.action=="chat" or p.action=="realm_chat" or p.action=="faction_chat" then
+    elseif p.action=="chat" or p.action=="realm_chat" or p.action=="faction_chat" or p.action=="mafia_chat" then
         if type(p.text) ~= "string" or #p.text < 1 or #p.text > 80
             or p.text:find("[^ -~]") then return nil end
         data.text = p.text

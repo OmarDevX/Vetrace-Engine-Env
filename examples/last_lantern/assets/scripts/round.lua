@@ -9,6 +9,11 @@ Round.extra_roles = { "Bodyguard", "Harbinger", "Mirage", "Poisoner", "Saboteur"
 Round.reference_roster = { "Town","Detainer","Detective","Doctor","Janitor","Judge","Suppressor",
     "Vigilante","Mafia","Witch","Harbinger","Mirage","Poisoner","Saboteur","Jester","Bodyguard" }
 Round.guests = { "You", "Mara", "Ivo", "Nell", "Rook", "Sable" }
+Round.gallery = {"Ash","Clove","Lark","Fenn","Wren","Moss","Jade","Ember","Vale","Cove","Briar","Reed","Opal","Pike"}
+Round.MAX_SEATS = 20
+function Round.guest_name(id)
+    return Round.guests[id] or Round.gallery[id-#Round.guests]
+end
 Round.role_help = {
     Mafia = "Choose a guest to remove at night. Survive until your faction has parity.",
     Doctor = "Revive a downed guest at close range. You cannot revive yourself.",
@@ -30,7 +35,27 @@ local function shuffle(items, rng)
     end
 end
 
-function Round.new(role, rng, variant)
+-- Expanded rooms keep multiple Town information roles without replacing all
+-- civilians. Mafia and Witch share a single team attack and EMP per night.
+local function expanded_deck(size, role)
+    local deck={"Mafia","Mafia","Doctor","Detective","Judge","Witch","Town","Town",
+        "Detainer","Janitor","Saboteur","Mirage"}
+    if size>=20 then
+        for _,card in ipairs({"Mafia","Doctor","Vigilante","Suppressor","Poisoner","Harbinger","Jester","Bodyguard"}) do
+            deck[#deck+1]=card
+        end
+    end
+    if role then
+        local present=false
+        for _,card in ipairs(deck) do if card==role then present=true; break end end
+        if not present then
+            for i=#deck,1,-1 do if deck[i]=="Town" then deck[i]=role; break end end
+        end
+    end
+    return deck
+end
+
+function Round.new(role, rng, variant, size)
     rng = rng or math.random
     local deck = { "Mafia", "Doctor", "Detective", "Town", "Town", "Town" }
     if variant == "shuffle" then deck[#deck] = "Tracker" end
@@ -54,11 +79,14 @@ function Round.new(role, rng, variant)
         if featured=="Janitor" then deck[#deck-1]="Saboteur"
         elseif featured=="Saboteur" or featured=="Poisoner" then deck[#deck-1]="Janitor" end
     end
+    size=size or #Round.guests
+    if size==12 or size==20 then deck=expanded_deck(size,role) end
+    assert(#deck==size,"Unsupported seat count")
     if role then
         for i, card in ipairs(deck) do
             if card == role then table.remove(deck, i); break end
         end
-        assert(#deck == #Round.guests - 1, "Unknown role")
+        assert(#deck == size - 1, "Unknown role")
     end
     shuffle(deck, rng)
     if role then table.insert(deck, 1, role) end
@@ -70,8 +98,8 @@ function Round.new(role, rng, variant)
     for name, method in pairs(Round) do
         if name ~= "new" and type(method) == "function" then self[name] = method end
     end
-    for i, name in ipairs(Round.guests) do
-        self.players[i] = { name = name, role = deck[i], alive = true }
+    for i=1,size do
+        self.players[i] = { name = Round.guest_name(i), role = deck[i], alive = true }
     end
     return self
 end
