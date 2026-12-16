@@ -181,10 +181,11 @@ struct SceneGpuState {
     black_linear_texture: GpuTextureResource,
     neutral_normal_texture: GpuTextureResource,
     render_texture_targets: HashMap<String, GpuRenderTextureTarget>,
-    texture_cache: HashMap<(u64, bool), GpuTextureResource>,
-    texture_cache_revisions: HashMap<(u64, bool), u64>,
+    texture_cache: HashMap<(u64, bool, bool), GpuTextureResource>,
+    texture_cache_revisions: HashMap<(u64, bool, bool), u64>,
     baked_lightmap_texture: Option<(u64, GpuTextureResource)>,
     geometry_buffer_cache: HashMap<u64, CachedGeometryBuffers>,
+    cpu_geometry_cache: CpuGeometryCache,
     scene_draw_cache: HashMap<u64, CachedSceneDraw>,
     scene_cache_frame: u64,
 }
@@ -254,3 +255,5 @@ pub type WgpuRenderTarget = WgpuRenderer;
 // Renderer implementation modules live under a separate facade.
 #[path = "wgpu_window/implementation.rs"]
 mod implementation;
+
+use implementation::cache_maintenance::CpuGeometryCache;

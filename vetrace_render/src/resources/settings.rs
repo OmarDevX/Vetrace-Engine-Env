@@ -193,6 +193,8 @@ pub struct RenderSettings {
     /// path: scene color is rendered offscreen, depth is sampled to estimate occlusion,
     /// the AO is blurred, then composited before UI overlays.
     pub ambient_occlusion_mode: AmbientOcclusionMode,
+    /// Scales only the renderer's fallback ambient light (not authored probes or IBL).
+    pub ambient_fallback_scale: f32,
     /// SSAO sample radius in screen pixels. Higher values reach farther into corners
     /// but can halo on thin geometry.
     pub ssao_radius_pixels: f32,
@@ -262,6 +264,7 @@ impl Default for RenderSettings {
             shadow_evsm_blur_radius: 3.0,
             shadow_evsm_exponent: 5.0,
             ambient_occlusion_mode: AmbientOcclusionMode::Off,
+            ambient_fallback_scale: 1.0,
             ssao_radius_pixels: 6.0,
             ssao_intensity: 1.25,
             ssao_bias: 0.0025,

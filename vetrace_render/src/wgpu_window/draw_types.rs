@@ -55,7 +55,7 @@ pub(super) struct PreparedDraw {
 
 pub(super) struct PendingDraw<'a> {
     pub(super) object: &'a RenderObject,
-    pub(super) geometry: IndexedGeometry,
+    pub(super) geometry: Arc<IndexedGeometry>,
     pub(super) geometry_key: u64,
     pub(super) geometry_signature: GeometryBufferSignature,
     pub(super) pipeline: PipelineKind,

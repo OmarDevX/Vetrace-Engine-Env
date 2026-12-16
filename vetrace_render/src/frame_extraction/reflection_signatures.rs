@@ -63,6 +63,7 @@ pub(super) fn reflection_object_signature(object: &RenderObject, assets: Option<
     reflection_hash_vec3(&mut hash, material.specular_f0);
     reflection_hash_mix(&mut hash, material.normal_scale.to_bits() as u64);
     reflection_hash_mix(&mut hash, material.occlusion_strength.to_bits() as u64);
+    reflection_hash_mix(&mut hash, material.baked_rgb_ao as u64);
     reflection_hash_mix(&mut hash, material.ior.to_bits() as u64);
     reflection_hash_mix(&mut hash, material.base_color_texture.map_or(u64::MAX, |value| value.0));
     reflection_hash_mix(&mut hash, material.normal_texture.map_or(u64::MAX, |value| value.0));

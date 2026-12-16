@@ -43,6 +43,12 @@ fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<Textu
         .as_ref()
         .map(|info| info.texture().source().index())
         .and_then(|index| texture_handles.get(index).copied().flatten());
+    let baked_rgb_ao = occlusion_texture.is_some()
+        && occlusion_info.as_ref().is_some_and(|info| info.tex_coord() == 1)
+        && material.extras().as_ref()
+            .and_then(|extras| serde_json::from_str::<serde_json::Value>(extras.get()).ok())
+            .and_then(|extras| extras.get("vetrace_baked_rgb_ao").and_then(serde_json::Value::as_bool))
+            .unwrap_or(false);
     let emissive_texture = material
         .emissive_texture()
         .map(|info| info.texture().source().index())
@@ -56,6 +62,7 @@ fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<Textu
         normal_texture,
         metallic_roughness_texture,
         occlusion_texture,
+        baked_rgb_ao,
         emissive_texture,
         emissive: Vec3::new(emissive[0], emissive[1], emissive[2]),
         roughness: pbr.roughness_factor().clamp(0.04, 1.0),

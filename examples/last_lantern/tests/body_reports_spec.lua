@@ -1,0 +1,32 @@
+local B=dofile("assets/scripts/body_reports.lua")
+local F=dofile("assets/scripts/field.lua")
+local b=B.new()
+local p={{name="Witness",alive=true},{name="Hidden",alive=false},
+    {name="Found",alive=false},{name="Living",alive=true}}
+local pos={{x=-4,z=4,yaw=0},{x=1,z=-1},{x=-4,z=2.2},{x=-4,z=4}}
+assert(not B.record(b,1,4,p,pos[4],"Stab"))
+local hidden=assert(B.record(b,1,2,p,pos[2],"Poison"))
+local found=assert(B.record(b,1,3,p,pos[3],"Stab","South hall"))
+assert(found~=3 and hidden~=2)
+assert(not B.record(b,2,3,p,pos[3],"Unknown"))
+assert(B.aim(b,1,1,pos,F)==found)
+assert(not B.report(b,"dawn",1,1,found,p,pos,F))
+assert(not B.report(b,"night",1,1,hidden,p,pos,F))
+assert(not B.report(b,"night",1,3,found,p,pos,F))
+p[1].downed=true
+assert(not B.report(b,"night",1,1,found,p,pos,F))
+p[1].downed=false
+local visible=B.public_field(b,1)
+assert(#visible==2 and not visible[1].victim and not visible[2].cause)
+assert(B.aim_view(visible,1,pos,F)==found)
+assert(B.report(b,"night",1,1,found,p,pos,F))
+assert(not B.report(b,"night",1,4,found,p,pos,F))
+assert(not B.aim(b,1,1,pos,F))
+assert(B.public_field(b,1)[2].reported)
+assert(#B.public_field(b,2)==0)
+local dawn=B.dawn(b,1)
+assert(dawn.missing==1 and #dawn.reports==1 and dawn.reports[1].location=="South hall")
+assert(dawn.summary:find("Witness found Found",1,true) and not dawn.summary:find("Hidden",1,true))
+assert(not dawn.summary:find("Poison",1,true))
+assert(not p[3].alive)
+print("Body evidence validates proximity/aim, detects one report, and redacts unreported cause passed")

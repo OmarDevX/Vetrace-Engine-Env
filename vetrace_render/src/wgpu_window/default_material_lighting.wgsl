@@ -1,25 +1,15 @@
-    if (index == 1) { offset = vec2<f32>(-0.840144, -0.07358); }
-    if (index == 2) { offset = vec2<f32>(-0.695914,  0.457137); }
-    if (index == 3) { offset = vec2<f32>(-0.203345,  0.620716); }
-    if (index == 4) { offset = vec2<f32>( 0.962340, -0.194983); }
-    if (index == 5) { offset = vec2<f32>( 0.473434, -0.480026); }
-    if (index == 6) { offset = vec2<f32>( 0.519456,  0.767022); }
-    if (index == 7) { offset = vec2<f32>( 0.185461, -0.893124); }
-    if (index == 8) { offset = vec2<f32>( 0.507431,  0.064425); }
-    if (index == 9) { offset = vec2<f32>( 0.896420,  0.412458); }
-    if (index == 10) { offset = vec2<f32>(-0.321940, -0.932615); }
-    if (index == 11) { offset = vec2<f32>(-0.791559, -0.597710); }
-    return offset;
-}
-
-fn shadow_interleaved_gradient_noise(pixel: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-}
-
-fn shadow_rotate_offset(offset: vec2<f32>, angle: f32) -> vec2<f32> {
-    let s = sin(angle);
-    let c = cos(angle);
-    return vec2<f32>(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
+// Paired offsets for the 4/8/12-tap tiers. Keep the footprint fixed in
+// shadow-map space: hashing receiver depth rotated it between neighbors and
+// made penumbra grain change as the camera moved.
+fn shadow_poisson_offset(index: i32) -> vec2<f32> {
+    let pair = index / 2;
+    var offset = vec2<f32>( 0.36,  0.18);
+    if (pair == 1) { offset = vec2<f32>(-0.38,  0.80); }
+    if (pair == 2) { offset = vec2<f32>( 0.78,  0.55); }
+    if (pair == 3) { offset = vec2<f32>( 0.40, -0.41); }
+    if (pair == 4) { offset = vec2<f32>( 0.79, -0.28); }
+    if (pair == 5) { offset = vec2<f32>( 0.09,  0.92); }
+    return select(offset, -offset, index % 2 == 1);
 }
 
 fn shadow_compare(cascade_index: i32, uv: vec2<f32>, depth: f32, offset_texels: vec2<f32>) -> f32 {
@@ -45,17 +35,13 @@ fn shadow_pcf(cascade_index: i32, uv: vec2<f32>, depth: f32, radius_texels: f32)
         return shadow_compare(cascade_index, uv, depth, vec2<f32>(0.0));
     }
 
-    // Rotated Poisson PCF gives a much smoother edge than a square 3x3/5x5/7x7
-    // grid while using far fewer taps. This directly targets the pixelated shadow
-    // edge without the heavy 49-tap receiver-side EVSM path.
+    // Use the same centered footprint as the PCSS blocker search.
     let tap_count = shadow_sample_count();
-    let pixel = uv * vetrace_custom.shadow_params.y + vec2<f32>(f32(cascade_index) * 17.0, depth * 4096.0);
-    let angle = shadow_interleaved_gradient_noise(pixel) * 6.28318530718;
     var sum = shadow_compare(cascade_index, uv, depth, vec2<f32>(0.0));
     var count = 1.0;
     for (var i: i32 = 0; i < 12; i = i + 1) {
         if (i < tap_count) {
-            let offset = shadow_rotate_offset(shadow_poisson_offset(i), angle) * radius;
+            let offset = shadow_poisson_offset(i) * radius;
             sum = sum + shadow_compare(cascade_index, uv, depth, offset);
             count = count + 1.0;
         }

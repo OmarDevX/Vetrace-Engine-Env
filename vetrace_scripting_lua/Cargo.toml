@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 serde_json = { workspace = true }
 vetrace_core = { path = "../vetrace_core" }
+vetrace_animation = { path = "../vetrace_animation", optional = true }
 vetrace_audio = { path = "../vetrace_audio" }
 vetrace_physics = { path = "../vetrace_physics" }
 vetrace_net = { path = "../vetrace_net" }
@@ -19,3 +20,4 @@ glam = { workspace = true }
 
 [features]
 default = []
+gltf_models = ["vetrace_render/gltf_animation", "dep:vetrace_animation"]

@@ -146,13 +146,52 @@ pub(super) fn bbox_corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
     ]
 }
 
+pub(super) fn shadow_light_index(lights: &[crate::backend::RenderDirectionalLight]) -> Option<usize> {
+    lights.iter().take(MAX_DIRECTIONAL_LIGHTS)
+        .position(|light| light.shadow_mode != ShadowMode::None)
+}
+
+pub(super) fn directional_light_order(
+    lights: &[crate::backend::RenderDirectionalLight],
+) -> impl Iterator<Item = usize> {
+    let caster = shadow_light_index(lights);
+    caster.into_iter().chain(
+        (0..lights.len().min(MAX_DIRECTIONAL_LIGHTS)).filter(move |&index| Some(index) != caster)
+    )
+}
+
 pub(super) fn primary_shadow_light(frame: &RenderFrame) -> Option<(Vec3, ShadowMode)> {
-    // Shadows are strictly opt-in. Lighting may use renderer fallback lights,
-    // but shadow maps are only rendered when an actual scene directional light
-    // explicitly asks for ShadowMode::Hard or ShadowMode::Soft.
-    frame
-        .directional_lights
-        .iter()
-        .find(|light| light.shadow_mode != ShadowMode::None)
-        .map(|light| (light.direction, light.shadow_mode))
+    // Only packed directional lights are eligible. WGSL samples the cascade
+    // and computes slope bias for slot zero, so that slot must be the caster.
+    shadow_light_index(&frame.directional_lights).map(|index| {
+        let light = &frame.directional_lights[index];
+        (light.direction, light.shadow_mode)
+    })
+}
+
+#[cfg(test)]
+mod shadow_light_order_tests {
+    use super::*;
+
+    fn light(mode: ShadowMode) -> crate::backend::RenderDirectionalLight {
+        crate::backend::RenderDirectionalLight {
+            direction: Vec3::NEG_Y, color: Vec3::ONE, intensity: 1.0, shadow_mode: mode,
+        }
+    }
+
+    #[test]
+    fn shader_slot_zero_matches_cascade_caster_after_an_unshadowed_fill() {
+        let lights = [light(ShadowMode::None), light(ShadowMode::Soft), light(ShadowMode::Hard)];
+        assert_eq!(shadow_light_index(&lights), Some(1));
+        assert_eq!(directional_light_order(&lights).collect::<Vec<_>>(), [1, 0, 2]);
+    }
+
+    #[test]
+    fn caster_outside_uniform_limit_does_not_cast_or_reorder_packed_lights() {
+        let mut lights = vec![light(ShadowMode::None); MAX_DIRECTIONAL_LIGHTS];
+        lights.push(light(ShadowMode::Soft));
+        assert_eq!(shadow_light_index(&lights), None);
+        assert_eq!(directional_light_order(&lights).collect::<Vec<_>>(),
+            (0..MAX_DIRECTIONAL_LIGHTS).collect::<Vec<_>>());
+    }
 }

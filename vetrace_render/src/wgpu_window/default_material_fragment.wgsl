@@ -138,7 +138,9 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let material_uv = input.uv * max(vetrace_custom.params[0].xy, vec2<f32>(0.0001));
     let base_tex = textureSample(base_color_texture, material_sampler, material_uv);
     let mr_tex = textureSample(metallic_roughness_texture, material_sampler, material_uv);
-    let occlusion_tex = textureSample(occlusion_texture, material_sampler, material_uv).r;
+    let has_surface_bake = vetrace_custom.params[0].z > 0.5;
+    let occlusion_uv = select(material_uv, input.lightmap_uv, has_surface_bake);
+    let surface_bake = textureSample(occlusion_texture, material_sampler, occlusion_uv);
     let emissive_tex = textureSample(emissive_texture, material_sampler, material_uv).rgb;
 
     let alpha = clamp(vetrace_custom.pbr_params.z * vetrace_custom.color_a.a * input.color.a * base_tex.a, 0.0, 1.0);
@@ -157,7 +159,7 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let roughness = clamp(vetrace_custom.pbr_params.x * mr_tex.g, 0.04, 1.0);
     let metallic = clamp(vetrace_custom.pbr_params.y * mr_tex.b, 0.0, 1.0);
     let occlusion_strength = clamp(vetrace_custom.pbr_extra.y, 0.0, 1.0);
-    let occlusion = mix(1.0, occlusion_tex, occlusion_strength);
+    let occlusion = mix(1.0, select(surface_bake.r, surface_bake.a, has_surface_bake), occlusion_strength);
 
     let base_color = clamp(vetrace_custom.color_a.rgb * input.color.rgb * base_tex.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * health;
     let emissive = max(vetrace_custom.color_b.rgb * emissive_tex, vec3<f32>(0.0));
@@ -264,7 +266,12 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let environment_diffuse = select(environment_diffuse_ibl(n) / PI, vec3<f32>(0.0), has_baked_probes);
     let dynamic_diffuse = base_color * (fallback_ambient + probe_irradiance / PI + environment_diffuse);
     let baked_diffuse = base_color * (lightmap_irradiance / PI);
-    let ambient_diffuse = select(dynamic_diffuse, baked_diffuse, vetrace_custom.baked_gi_params.x >= 0.5) * (1.0 - metallic) * occlusion;
+    // The portable UV2 atlas supplies colored static illumination in place of
+    // flat ambient, not in addition to it. Dynamic key shadows/lights stay live.
+    let atlas_diffuse = base_color * surface_bake.rgb * surface_bake.rgb * vetrace_custom.params[0].w;
+    let authored_diffuse = select(dynamic_diffuse, atlas_diffuse, has_surface_bake);
+    let ambient_diffuse = select(authored_diffuse, baked_diffuse, vetrace_custom.baked_gi_params.x >= 0.5)
+        * (1.0 - metallic) * mix(occlusion, 0.55 + 0.45 * occlusion, select(0.0, 1.0, has_surface_bake));
 
     let probe_specular_floor = max(max(probe_irradiance.r, probe_irradiance.g), probe_irradiance.b) * 0.12;
     let fallback_specular = select(ambient, 0.0, has_baked_probes);
@@ -272,7 +279,10 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let cubemap_specular = environment_specular_ibl(input.world_position, n, v, roughness, f0, occlusion);
     let ambient_specular = legacy_ambient_specular * (1.0 - cubemap_specular.a) + cubemap_specular.rgb;
 
-    let lit_color = ambient_diffuse + ambient_specular + direct + emissive;
+    // AO only weakly affects realtime light. It grounds contact areas without
+    // stamping full baked shadows across moving characters or local emitters.
+    let contact = select(1.0, mix(0.78, 1.0, occlusion), has_surface_bake);
+    let lit_color = ambient_diffuse + ambient_specular + direct * contact + emissive;
     // Fog is a camera/view effect. Baking it into reflection captures would
     // compound fog when the reflection is later rendered through the main view.
     var color = lit_color;

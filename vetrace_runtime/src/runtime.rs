@@ -80,16 +80,30 @@ impl VetraceRuntime {
     }
 
     pub fn run_until_stopped(&mut self, max_frames: Option<usize>, dt: f32) -> RuntimeResult<()> {
+        self.run_loop(max_frames, dt, false)
+    }
+
+    /// Pace the desktop loop at the nominal rate, but use elapsed frame time
+    /// for update. Explicit fixed-step/headless callers retain deterministic dt.
+    pub fn run_realtime_until_stopped(&mut self, max_frames: Option<usize>, nominal_dt: f32) -> RuntimeResult<()> {
+        self.run_loop(max_frames, nominal_dt, true)
+    }
+
+    fn run_loop(&mut self, max_frames: Option<usize>, dt: f32, realtime: bool) -> RuntimeResult<()> {
         validate_delta(dt)?;
         if self.state == RuntimeState::Created {
             self.start()?;
         }
         let target_frame = (dt > 0.0).then(|| Duration::from_secs_f32(dt));
         let mut frames = 0usize;
+        let mut previous = None;
         while matches!(self.state, RuntimeState::Running | RuntimeState::Paused) {
             if max_frames.is_some_and(|max| frames >= max) { break; }
             let frame_start = Instant::now();
-            self.update(dt)?;
+            // Don't advance simulation by an entire window suspension on resume.
+            let elapsed = previous.replace(frame_start)
+                .map_or(dt, |last| frame_start.duration_since(last).as_secs_f32().min(0.25));
+            self.update(if realtime { elapsed } else { dt })?;
             frames = frames.saturating_add(1);
             if let Some(target) = target_frame {
                 let elapsed = frame_start.elapsed();

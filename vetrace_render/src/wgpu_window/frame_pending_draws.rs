@@ -42,20 +42,22 @@ impl WgpuRenderer {
             }) {
                 continue;
             }
-            let Some(geometry) = object_geometry(object, assets, None) else { continue; };
+            let Some(prepared) = self.prepare_cpu_geometry(object, assets) else { continue; };
             let sort_depth = object_sort_depth(object, camera_position);
             let pipeline = if let Some(custom) = &object.custom_shader {
                 PipelineKind::Custom { key: self.ensure_custom_pipeline(custom, assets), bucket: custom.render_bucket }
             } else {
                 material_pipeline_kind(&object.material)
             };
-            let (bounds_min, bounds_max) = world_vertex_bounds(object, &geometry.vertices);
+            let (bounds_min, bounds_max) = world_bounds_from_local(object, prepared.local_bounds);
             if !bounds_min.x.is_finite() || !bounds_max.x.is_finite() {
                 continue;
             }
-            let geometry_key = geometry_cache_key(object, None);
-            let geometry_signature = geometry_buffer_signature(object, &geometry, None);
-            pending_draws.push(PendingDraw { object, geometry, geometry_key, geometry_signature, pipeline, use_custom_material: object.custom_shader.is_some(), sort_depth, bounds_min, bounds_max });
+            pending_draws.push(PendingDraw {
+                object, geometry: prepared.geometry, geometry_key: prepared.key,
+                geometry_signature: prepared.signature, pipeline, use_custom_material: object.custom_shader.is_some(),
+                sort_depth, bounds_min, bounds_max,
+            });
         }
         pending_draws
     }
@@ -114,19 +116,17 @@ impl WgpuRenderer {
                 continue;
             }
 
-            let Some(geometry) = object_geometry(object, assets, None) else { continue; };
+            let Some(prepared) = self.prepare_cpu_geometry(object, assets) else { continue; };
             let sort_depth = object_sort_depth(object, camera_position);
-            let (bounds_min, bounds_max) = world_vertex_bounds(object, &geometry.vertices);
+            let (bounds_min, bounds_max) = world_bounds_from_local(object, prepared.local_bounds);
             if !bounds_min.x.is_finite() || !bounds_max.x.is_finite() {
                 continue;
             }
-            let geometry_key = geometry_cache_key(object, None);
-            let geometry_signature = geometry_buffer_signature(object, &geometry, None);
             pending_draws.push(PendingDraw {
                 object,
-                geometry,
-                geometry_key,
-                geometry_signature,
+                geometry: prepared.geometry,
+                geometry_key: prepared.key,
+                geometry_signature: prepared.signature,
                 pipeline,
                 use_custom_material,
                 sort_depth,

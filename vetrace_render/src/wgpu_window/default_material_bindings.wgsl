@@ -211,6 +211,3 @@ fn shadow_sample_count() -> i32 {
     let quality = i32(clamp(vetrace_custom.shadow_extra.y, 1.0, 3.0));
     return select(4, select(8, 12, quality >= 3), quality >= 2);
 }
-
-fn shadow_poisson_offset(index: i32) -> vec2<f32> {
-    var offset = vec2<f32>(-0.326212, -0.40581);
