@@ -84,8 +84,15 @@ protocol remains compatible with v0.10.2.
 ## v0.14 Doors, lockers, and traps
 
 - Aim at a door or locker up close and press **X**. Closed door panels and their partitions block movement and sight; opening the panel frees the doorway. Lockers hide one guest from the field; press **X** again to leave. A locked locker holds its occupant until a Janitor unlocks it or dawn frees them.
-- **Saboteur:** **E** locks the aimed door or locker at night (three-second cooldown). A first lock adds **2%** Veil corruption for that object that night. **R** drops a banana peel; stepping on one briefly slows another guest. **Janitor:** **E** unlocks the aimed object or cleans a nearby peel or poison cloud. Unlocking removes the corruption added by the active lock.
+- **Saboteur:** **E** locks the aimed door or locker at night (three-second cooldown). Only doors feed corruption: see v0.15 below. **R** drops a banana peel; stepping on one briefly slows another guest. **Janitor:** **E** unlocks the aimed object or cleans a nearby peel or poison cloud. Unlocking removes the corruption added by the active lock.
 - **Detective:** successful object interactions can leave a handprint on the touched face. Use **V**, aim at the violet mark, then **E** to scan it. There are two doors and two lockers in every arena; these are new original service fixtures, not all the objects or exact placements from the [Saboteur](https://wiki.toplinestudios.gg/wiki/Saboteur) and [Janitor](https://wiki.toplinestudios.gg/wiki/Janitor) references.
+
+## v0.15 Scans, closets, and door corruption
+
+- **Detective:** footprints are tinted by age: bright cyan when brand-new, paler when recent, dim blue when old. A finished trail scan turns that print red for you and starts a private **10-second pointer** in the hint line to the owner's current position ("Mara is ahead-left, 7m"). It ends early if they die. Three trail scans a night, as before.
+- **Closets:** every arena has two walk-in closets as well as its doors and lockers. A closet hides one guest, like a locker; the Saboteur can lock it from outside and the Janitor can open it again.
+- **Saboteur corruption:** only door locks add corruption. A door's first lock each night is worth 15% divided by the map's doors, between **0.5%** and **2%** (2% on the current two-door arenas), and door locks add at most **15%** a night. Locking lockers and closets traps their occupant but adds nothing. A Janitor's unlock takes the credit back.
+- **Skips under trials:** after a Mafia attack the town can't skip, unless a Vigilante shoots a Mafia member during the meeting.
 
 ## Perks
 
@@ -100,9 +107,9 @@ Each guest equips one owned perk per faction before a match (see the shop below)
 | Mafia | Overcharge | A blackout you trigger lasts 12s instead of 8s. |
 | Mafia | Cold Blood | Your strike or shot kills outright, with no wounded window, but you can't trigger the blackout. Humans only; bots never draw it. |
 | Mafia | Hair Trigger | Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire. A misfire is still heard and blocks aiming for 4s. |
-| Mafia, Veil | Clean Gloves | Doors, lockers and hazards you touch keep no handprints. |
+| Mafia, Veil | Clean Gloves | Doors, lockers, closets and hazards you touch keep no handprints. |
 | Veil | Soft Soles | You leave no footprints for the Detective. |
-| Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
+| Veil | Deep Rot | Your door locks add 50% more corruption. |
 
 Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
 
@@ -169,7 +176,7 @@ Generated content is rebuilt by Lua scripts in `tools/`, run headless by the eng
 
 | Command | Rebuilds |
 |---|---|
-| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel and the door/locker nodes. Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel and the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`). Each step is also its own script. |
 | `vetrace-tool run examples/last_lantern tools/build_midnight_mall_collision.lua` | `assets/maps/midnight_mall.json` (obstacles from the mall GLB, plus patrol routes, zones and seats) |
 | `vetrace-tool run examples/last_lantern tools/generate_audio.lua [out_dir] [cue...]` | The ten procedural sound cues in `assets/audio` |
 | `vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout` | `assets/characters/guest-N.glb` from the KayKit pack |
@@ -182,4 +189,4 @@ Networking, timers and input checks come from the engine's [Lua standard library
 
 ## Remaining work
 
-All 16 reference role slots are playable in this build, but this is **not verified one-to-one behavior**. See the [Day](https://wiki.toplinestudios.gg/wiki/Day_Phase) and [Night](https://wiki.toplinestudios.gg/wiki/Night_Phase) evidence for timing and report rules. Local choices still include the six-second report recap, placeholder evidence markers, coarse area names, and a skip that wins only when it has strictly more valid ballots than any guest; exact early skip rules and perk-based clock exceptions are not replicated. The [role parity matrix](docs/ROLE_PARITY.md) gives sources and remaining differences. Shipped custom WGSL materials cover lit walnut/brass/lantern glass and ribbed relay panels, with room/yard lighting tuned separately. Shader source is under `assets/shaders`; the portable scene components embed it. Regenerate their look with `vetrace-tool run examples/last_lantern tools/apply_lighting.lua`.
+All 16 reference role slots are playable in this build, but this is **not verified one-to-one behavior**. See the [Day](https://wiki.toplinestudios.gg/wiki/Day_Phase) and [Night](https://wiki.toplinestudios.gg/wiki/Night_Phase) evidence for timing and report rules. Local choices still include the six-second report recap, placeholder evidence markers, coarse area names, and a skip that wins only when it has strictly more valid ballots than any guest; most early skip rules and perk-based clock exceptions are not replicated. The [role parity matrix](docs/ROLE_PARITY.md) gives sources and remaining differences. Shipped custom WGSL materials cover lit walnut/brass/lantern glass and ribbed relay panels, with room/yard lighting tuned separately. Shader source is under `assets/shaders`; the portable scene components embed it. Regenerate their look with `vetrace-tool run examples/last_lantern tools/apply_lighting.lua`.

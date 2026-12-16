@@ -98,6 +98,14 @@ assert(not Match.intent(attacked,1,{action="strike",target=2})) -- shared strike
 day(attacked)
 assert(not Lan.project(Match.snapshot(attacked),1).skip_allowed)
 assert(not Match.intent(attacked,1,{action="skip_vote"}))
+-- A Vigilante who shoots a Mafia member during the meeting reopens the skip.
+attacked.round.players[5].role="Vigilante"
+assert(Match.intent(attacked,5,{action="meeting",target=6}))
+assert(attacked.round.players[5].alive==false and not Lan.project(Match.snapshot(attacked),1).skip_allowed,
+    "a Vigilante who shoots Town is lost and the skip stays closed")
+attacked.round.players[7].role="Vigilante"
+assert(Match.intent(attacked,7,{action="meeting",target=20}) and not attacked.round.players[20].alive)
+assert(Lan.project(Match.snapshot(attacked),1).skip_allowed and Match.intent(attacked,1,{action="skip_vote"}))
 
 local judge=match(true)
 judge.round.players[4].role="Judge"

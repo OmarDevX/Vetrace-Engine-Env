@@ -8,7 +8,7 @@ This table records what ships in Last Lantern v0.4. “Playable” means a role 
 |---|---|---|---|
 | Town | Civilian | Playable: basic Civilian, called Town internally | [Role badge](https://www.roblox.com/badges/2321622206464573); no special ability indicated. |
 | Town | Detainer | Playable: meeting selection, isolation and scoped LAN chat | [Realm badge](https://www.roblox.com/badges/99974171210720) establishes nighttime isolation. See below. |
-| Town | Detective | Playable: charge-limited night vision and anonymous footprints; no direction scan | [Role badge](https://www.roblox.com/badges/388297912297864). Community describes limited night vision, tracks and scans; the v2.5.1 visibility/resource rules are unverified. |
+| Town | Detective | Playable: charge-limited night vision, aged footprints, three scans a night with a red scanned highlight and a live pointer | [Role badge](https://www.roblox.com/badges/388297912297864). Community describes limited night vision, tracks and scans; the v2.5.1 visibility/resource rules are unverified. |
 | Town | Doctor | Playable: nearby timed revive and prototype debuff cleanup | [Save badge](https://www.roblox.com/badges/2881294168872430) explicitly establishes saving an already-downed player. Community's close interaction, no self-revive, timings and status cleanup are unverified. |
 | Town | Janitor | Playable prototype: clears local locks and hazard clouds | [Role badge](https://www.roblox.com/badges/4137482219258305); community says unlocks props and clears hazards. |
 | Town | Judge | Playable: private ballots and tie-break/pass | [Verdict badge](https://www.roblox.com/badges/1614530285702917) establishes tied-vote verdict; ballot visibility and target/skip constraints unverified. |
@@ -44,7 +44,7 @@ The [post-Veil video guide](https://www.youtube.com/watch?v=S-oqhJuiyU8) supplie
 ## Local tests and remaining parity work
 
 - Every role can be dealt by the native match controller and reached through an offline role menu. The role integration tests exercise selection and initial round progression for the full catalog; branch-level Lua tests cover individual role authorities. This is not 16 separate reproduced Roblox playthroughs.
-- v0.11 adds 6/12/20 seats, larger role decks with multiple Mafia, faction chat, and an optional verdict stage inspired by [Blood Demands a Trial](https://wiki.toplinestudios.gg/wiki/Modifiers#Blood_Demands_a_Trial). Exact role distributions, larger-room balance, live Roblox lobby modes, source timing/cooldowns, platform controls, live role order and protection interactions, ranged combat, Detective print scanning, and exact Veil win rules still need evidence and implementation review. Tracker is an original extra and is not counted as one of the 16 Roblox roles.
+- v0.11 adds 6/12/20 seats, larger role decks with multiple Mafia, faction chat, and an optional verdict stage inspired by [Blood Demands a Trial](https://wiki.toplinestudios.gg/wiki/Modifiers#Blood_Demands_a_Trial). Exact role distributions, larger-room balance, live Roblox lobby modes, source timing/cooldowns, platform controls, live role order and protection interactions, ranged combat, and exact Veil win rules still need evidence and implementation review. Tracker is an original extra and is not counted as one of the 16 Roblox roles.
 - Role abilities have been implemented independently from descriptions and observable gameplay concepts. No Roblox scripting, UI implementation or game assets are included.
 
 
@@ -56,3 +56,13 @@ The [post-Veil video guide](https://www.youtube.com/watch?v=S-oqhJuiyU8) supplie
 ## v0.14 shared world objects
 
 All three arenas have two animated doors with physical partitions and two hiding lockers. Saboteur can trap occupants, earns corruption on first locks, and drops slowing banana peels; Janitor unlocks, removes the credited corruption, and cleans hazards. The Detective can sample the same objects for handprints. Values and map locations are Last Lantern's own; larger interaction maps, other props, and exact live lobby/mode rules remain open.
+
+## v0.15 gap pass
+
+Sources: the TOPLINE wiki pages [Detective](https://wiki.toplinestudios.gg/wiki/Detective), [Veil Faction](https://wiki.toplinestudios.gg/wiki/Veil_Faction), [Modifiers](https://wiki.toplinestudios.gg/wiki/Modifiers#Blood_Demands_a_Trial) and [Version History](https://wiki.toplinestudios.gg/wiki/Version_History), plus the community [Saboteur](https://robloxmafia.fandom.com/wiki/Saboteur) and [Janitor](https://robloxmafia.fandom.com/wiki/Janitor) pages. The wiki was read through search excerpts; its bot check blocks direct fetches.
+
+- Detective: prints are sorted into brand-new, recent and old and tinted to match. A scan still names the owner, age and compass bearing, now also turns that print red for the scanner and opens a private 10-second pointer to the owner's *current* position (ahead/left/right/behind and distance), which ends early if they die. Three scans a night, as before. The pointer is HUD text; the reference draws an in-world arrow.
+- Saboteur: only door locks feed corruption. Each first lock of a door in a night is worth 15% divided by the map's door count, held between 0.5% and 2%, and door locks add at most 15% a night, after the reference's nerf. Lockers and closets still trap their occupant but add nothing (Fandom; NamuWiki credits cabinets, so this stays a judgement call). Deep Rot multiplies the door credit by 1.5. Janitor unlocks refund the credit and free that much of the nightly cap.
+- Closets: every arena now has two walk-in closets besides its doors and lockers (six world objects). A closet hides one guest, can be locked from outside and cleaned open, and takes handprints. The placements are Last Lantern's own.
+- Skips under trials: a Mafia attack still closes the skip for the next meeting, but a Vigilante who shoots a Mafia member at the table reopens it, as in the v2.3.1 change.
+- Veil win: unchanged; the Veil wins at 100% corruption while a Veil member is alive, which matches the Veil Faction page. In trials mode Town and Mafia wins are checked first.

@@ -1,12 +1,15 @@
-local W={RANGE=2.1,LOCK_COOLDOWN=3}
+-- Doors swing; lockers and closets hide one guest each. Closets are the wider
+-- walk-in wardrobes and give a slightly larger collider.
+local W={RANGE=2.1,LOCK_COOLDOWN=3,MAX=6,KINDS={door=true,locker=true,closet=true},
+    HIDEABLE={locker=true,closet=true}}
 local function finite(v) return type(v)=="number" and v==v and math.abs(v)<math.huge end
 local function point(p) return type(p)=="table" and finite(p.x) and finite(p.z) end
 
 function W.new(layout)
     local s={objects={}, occupants={}, hiding={}, last_lock={}}
     for _,o in ipairs(layout or {}) do
-        if point(o) and finite(o.id) and o.id==math.floor(o.id) and o.id>=1 and o.id<=4
-            and (o.kind=="door" or o.kind=="locker") and not s.objects[o.id] then
+        if point(o) and finite(o.id) and o.id==math.floor(o.id) and o.id>=1 and o.id<=W.MAX
+            and W.KINDS[o.kind] and not s.objects[o.id] then
             s.objects[o.id]={id=o.id,kind=o.kind,x=o.x,z=o.z,
                 yaw=finite(o.yaw) and o.yaw or 0,open=o.open==true and o.kind=="door",locked=false}
         end
@@ -25,13 +28,13 @@ end
 
 function W.private(s,id)
     local o=s.hiding[id]
-    if o then return {id=o.id,x=o.x,z=o.z,yaw=o.yaw,locked=o.locked} end
+    if o then return {id=o.id,kind=o.kind,x=o.x,z=o.z,yaw=o.yaw,locked=o.locked} end
 end
 
 function W.snapshot(s)
     if not s.rows then
         local rows={}
-        for id=1,4 do
+        for id=1,W.MAX do
             local o=s.objects[id]
             if o then rows[#rows+1]={id=id,kind=o.kind,x=o.x,z=o.z,yaw=o.yaw,
                 open=o.open,locked=o.locked} end
@@ -41,9 +44,10 @@ function W.snapshot(s)
     return s.rows
 end
 
+local EXTENTS={door={0.65,0.09},locker={0.40,0.32},closet={0.58,0.42}}
 local function box(o)
-    return {id=o.id,x=o.x,z=o.z,c=math.cos(o.yaw),s=math.sin(o.yaw),
-        u=o.kind=="door" and 0.65 or 0.40, v=o.kind=="door" and 0.09 or 0.32}
+    local e=EXTENTS[o.kind]
+    return {id=o.id,x=o.x,z=o.z,c=math.cos(o.yaw),s=math.sin(o.yaw),u=e[1],v=e[2]}
 end
 
 local cached_rows,cached_boxes
@@ -52,7 +56,7 @@ function W.boxes(rows)
     local out={}
     for _,o in ipairs(rows or {}) do
         local b=box(o)
-        if o.kind=="locker" or not o.open then out[#out+1]=b end
+        if o.kind~="door" or not o.open then out[#out+1]=b end
         if o.kind=="door" then
             for _, offset in ipairs({-1.30,1.30}) do
                 out[#out+1]={id=o.id,x=o.x+b.c*offset,z=o.z+b.s*offset,
@@ -157,7 +161,7 @@ function W.interact(s,kind,actor,players,poses,field,id,opts)
     if opts.blinded or not o or W.aim(W.snapshot(s),poses[actor],field)~=id then return false end
     local verb,first
     if kind=="use" and not o.locked then
-        if o.kind=="locker" then
+        if W.HIDEABLE[o.kind] then
             if s.occupants[id] then return false end
             s.occupants[id],s.hiding[actor]=actor,o
             verb="hide"
@@ -186,6 +190,6 @@ function W.interact(s,kind,actor,players,poses,field,id,opts)
         return false
     end
     if verb~="hide" then s.rows=nil end
-    return true,{x=o.x,z=o.z,verb=verb,first_lock=first}
+    return true,{x=o.x,z=o.z,kind=o.kind,verb=verb,first_lock=first}
 end
 return W
