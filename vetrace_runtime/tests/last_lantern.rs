@@ -522,3 +522,22 @@ fn native_flashlight_follows_camera_and_emp_disables_it() {
     key(&mut runtime,"F");
     assert_eq!(beam(&runtime).0.intensity,0.0);
 }
+
+#[test]
+fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
+    let mut runtime=launch();
+    let menu=label(&runtime,"HUD evidence").to_owned();
+    assert!(menu.contains("MAFIA Long Reach"), "{menu}");
+    key(&mut runtime,"O");
+    assert!(label(&runtime,"HUD evidence").contains("MAFIA Overcharge"));
+    key(&mut runtime,"Digit1");
+    let reveal=label(&runtime,"HUD evidence").to_owned();
+    assert!(reveal.contains("PERK   Overcharge"), "{reveal}");
+    key(&mut runtime,"Enter");
+    key(&mut runtime,"Enter");
+    advance(&mut runtime,63);
+    assert!(label(&runtime,"HUD phase").contains("LIGHTS OUT"));
+    key(&mut runtime,"G");
+    advance(&mut runtime,1);
+    assert!(label(&runtime,"HUD field clock").contains("EMP  12s"), "{}", label(&runtime,"HUD field clock"));
+}

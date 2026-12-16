@@ -38,10 +38,12 @@ local function open(self, form)
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
-            flow=self.flow,bodies=self.bodies,forensics=self.forensics,
+            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,
             world=self.world_objects,world_layout=self.world_layout[self.map_id],object_field=self.object_field,banana=self.banana_traps,
         })
     end
+    lan.loadout=self.loadout
+    if lan.game and self.loadout then lan.game.loadouts[1]=self.loadout end
     if form.practice then
         lan.link={address="offline practice",update=function() return true end,
             publish=function() return true end,close=function() return true end}
@@ -258,6 +260,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local emp_sighted = own.alive and (view.role=="Mafia" or view.role=="Witch")
     local blind = not realm.isolated and night and view.emp_active and not emp_sighted
     local range = (view.role == "Mafia" or view.role == "Doctor") and lan.match.RANGE or 4.2
+    if view.role=="Mafia" and view.perk=="long_reach" then range=self.perks.LONG_REACH_RANGE end
     local object_press=controls and not hiding and Input.key_pressed("X")
     local banana_press=controls and not hiding and night and view.role=="Saboteur" and Input.key_pressed("R")
 
@@ -505,6 +508,14 @@ function LanUI.update(self, dt)
         lan.map_problem = wrong_map and (self.maps[wrong_map] and self.maps[wrong_map].label or wrong_map) or nil
     end
     local phase = view and view.phase or "lobby"
+    if lan.mode=="join" and view and lan.loadout and (phase=="lobby" or phase=="ended") then
+        -- Datagrams can drop; repeat until the round deals roles.
+        lan.loadout_in=(lan.loadout_in or 0)-dt
+        if lan.loadout_in<=0 then
+            send(lan,seat,"loadout",nil,{loadout=lan.loadout})
+            lan.loadout_in=2
+        end
+    end
     local changed=phase~=lan.phase or (view~=nil)~=lan.had_view
     if changed then change_view(self,lan,view,seat) end
     lan.had_view=view~=nil

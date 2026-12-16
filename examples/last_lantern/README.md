@@ -87,6 +87,23 @@ protocol remains compatible with v0.10.2.
 - **Saboteur:** **E** locks the aimed door or locker at night (three-second cooldown). A first lock adds **2%** Veil corruption for that object that night. **R** drops a banana peel; stepping on one briefly slows another guest. **Janitor:** **E** unlocks the aimed object or cleans a nearby peel or poison cloud. Unlocking removes the corruption added by the active lock.
 - **Detective:** successful object interactions can leave a handprint on the touched face. Use **V**, aim at the violet mark, then **E** to scan it. There are two doors and two lockers in every arena; these are new original service fixtures, not all the objects or exact placements from the [Saboteur](https://wiki.toplinestudios.gg/wiki/Saboteur) and [Janitor](https://wiki.toplinestudios.gg/wiki/Janitor) references.
 
+## Perks
+
+Each guest equips one perk per faction before a match. At the main menu, **P** cycles the Town perk, **O** the Mafia perk and **I** the Veil perk. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
+
+| Faction | Perk | Effect |
+|---|---|---|
+| Town | Steady Pulse | When you're downed, the Doctor has 15s to reach you instead of 10s. |
+| Town | Sure Footing | Peels never slow you. |
+| Town | Calm Mind | Mirage fear builds on you at half the usual rate. |
+| Mafia | Long Reach | Your strike reaches 3.0m instead of 2.3m. |
+| Mafia | Overcharge | A blackout you trigger lasts 12s instead of 8s. |
+| Mafia, Veil | Clean Gloves | Doors, lockers and hazards you touch keep no handprints. |
+| Veil | Soft Soles | You leave no footprints for the Detective. |
+| Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
+
+Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
+
 ## Private LAN
 
 1. Use v0.14.0 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.

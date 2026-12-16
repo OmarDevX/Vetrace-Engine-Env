@@ -150,6 +150,9 @@ function Hud.table(self)
             button(actor, title, i<=#menu or i>=5)
         end
         write(self, "role", ("LOCAL GAME   /   "..(self.room_size or 6).." SEATS   /   "..(self.trial_mode~=false and "TRIALS" or "STANDARD")))
+        if self.perks and self.loadout then
+            evidence="PERKS  P / O / I   "..self.perks.loadout_line(self.loadout)
+        end
     else
         local player = round.players[1]
         write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
@@ -308,6 +311,8 @@ function Hud.lan_table(self, lan, view, seat)
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
     elseif phase=="reveal" then
         hint=self.rules.role_help[role] or "Learn your role before entering the map."
+        local perk=self.perks and view.perk and self.perks.summary(view.perk)
+        if perk then evidence="PERK   "..perk end
         action,enabled="Enter the map",lan.practice
     elseif phase=="discussion" or phase=="vote" then
         local me = view.players[seat]
