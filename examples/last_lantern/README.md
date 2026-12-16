@@ -60,6 +60,12 @@ players can see the pools from your light. EMP switches off all beams for its
 duration, but Witch and Mafia retain their baseline night vision. Detective
 night vision moved to **V**. All LAN players need this version.
 
+## v0.10.3 EMP blackout
+
+The blackout and feedback tint now cover the actual drawable viewport at
+any window size or display scale. This is a rendering-only patch; the LAN
+protocol remains compatible with v0.10.2.
+
 ## Private LAN
 
 1. Use v0.10.2 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.

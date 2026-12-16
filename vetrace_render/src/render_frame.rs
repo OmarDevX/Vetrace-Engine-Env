@@ -222,6 +222,7 @@ pub struct RenderScreenUiElement {
     pub rect: ScreenSpaceRect,
     pub kind: RenderScreenUiKind,
     pub style: RenderUiVisualStyle,
+    pub fill_viewport: bool,
 }
 
 #[cfg(feature = "egui_render")]

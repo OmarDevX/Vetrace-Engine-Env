@@ -204,6 +204,11 @@ impl Default for UIWorldSpace {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct UIScreenSpace;
 
+/// Stretch a screen-space panel/color rectangle across the actual drawable
+/// viewport. Authored pixel dimensions and rounded corners are not used.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct UIViewportFill;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UILabel {
     pub text: String,

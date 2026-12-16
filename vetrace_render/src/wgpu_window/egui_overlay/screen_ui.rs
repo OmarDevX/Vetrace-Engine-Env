@@ -15,16 +15,33 @@ impl WgpuRenderer {
             let center = Vec2::new(element.rect.anchor.x * width, element.rect.anchor.y * height) + element.rect.offset_px;
             let size_px = Self::ui_kind_size_px(&element.kind, element.rect.size_px).max(Vec2::splat(1.0));
             let min_px = center - size_px * 0.5;
-            let pos = egui::pos2(min_px.x / ppp, min_px.y / ppp);
-            let size = egui::vec2(size_px.x / ppp, size_px.y / ppp);
+            let (pos, size) = if element.fill_viewport {
+                (egui::Pos2::ZERO, egui::vec2(width / ppp, height / ppp))
+            } else {
+                (egui::pos2(min_px.x / ppp, min_px.y / ppp), egui::vec2(size_px.x / ppp, size_px.y / ppp))
+            };
 
             egui::Area::new(egui::Id::new(("vetrace_screen_ui", element.entity.0, element.slot)))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
+                .constrain(!element.fill_viewport)
+                .fade_in(!element.fill_viewport)
                 .interactable(false)
                 .show(ctx, |ui| {
                     ui.set_min_size(size);
-                    Self::draw_ui_kind(ui, &element.kind, size, frame, None, Some(element.style));
+                    if element.fill_viewport {
+                        let (rgb, alpha) = match &element.kind {
+                            crate::backend::RenderScreenUiKind::Panel { background, alpha, .. } => (*background, *alpha),
+                            crate::backend::RenderScreenUiKind::ColorRect { color, alpha, .. } => (*color, *alpha),
+                            _ => return,
+                        };
+                        // Paint square corners against the current surface, including
+                        // the very first frame after a resize or DPI change.
+                        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                        ui.painter().with_clip_rect(bounds).rect_filled(bounds, 0.0, Self::egui_color(rgb, alpha));
+                    } else {
+                        Self::draw_ui_kind(ui, &element.kind, size, frame, None, Some(element.style));
+                    }
                 });
         }
     }
@@ -168,6 +185,55 @@ impl WgpuRenderer {
             crate::backend::RenderScreenUiKind::TextEditor { size_px, .. } => *size_px,
             crate::backend::RenderScreenUiKind::List { size_px, .. } => *size_px,
             crate::backend::RenderScreenUiKind::ColorRect { size_px, .. } => *size_px,
+        }
+    }
+}
+
+#[cfg(all(test, feature = "egui_render"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viewport_fill_covers_new_drawable_size_and_has_no_rounded_corners() {
+        let mut engine = vetrace_core::Engine::new();
+        engine.spawn_actor("Blackout fixture")
+            .with(vetrace_ui::UIScreenSpace)
+            .with(vetrace_ui::UIViewportFill)
+            .with(crate::ScreenSpaceRect {
+                size_px: Vec2::new(1280.0, 720.0),
+                ..crate::ScreenSpaceRect::default()
+            })
+            .with(vetrace_ui::UIPanel {
+                background: Vec3::ZERO,
+                alpha: 1.0,
+                ..vetrace_ui::UIPanel::default()
+            })
+            .build();
+        let frame = crate::build_render_frame(&engine);
+        assert!(frame.screen_ui[0].fill_viewport);
+        assert_eq!(frame.screen_ui[0].rect.size_px, Vec2::new(1280.0, 720.0));
+        let ctx = egui::Context::default();
+
+        for (index, (drawable, ppp)) in [
+            ([1280, 720], 1.0),
+            ([1820, 1010], 1.0),
+            ([1536, 2048], 2.0),
+            ([750, 500], 1.25),
+        ].into_iter().enumerate() {
+            let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO,
+                egui::vec2(drawable[0] as f32 / ppp, drawable[1] as f32 / ppp));
+            let run = || ctx.run(egui::RawInput { screen_rect: Some(bounds), ..Default::default() },
+                |ctx| WgpuRenderer::render_screen_ui(ctx, &frame, drawable, ppp));
+            if index == 0 {
+                // egui sizes a newly introduced Area on an initial frame.
+                let _ = run();
+            }
+            let output = run();
+            assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Rect(r) => r.rect == bounds && clipped.clip_rect == bounds
+                    && r.rounding == egui::Rounding::ZERO && r.fill == egui::Color32::BLACK,
+                _ => false,
+            }), "blackout did not cover {drawable:?} at {ppp}x: {:?}", output.shapes);
         }
     }
 }

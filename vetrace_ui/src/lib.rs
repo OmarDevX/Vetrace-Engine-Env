@@ -36,6 +36,7 @@ impl Plugin for UiPlugin {
         engine.insert_resource(UiState::default());
         if let Some(cm) = engine.get_resource_mut::<ComponentManager>() {
             cm.register_reflected_named::<components::UIScreenSpace>("vetrace.ui.screen_space", "UI Screen Space", "UI");
+            cm.register_reflected_named::<components::UIViewportFill>("vetrace.ui.viewport_fill", "UI Viewport Fill", "UI");
             cm.register_reflected_named::<components::UIWorldSpace>("vetrace.ui.world_space", "UI World Space", "UI");
             cm.register_reflected_named::<components::UILabel>("vetrace.ui.label", "UI Label", "UI");
             cm.register_reflected_named::<components::UIPanel>("vetrace.ui.panel", "UI Panel", "UI");

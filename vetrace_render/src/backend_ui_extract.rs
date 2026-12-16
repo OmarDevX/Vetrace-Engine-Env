@@ -24,13 +24,17 @@ pub(super) fn push_screen_ui_elements(engine: &Engine, entity: Entity, rect: Scr
         .copied()
         .unwrap_or_default()
         .into();
+    let stretch = engine.raw_world().has::<vetrace_ui::UIViewportFill>(entity);
     for (slot, kind) in ui_kinds_for_entity(engine, entity, rect.size_px) {
+        let fill_viewport = stretch && matches!(kind,
+            RenderScreenUiKind::Panel { .. } | RenderScreenUiKind::ColorRect { .. });
         out.push(RenderScreenUiElement {
             entity,
             slot,
             rect: rect.clone(),
             kind,
             style,
+            fill_viewport,
         });
     }
 }
