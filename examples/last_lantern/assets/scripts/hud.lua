@@ -152,6 +152,7 @@ function Hud.table(self)
         write(self, "role", ("LOCAL GAME   /   "..(self.room_size or 6).." SEATS   /   "..(self.trial_mode~=false and "TRIALS" or "STANDARD")))
         if self.perks and self.loadout then
             evidence="PERKS  P / O / I   "..self.perks.loadout_line(self.loadout)
+            if self.profile then evidence=evidence.."   /   "..self.profile.credits.."c   /   B shop" end
         end
         if self.modifiers and self.modifier_set then
             write(self,"controls",self.modifiers.menu_line(self.modifier_set,self.modifier_cursor))
@@ -281,6 +282,48 @@ function Hud.address(self, mode, address, problem)
     button(self.skip, "Back", true)
 end
 
+-- Perk shop: today's offers on seats 1-3, the daily reward on seat 4.
+function Hud.shop(self)
+    Hud.field(self, false)
+    local P, perks, profile, day = self.progress, self.perks, self.profile, self.today
+    local offers = P.shop(perks, day)
+    local shop = self.shop
+    write(self, "phase", "PERK SHOP   /   " .. (day and "NEW OFFERS EVERY UTC DAY" or "NO CLOCK: DAILY RESET OFF"))
+    write(self, "heading", "Perk Shop")
+    write(self, "role", "CREDITS   " .. profile.credits .. "   /   DAILY STREAK   " .. (profile.streak or 0))
+    for i, actor in ipairs(self.seats) do
+        local id = offers[i]
+        if id then
+            local perk = perks.get(id)
+            local tag = P.owns(profile, id) and "OWNED" or (P.price(id) .. "c")
+            button(actor, i .. "   " .. perk.name .. "   " .. tag, true)
+        elseif i == #offers + 1 then
+            local amount = P.can_claim(profile, day) and P.daily_amount(profile, day)
+            button(actor, i .. "   " .. (amount and ("Daily reward  +" .. amount .. "c") or "Daily reward claimed"), amount ~= nil and amount ~= false)
+        else
+            button(actor, "—", false)
+        end
+    end
+    local picked = shop.picked and offers[shop.picked]
+    local perk = picked and perks.get(picked)
+    if perk then
+        local factions = {}
+        for _, faction in ipairs(perks.FACTIONS) do
+            if perk.factions[faction] then factions[#factions + 1] = faction end
+        end
+        write(self, "status", perk.name .. " (" .. table.concat(factions, " / ") .. "): " .. perk.text)
+    else
+        write(self, "status", "Earn credits by finishing matches: " .. P.MATCH_CREDITS .. " to play, +" .. P.WIN_CREDITS
+            .. " for a win, +" .. P.SURVIVE_CREDITS .. " for surviving.")
+    end
+    write(self, "hint", shop.notice or "Pick an offer to read it, then Enter to buy. Bought perks join your P / O / I loadout.")
+    write(self, "evidence", "PERKS  " .. perks.loadout_line(profile.loadout))
+    write(self, "controls", "1-" .. (#offers + 1) .. "  select     /     ENTER  buy or claim     /     B or ESC  back")
+    local enabled = picked ~= nil and not P.owns(profile, picked) and profile.credits >= P.price(picked)
+    button(self.action, picked and (P.owns(profile, picked) and "Owned" or ("Buy for " .. P.price(picked) .. "c")) or "Pick an offer", enabled)
+    button(self.skip, "Back", true)
+end
+
 function Hud.lan_table(self, lan, view, seat)
     Hud.field(self, false)
     local phase = view and view.phase or "lobby"
@@ -359,6 +402,7 @@ function Hud.lan_table(self, lan, view, seat)
         hint=view.judgement and "Choose a tied guest or press Space to pass." or "The Judge is deciding."
     elseif phase == "ended" then
         hint = (view.winner or "Unknown faction") .. " wins. The host can restart."
+        if lan.award then hint = hint .. "   +" .. lan.award .. " credits" end
         action = lan.mode == "host" and "Play again" or "Waiting for host"
         enabled = lan.mode == "host" and count >= (lan.practice and 1 or 2)
     else

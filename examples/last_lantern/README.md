@@ -89,7 +89,7 @@ protocol remains compatible with v0.10.2.
 
 ## Perks
 
-Each guest equips one perk per faction before a match. At the main menu, **P** cycles the Town perk, **O** the Mafia perk and **I** the Veil perk. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
+Each guest equips one owned perk per faction before a match (see the shop below). At the main menu, **P** cycles the Town perk, **O** the Mafia perk and **I** the Veil perk. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
 
 | Faction | Perk | Effect |
 |---|---|---|
@@ -105,6 +105,18 @@ Each guest equips one perk per faction before a match. At the main menu, **P** c
 | Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
 
 Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
+
+## Credits and the perk shop
+
+You start with one free perk per faction: Steady Pulse, Long Reach and Soft Soles. The rest are bought with credits and stay unlocked. **P / O / I** step only through perks you own.
+
+- **Earning:** each finished match pays 20 credits, +40 if your side won (or you won alone as the Jester), and +10 if you were still alive at the end. The amount shows on the end screen. Practice rounds pay too.
+- **Shop:** press **B** at the main menu. Three perks are on offer each UTC day (the same three all day), at 150, 350 or 600 credits. **1-3** picks an offer and shows what it does, **Enter** buys it, **B** or **Esc** goes back.
+- **Daily reward:** **4** in the shop claims 60 credits once per UTC day. Each consecutive day adds 15, up to 150 on the seventh day in a row; missing a day starts the streak over.
+
+Progress is saved on your own computer at `.vetrace/user/last_lantern/profile.json` inside the project folder, with your loadout. A damaged or hand-edited save is cleaned up when it loads. Nothing is checked by the host, so on LAN this is honour-system progression. Prices and payouts live in `assets/scripts/progress.lua`.
+
+Engine additions for this: scripts can read the wall clock with `Time.unix()` (seconds since the Unix epoch, UTC), and `RuntimeMode::Test` runtimes save to a fresh temporary folder instead of the project. `VetraceRuntime::builder(..).user_data_dir(path)` chooses the folder explicitly.
 
 ## Server modifiers
 

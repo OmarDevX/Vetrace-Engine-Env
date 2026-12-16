@@ -69,3 +69,6 @@ Thumbs.db
 # Generated browser package
 website/pkg/*
 !website/pkg/.gitkeep
+
+# Per-player Lua Storage saves
+**/.vetrace/user/

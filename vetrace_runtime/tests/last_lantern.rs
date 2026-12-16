@@ -22,6 +22,35 @@ fn launch_on(scene: Option<&str>) -> VetraceRuntime {
     runtime
 }
 
+/// A fresh save folder holding `profile` as Last Lantern's saved profile.
+fn save_folder(profile: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "last-lantern-profile-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("last_lantern")).unwrap();
+    std::fs::write(dir.join("last_lantern/profile.json"), profile).unwrap();
+    dir
+}
+
+fn launch_with_saves(dir: &Path) -> VetraceRuntime {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/last_lantern");
+    let mut project = VetraceProject::load(path).unwrap();
+    project.manifest_mut().runtime.main_scene = ProjectPath::new("assets/scenes/watch_room.vscene").unwrap();
+    let mut runtime = VetraceRuntime::builder(project)
+        .mode(RuntimeMode::Test)
+        .user_data_dir(dir)
+        .build()
+        .unwrap();
+    runtime.start().unwrap();
+    runtime.update(1.0 / 60.0).unwrap();
+    runtime
+}
+
 fn guest_actor(engine: &vetrace_core::Engine, id: usize) -> vetrace_core::Actor {
     let name = if cfg!(feature = "gltf") { format!("Guest rig {id}") } else { format!("Guest {id}") };
     engine.find_actor_by_name(&name).unwrap()
@@ -525,7 +554,8 @@ fn native_flashlight_follows_camera_and_emp_disables_it() {
 
 #[test]
 fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
-    let mut runtime=launch();
+    let saves=save_folder(r#"{"credits":0,"owned":{"overcharge":true}}"#);
+    let mut runtime=launch_with_saves(&saves);
     let menu=label(&runtime,"HUD evidence").to_owned();
     assert!(menu.contains("MAFIA Long Reach"), "{menu}");
     key(&mut runtime,"O");
@@ -555,4 +585,40 @@ fn modifiers_toggle_from_the_menu() {
     assert!(line.contains("+Long Night") && line.contains("[+Sudden Death]"), "{line}");
     key(&mut runtime,"U");
     assert!(label(&runtime,"HUD controls").contains("[Sudden Death]"));
+}
+
+#[test]
+fn locked_perks_stay_unequipped_on_a_fresh_profile() {
+    let mut runtime=launch();
+    let menu=label(&runtime,"HUD evidence").to_owned();
+    assert!(menu.contains("MAFIA Long Reach") && menu.contains("VEIL Soft Soles") && menu.contains("0c"), "{menu}");
+    key(&mut runtime,"O");
+    assert!(label(&runtime,"HUD evidence").contains("MAFIA Long Reach"), "only the starter is owned");
+}
+
+#[test]
+fn shop_claims_the_daily_reward_buys_a_perk_and_saves() {
+    let saves=save_folder(r#"{"credits":1000}"#);
+    let mut runtime=launch_with_saves(&saves);
+    key(&mut runtime,"B");
+    assert_eq!(label(&runtime,"HUD heading"), "Perk Shop");
+    assert!(label(&runtime,"HUD role").contains("CREDITS   1000"), "{}", label(&runtime,"HUD role"));
+    key(&mut runtime,"Digit4");
+    assert!(label(&runtime,"HUD hint").contains("Daily reward: +60"), "{}", label(&runtime,"HUD hint"));
+    assert!(label(&runtime,"HUD role").contains("CREDITS   1060"));
+    key(&mut runtime,"Digit4");
+    assert!(label(&runtime,"HUD hint").contains("already claimed"));
+    key(&mut runtime,"Digit1");
+    let offer={
+        let engine=runtime.engine();
+        let seat=engine.find_actor_by_name("Seat 1").unwrap();
+        seat.get_component::<UIButton>(engine).unwrap().text.clone()
+    };
+    key(&mut runtime,"Enter");
+    assert!(label(&runtime,"HUD hint").starts_with("Bought "), "{} / {offer}", label(&runtime,"HUD hint"));
+    let saved=std::fs::read_to_string(saves.join("last_lantern/profile.json")).unwrap();
+    assert!(saved.contains("\"claimed_day\"") && !saved.contains("\"credits\": 1060"), "{saved}");
+    key(&mut runtime,"B");
+    assert_eq!(label(&runtime,"HUD heading"), "Take a seat.");
+    let _ = std::fs::remove_dir_all(saves);
 }

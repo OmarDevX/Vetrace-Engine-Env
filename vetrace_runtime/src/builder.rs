@@ -55,6 +55,11 @@ impl VetraceRuntimeBuilder {
         self
     }
 
+    pub fn user_data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.config.user_data_dir = Some(dir.into());
+        self
+    }
+
     pub fn add_plugin<P: Plugin + 'static>(mut self, plugin: P) -> Self {
         self.extra_plugins.push(Box::new(plugin));
         self
@@ -74,7 +79,11 @@ impl VetraceRuntimeBuilder {
         let mut engine = vetrace_core::Engine::new();
         install_project_resources(&mut engine, &self.project, &self.config);
         engine.insert_resource(RuntimeProject(self.project.clone()));
-        engine.insert_resource(vetrace_scripting_lua::LuaProjectContext::new(self.project.clone()));
+        let mut lua_context = vetrace_scripting_lua::LuaProjectContext::new(self.project.clone());
+        if let Some(dir) = user_data_dir(&self.config) {
+            lua_context = lua_context.with_user_root(dir);
+        }
+        engine.insert_resource(lua_context);
         engine.insert_resource(RuntimeCapabilities::compiled());
         engine.insert_resource(RuntimeStatus::new(self.config.mode));
         if !engine.contains_resource::<FixedTime>() {
@@ -95,6 +104,27 @@ impl VetraceRuntimeBuilder {
             app_builder.build(app),
         ))
     }
+}
+
+/// Test runtimes never touch the project's saves: each gets its own empty folder.
+fn user_data_dir(config: &RuntimeConfig) -> Option<std::path::PathBuf> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    if let Some(dir) = &config.user_data_dir {
+        return Some(dir.clone());
+    }
+    if config.mode != RuntimeMode::Test {
+        return None;
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some(std::env::temp_dir().join(format!(
+        "vetrace-test-storage-{}-{nanos}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )))
 }
 
 pub trait VetraceProjectRuntimeExt {

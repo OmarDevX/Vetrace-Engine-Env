@@ -62,9 +62,14 @@ impl RuntimeApp {
             Ok(project) => {
                 apply_project_render_settings(engine, &project, RuntimeMode::EditorPreview);
                 engine.insert_resource(RuntimeProject(project.clone()));
-                engine.insert_resource(vetrace_scripting_lua::LuaProjectContext::new(
-                    project.clone(),
-                ));
+                let previous = engine
+                    .get_resource::<vetrace_scripting_lua::LuaProjectContext>()
+                    .and_then(|context| context.user_root_override().cloned());
+                let mut context = vetrace_scripting_lua::LuaProjectContext::new(project.clone());
+                if let Some(root) = previous {
+                    context = context.with_user_root(root);
+                }
+                engine.insert_resource(context);
                 self.project = project;
                 eprintln!(
                     "vetrace-runtime: refreshed saved project rendering settings in editor preview"
