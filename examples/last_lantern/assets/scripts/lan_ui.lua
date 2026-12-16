@@ -5,21 +5,6 @@ local function dir(plus, minus)
     return (Input.key_down(plus) and 1 or 0) - (Input.key_down(minus) and 1 or 0)
 end
 
-function LanUI.settings(self, with_buttons)
-    local fewer=Input.key_pressed("Minus") or (with_buttons and UI.button(self.seats[1]).clicked)
-    local more=Input.key_pressed("Equal") or (with_buttons and UI.button(self.seats[2]).clicked)
-    local delta=(more and 1 or 0)-(fewer and 1 or 0)
-    self.room_size=math.max(6,math.min(self.rules.MAX_SEATS,(self.room_size or 6)+delta))
-    if Input.key_pressed("K") or (with_buttons and UI.button(self.seats[3]).clicked) then
-        self.trial_mode=self.trial_mode==false
-    end
-end
-
-function LanUI.address(self, mode)
-    self.join = {mode = mode, address = "", problem = nil}
-    self.hud.address(self, self.join.mode, "", nil)
-end
-
 local function open(self, form)
     local protocol = Modules.require("assets/scripts/lan_session.lua")
     local match = Modules.require("assets/scripts/lan_match.lua")
@@ -76,26 +61,13 @@ function LanUI.practice(self,role)
     self.hud.lan_table(self,self.lan,view,1)
 end
 
-function LanUI.address_update(self)
-    local form = self.join
-    if Input.key_pressed("Escape") or UI.button(self.skip).clicked then
-        self.join = nil
-        return false
-    end
-    if form.mode=="host" then LanUI.settings(self,true) end
-    local typed = Input.text_input():gsub("[^%d%.:]", "")
-    if typed ~= "" then form.address = (form.address .. typed):sub(1, 21); form.problem = nil end
-    if Input.key_pressed("Backspace") then form.address = form.address:sub(1, -2); form.problem = nil end
-    if Input.key_pressed("Enter") or UI.button(self.action).clicked then
-        local lan, err = open(self, form)
-        if lan then
-            self.join, self.lan = nil, lan
-            self.hud.lan_table(self, lan, nil, nil)
-            return true
-        end
-        form.problem = "Couldn’t open LAN: " .. tostring(err):sub(1, 105)
-    end
-    self.hud.address(self, form.mode, form.address, form.problem)
+-- Open a LAN lobby (host) or connect to one (join). Returns true, or false
+-- and a short reason the menu can show.
+function LanUI.connect(self, mode, address)
+    local lan, err = open(self, { mode = mode, address = address or "" })
+    if not lan then return false, "Couldn't open LAN: " .. tostring(err):sub(1, 105) end
+    self.lan = lan
+    self.hud.lan_table(self, lan, nil, nil)
     return true
 end
 

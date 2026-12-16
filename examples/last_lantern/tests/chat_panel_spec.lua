@@ -1,6 +1,5 @@
 dofile("tests/modules.lua")
 local Panel=dofile("assets/scripts/chat_panel.lua")
-local setup=dofile("assets/scripts/lan_ui.lua")
 local keys,text,wheel,click={},"",0,nil
 local cursor
 Input={key_pressed=function(k) return keys[k] end,text_input=function() return text end,
@@ -49,17 +48,4 @@ assert(step() and not w.buttons.realm.button.enabled and w.labels[1].text=="Some
 assert(step("Escape") and cursor==true and w.shell.alpha==0)
 assert(not step() and not w.buttons.here.button.enabled)
 
-local cfg={rules={MAX_SEATS=20},seats={"minus","plus","rules"}}
-keys={Minus=true}
-setup.settings(cfg)
-assert(cfg.room_size==6)
-keys={Equal=true}
-for i=1,10 do setup.settings(cfg) end
-assert(cfg.room_size==16)
-for i=1,10 do setup.settings(cfg) end
-assert(cfg.room_size==20)
-keys,click={},"minus"; setup.settings(cfg,true)
-assert(cfg.room_size==19)
-click="rules"; setup.settings(cfg,true)
-assert(cfg.trial_mode==false)
-print("Chat tabs, wheel scrollback, read-only state, safe drafts, epoch reset and per-seat setup passed")
+print("Chat tabs, wheel scrollback, read-only state, safe drafts and epoch reset passed")

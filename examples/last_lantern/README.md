@@ -12,7 +12,7 @@ cargo run --release --locked -p vetrace_player --no-default-features --features 
 
 To switch maps directly from the checkout, add `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.
 
-- **Tab** cycles the role picker. **1–4** selects the displayed role; **R** plays Tracker. The Veil and object pages start offline practice with the chosen role and bots. **Enter** deals a random solo role. **− / +** sets any room size from 6 to 20. The host setup also has clickable seat controls. **K** switches between Trials and Standard.
+- The main menu lists **Play** (a random role with bots), **Practice a role**, **Host LAN game**, **Join LAN game**, **Loadout**, **Perk shop** and **Match rules**. Click an entry, or use **↑ / ↓** (or **W / S**) and **Enter**; **Esc** goes back. **Practice a role** shows every role, coloured by faction, with a short brief. **Match rules** sets the room size (6 to 20), Trials or Standard, and the modifiers. The rail's footer shows the current rules and your credits, and toggles sound and performance mode.
 - **WASD** moves. **Mouse** or **arrows** look. **Esc** releases the pointer; click to recapture it. **M** toggles sound effects.
 - The first pre-night window lasts **15 seconds**, and later ones last **10 seconds**. The baseline night is **90 seconds**; an accepted Mafia strike cuts the remaining night to at most **15 seconds**. Mafia and Veil see the night clock. Only in offline practice, **Enter** can advance the pre-night, report-recap, and discussion stages for testing.
 - As **Mafia**, press **G** at night for one **8-second EMP**. Living Mafia and Witch retain normal vision. Everyone else is temporarily blinded, though a Detective can still read tracks in night vision. Get close and aim at a guest; **E** or **left click** strikes with or without the EMP. An unblocked target goes down immediately. Dawn only gives details for reported bodies.
@@ -70,7 +70,7 @@ protocol remains compatible with v0.10.2.
 
 - **Trials** (default): discussion → one nomination per voter → a 20-second trial for the leading nominee. Press **T** to discuss or give a defense and **Y**/**Enter** for guilty or **N** to spare. The accused, eliminated players, and suppressed ballots cannot vote. Only the final counts are public. Ties and no votes spare the accused. **Standard** uses the original single-stage vote.
 - In Trials, a Mafia attack disables Skip at the following nomination; if there was no attack, the usual more-than-five-living limit applies. This follows the concept described in the Topline community wiki's [Blood Demands a Trial modifier](https://wiki.toplinestudios.gg/wiki/Modifiers#Blood_Demands_a_Trial); stage length, threshold, dealing and bot behavior are local rules, not verified Roblox parity.
-- The larger rooms deal multiple Mafia. The team shares one EMP and one attack each night. **F8** opens private Mafia or Veil chat for eligible players. Set any room size at the main menu to practice offline. After you have locked an offline trial nomination, **Enter** advances the timer for testing.
+- The larger rooms deal multiple Mafia. The team shares one EMP and one attack each night. **F8** opens private Mafia or Veil chat for eligible players. Set any room size under **Match rules** to practice offline. After you have locked an offline trial nomination, **Enter** advances the timer for testing.
 
 ## v0.12 Tabbed chat
 
@@ -89,6 +89,8 @@ protocol remains compatible with v0.10.2.
 
 ## v0.15 Scans, closets, and door corruption
 
+- **Main menu:** a new title screen. A rail on the left holds the title and the menu; sub-screens open in a card on the right, with the table scene behind them. Practice shows every role as a faction-coloured button with its brief, the loadout and shop are perk grids, and match rules and LAN setup have their own screens. The old single console and its letter shortcuts are gone.
+
 - **Detective:** footprints are tinted by age: bright cyan when brand-new, paler when recent, dim blue when old. A finished trail scan turns that print red for you and starts a private **10-second pointer** in the hint line to the owner's current position ("Mara is ahead-left, 7m"). It ends early if they die. Three trail scans a night, as before.
 - **Closets:** every arena has two walk-in closets as well as its doors and lockers. A closet hides one guest, like a locker; the Saboteur can lock it from outside and the Janitor can open it again.
 - **Saboteur corruption:** only door locks add corruption. A door's first lock each night is worth 15% divided by the map's doors, between **0.5%** and **2%** (2% on the current two-door arenas), and door locks add at most **15%** a night. Locking lockers and closets traps their occupant but adds nothing. A Janitor's unlock takes the credit back.
@@ -96,7 +98,7 @@ protocol remains compatible with v0.10.2.
 
 ## Perks
 
-Each guest equips one owned perk per faction before a match (see the shop below). At the main menu, **P** cycles the Town perk, **O** the Mafia perk and **I** the Veil perk. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
+Each guest equips one owned perk per faction before a match (see the shop below). Open **Loadout** on the main menu and click a perk to equip it; each row is one faction. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
 
 | Faction | Perk | Effect |
 |---|---|---|
@@ -115,11 +117,11 @@ Perk names and values are Last Lantern's own. Values live in `assets/scripts/per
 
 ## Credits and the perk shop
 
-You start with one free perk per faction: Steady Pulse, Long Reach and Soft Soles. The rest are bought with credits and stay unlocked. **P / O / I** step only through perks you own.
+You start with one free perk per faction: Steady Pulse, Long Reach and Soft Soles. The rest are bought with credits and stay unlocked. Perks you don't own show their price in the loadout and can't be equipped.
 
 - **Earning:** each finished match pays 20 credits, +40 if your side won (or you won alone as the Jester), and +10 if you were still alive at the end. The amount shows on the end screen. Practice rounds pay too.
-- **Shop:** press **B** at the main menu. Three perks are on offer each UTC day (the same three all day), at 150, 350 or 600 credits. **1-3** picks an offer and shows what it does, **Enter** buys it, **B** or **Esc** goes back.
-- **Daily reward:** **4** in the shop claims 60 credits once per UTC day. Each consecutive day adds 15, up to 150 on the seventh day in a row; missing a day starts the streak over.
+- **Shop:** open **Perk shop** on the main menu. Three perks are on offer each UTC day (the same three all day), at 150, 350 or 600 credits. Click an offer to read it, then **Buy** (or **Enter**); **Esc** goes back.
+- **Daily reward:** the fourth button in the shop claims 60 credits once per UTC day. Each consecutive day adds 15, up to 150 on the seventh day in a row; missing a day starts the streak over.
 
 Progress is saved on your own computer at `.vetrace/user/last_lantern/profile.json` inside the project folder, with your loadout. A damaged or hand-edited save is cleaned up when it loads. Nothing is checked by the host, so on LAN this is honour-system progression. Prices and payouts live in `assets/scripts/progress.lua`.
 
@@ -127,7 +129,7 @@ This uses the engine's `Time.unix()` clock and `Storage`; see the [Lua standard 
 
 ## Server modifiers
 
-The host picks optional rule twists at the main menu before hosting or practising: **J** moves the cursor, **U** toggles the highlighted modifier. Active modifiers show on the lobby line for every guest; joining guests can't change them. **K** still toggles Trials separately.
+The host picks optional rule twists under **Match rules** before hosting or practising: click a modifier to switch it on or off (hover to read it). Active modifiers show on the lobby line for every guest; joining guests can't change them.
 
 | Modifier | Effect |
 |---|---|
@@ -151,8 +153,8 @@ Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hea
 
 ## Private LAN
 
-1. Use the same build on every machine (older builds use a different LAN protocol version and simply won't see each other) and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
-2. On each guest, press **6** and enter the host address displayed in the lobby.
+1. Use the same build on every machine (older builds use a different LAN protocol version and simply won't see each other) and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, open **Host LAN game**, type the host computer’s private IPv4 address and port, then press **Open lobby** (or **Enter**). The top row sets seats and the vote style. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+2. On each guest, open **Join LAN game**, type the host address displayed in the lobby and press **Connect**.
 3. The host can start with two humans and up to the selected room capacity (any size from 6 to 20). The game fills the rest with bots and deals hidden roles. **T** opens public chat at dawn, discussion, nomination and trial. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
 
 Use only a trusted network. The preview uses private IPv4 UDP, with no public matchmaking, login, encryption, or NAT traversal. Don’t forward its port to the internet. If your firewall blocks the connection, allow the selected UDP port on the trusted network only.
@@ -176,7 +178,7 @@ Generated content is rebuilt by Lua scripts in `tools/`, run headless by the eng
 
 | Command | Rebuilds |
 |---|---|
-| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel and the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`). Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel, the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`) and the main menu widgets. Each step is also its own script. |
 | `vetrace-tool run examples/last_lantern tools/build_midnight_mall_collision.lua` | `assets/maps/midnight_mall.json` (obstacles from the mall GLB, plus patrol routes, zones and seats) |
 | `vetrace-tool run examples/last_lantern tools/generate_audio.lua [out_dir] [cue...]` | The ten procedural sound cues in `assets/audio` |
 | `vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout` | `assets/characters/guest-N.glb` from the KayKit pack |

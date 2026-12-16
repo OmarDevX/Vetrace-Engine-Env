@@ -1,4 +1,4 @@
-local Hud = {}
+local Hud = { VERSION = "0.15.0" }
 local LABEL, BUTTON = "vetrace.ui.label", "vetrace.ui.button"
 local PANEL = "vetrace.ui.panel"
 local function role_name(role) return role=="Town" and "Civilian" or role end
@@ -33,14 +33,6 @@ local function hide_button(actor, hidden)
     style.shadow_alpha = hidden and 0 or 0.3
 end
 
-function Hud.menu(self)
-    if self.role_page==1 then return self.rules.advanced_roles end
-    if self.role_page==2 then return self.rules.realm_roles end
-    if self.role_page==3 then return {table.unpack(self.rules.extra_roles,1,4)} end
-    if self.role_page==4 then return {table.unpack(self.rules.extra_roles,5,6)} end
-    return self.rules.roles
-end
-
 function Hud.ready(self)
     self.seats, self.labels, self.table_widgets = {}, {}, {}
     for index = 1, #self.rules.guests do
@@ -66,7 +58,11 @@ function Hud.ready(self)
     self.peel_actors={}
     for i=1,4 do self.peel_actors[i]={actor=Hud.actor("Banana peel "..i)} end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.14.0"
+    self.top_panel = Hud.component(Hud.actor("Top rail"), PANEL)
+    self.top_style = Hud.component(Hud.actor("Top rail"), "vetrace.ui.visual_style")
+    self.brand = Hud.component(Hud.actor("HUD brand"),LABEL)
+    self.brand_text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V" .. Hud.VERSION
+    self.brand.text = self.brand_text
 end
 
 function Hud.props(self,field,illusion,peels)
@@ -107,7 +103,26 @@ function Hud.props(self,field,illusion,peels)
     self.illusion_actor:set_translation(ghost and ghost.x or 0,ghost and .8 or -45,ghost and ghost.z or 0)
 end
 
+local function chrome(self, on)
+    self.top_panel.alpha = on and 0.96 or 0
+    self.top_style.border_alpha = on and 0.5 or 0
+    self.top_style.shadow_alpha = on and 0.3 or 0
+    if self.brand.text ~= (on and self.brand_text or "") then self.brand.text = on and self.brand_text or "" end
+end
+
+-- Hide every match widget while the main menu is up.
+function Hud.hidden(self)
+    Hud.field(self, true)
+    self.field_panel.alpha = 0
+    for _, name in ipairs({ "phase", "field clock", "field status", "field target", "crosshair", "blackout" }) do
+        write(self, name, "")
+    end
+    self.black_panel.alpha, self.tint_panel.alpha = 0, 0
+    chrome(self, false)
+end
+
 function Hud.field(self, on)
+    chrome(self, true)
     for _, actor in ipairs(self.table_widgets) do hide_button(actor, on) end
     self.table_panel.alpha = on and 0 or 0.96
     self.table_style.border_alpha = on and 0 or 0.5
@@ -131,33 +146,14 @@ function Hud.table(self)
     Hud.field(self, false)
     local round = self.round
     local phase = round and round.phase
-    write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "OFFLINE PLAYTEST   /   09")
+    write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "")
     write(self, "heading", phase and headings[phase] or "Take a seat.")
     write(self, "status", round and round.summary or "Pick a role or take a random seat. Use − / + to size the room, or K to change the rules.")
     write(self, "controls", "1-6  select seat     /     ENTER  confirm     /     SPACE  pass")
     local hint, evidence = "", ""
     local action, skip = "Deal random role", "—"
     local action_enabled, skip_enabled, valid = true, false, {}
-    if not round then
-        hint = (({[0]="CLASSIC ROLES","MEETING ROLES","REALM ROLES","VEIL PRACTICE","OBJECT PRACTICE"})[self.role_page or 0]) ..
-            "  /  Tab role pages  /  R Tracker  /  M sound  /  F9 "
-            ..(self.graphics_baseline and "restore quality" or "performance mode")
-        skip, skip_enabled = "Play Tracker", true
-        for i, actor in ipairs(self.seats) do
-            local menu=Hud.menu(self)
-            local title = i <= #menu and (i .. "   " .. role_name(menu[i]))
-                or ((i==5 and "5   Host LAN") or (i==6 and "6   Join LAN") or "—")
-            button(actor, title, i<=#menu or i>=5)
-        end
-        write(self, "role", ("LOCAL GAME   /   "..(self.room_size or 6).." SEATS   /   "..(self.trial_mode~=false and "TRIALS" or "STANDARD")))
-        if self.perks and self.loadout then
-            evidence="PERKS  P / O / I   "..self.perks.loadout_line(self.loadout)
-            if self.profile then evidence=evidence.."   /   "..self.profile.credits.."c   /   B shop" end
-        end
-        if self.modifiers and self.modifier_set then
-            write(self,"controls",self.modifiers.menu_line(self.modifier_set,self.modifier_cursor))
-        end
-    else
+    if round then
         local player = round.players[1]
         write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
         for _, id in ipairs(phase=="judgement" and round.judge_targets or round:targets(1,phase)) do valid[id] = true end
@@ -258,72 +254,6 @@ function Hud.terror(self,tier,time)
     self.last_tint_color=nil
 end
 
-function Hud.address(self, mode, address, problem)
-    Hud.field(self, false)
-    write(self, "phase", "PRIVATE LAN   /   SETUP")
-    write(self, "role", "TRUSTED LOCAL NETWORK ONLY")
-    write(self, "heading", mode == "host" and "Host a LAN match" or "Join a LAN match")
-    write(self, "status", "Address: " .. (address == "" and "127.0.0.1:28842 (default)" or address) .. "  |")
-    write(self, "hint", problem or (mode == "host"
-        and "Use this PC’s private IPv4 and a port. 127.0.0.1 is for this PC only."
-        or "Use the address shown on the host’s lobby. IPv4 addresses only."))
-    write(self, "evidence", mode=="host" and ((self.room_size or 6).." seats (6–20)   /   K: "..
-        (self.trial_mode~=false and "Trials" or "Standard").."   /   Example: 192.168.1.25:28842")
-        or "Example: 192.168.1.25:28842")
-    write(self, "controls", "TYPE  address   /   BACKSPACE  delete   /   ENTER  connect   /   ESC  back")
-    for _, seat in ipairs(self.seats) do button(seat, "—", false) end
-    if mode=="host" then
-        local n=self.room_size or 6
-        button(self.seats[1],"−  Remove seat",n>6)
-        button(self.seats[2],"+  Add seat",n<self.rules.MAX_SEATS)
-        button(self.seats[3],self.trial_mode~=false and "K   Trials" or "K   Standard",true)
-    end
-    button(self.action, mode == "host" and "Open lobby" or "Connect", true)
-    button(self.skip, "Back", true)
-end
-
--- Perk shop: today's offers on seats 1-3, the daily reward on seat 4.
-function Hud.shop(self)
-    Hud.field(self, false)
-    local P, perks, profile, day = self.progress, self.perks, self.profile, self.today
-    local offers = P.shop(perks, day)
-    local shop = self.shop
-    write(self, "phase", "PERK SHOP   /   " .. (day and "NEW OFFERS EVERY UTC DAY" or "NO CLOCK: DAILY RESET OFF"))
-    write(self, "heading", "Perk Shop")
-    write(self, "role", "CREDITS   " .. profile.credits .. "   /   DAILY STREAK   " .. (profile.streak or 0))
-    for i, actor in ipairs(self.seats) do
-        local id = offers[i]
-        if id then
-            local perk = perks.get(id)
-            local tag = P.owns(profile, id) and "OWNED" or (P.price(id) .. "c")
-            button(actor, i .. "   " .. perk.name .. "   " .. tag, true)
-        elseif i == #offers + 1 then
-            local amount = P.can_claim(profile, day) and P.daily_amount(profile, day)
-            button(actor, i .. "   " .. (amount and ("Daily reward  +" .. amount .. "c") or "Daily reward claimed"), amount ~= nil and amount ~= false)
-        else
-            button(actor, "—", false)
-        end
-    end
-    local picked = shop.picked and offers[shop.picked]
-    local perk = picked and perks.get(picked)
-    if perk then
-        local factions = {}
-        for _, faction in ipairs(perks.FACTIONS) do
-            if perk.factions[faction] then factions[#factions + 1] = faction end
-        end
-        write(self, "status", perk.name .. " (" .. table.concat(factions, " / ") .. "): " .. perk.text)
-    else
-        write(self, "status", "Earn credits by finishing matches: " .. P.MATCH_CREDITS .. " to play, +" .. P.WIN_CREDITS
-            .. " for a win, +" .. P.SURVIVE_CREDITS .. " for surviving.")
-    end
-    write(self, "hint", shop.notice or "Pick an offer to read it, then Enter to buy. Bought perks join your P / O / I loadout.")
-    write(self, "evidence", "PERKS  " .. perks.loadout_line(profile.loadout))
-    write(self, "controls", "1-" .. (#offers + 1) .. "  select     /     ENTER  buy or claim     /     B or ESC  back")
-    local enabled = picked ~= nil and not P.owns(profile, picked) and profile.credits >= P.price(picked)
-    button(self.action, picked and (P.owns(profile, picked) and "Owned" or ("Buy for " .. P.price(picked) .. "c")) or "Pick an offer", enabled)
-    button(self.skip, "Back", true)
-end
-
 function Hud.lan_table(self, lan, view, seat)
     Hud.field(self, false)
     local phase = view and view.phase or "lobby"
@@ -351,7 +281,7 @@ function Hud.lan_table(self, lan, view, seat)
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Everyone needs v0.14.0."
+            hint = "Waiting for the LAN host. Everyone needs v"..Hud.VERSION.."."
         end
         if view then
             headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD")

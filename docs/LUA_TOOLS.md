@@ -64,6 +64,29 @@ tool twice leaves the scene unchanged. A project can then keep a test that
 runs its tools on a copy and compares the result with the committed assets;
 Last Lantern does this in `vetrace_runtime/tests/last_lantern.rs`.
 
+## Screen-space UI
+
+`vetrace/tools/ui.lua` builds UI nodes from pixel rects on a 1280x720 design
+viewport, measured from the anchor's corner (`{ 0, 0 }` is top-left):
+
+```lua
+local Ui = Modules.require("vetrace/tools/ui.lua")
+local ui = Ui.builder("my-game/menu/", { anchor = { 0, 0 }, z = 60 })
+local nodes = {
+    ui:panel("Menu card", { 500, 60, 740, 600 }, { background = { .05, .06, .07 } }),
+    ui:label("Menu title", { 530, 96, 680, 40 }, { font_size = 30 }),
+    ui:button("Menu play", { 56, 290, 320, 42 }, { color = { .35, .2, .11 } }),
+}
+Edit.replace_roots(doc, Edit.named("Menu "), nodes, "end")
+```
+
+`builder(prefix, defaults)` sets the id namespace and default options
+(`anchor`, `z`, `font_size`, `text_color`, `border_color`, `corner_radius`).
+`panel`, `label` and `button` take a name, a `{ x, y, width, height }` rect
+and options. Widgets start hidden unless `visible = true`; show them at
+runtime with `vetrace/ui/widgets.lua`. Last Lantern's main menu is built with
+`tools/add_main_menu.lua`.
+
 ## From Rust
 
 `vetrace_scripting_lua::tool::run(root, script, args)` runs a tool and
