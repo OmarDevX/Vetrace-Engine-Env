@@ -3,6 +3,7 @@ local Veil = {
     MAX_ENERGY = 100, COST = 30, RECHARGE = 6, COOLDOWN = 4,
     MAX_FEAR = 100, FEAR_PER_CAST = 35, DECAY = 3, GRACE = 12,
     SUPPRESSION = 5, DECOY_SECONDS = 5,
+    CALM_MIND = .5, -- fear multiplier for targets with the Calm Mind perk (perks.lua)
 }
 
 function Veil.new(audited)
@@ -50,7 +51,9 @@ function Veil.cast(state, actor_id, target_id, players, positions, rng)
     }
     state.targets[target_id] = effect
     local before = stage(effect.fear,state.audited)
-    effect.fear = math.min(Veil.MAX_FEAR, effect.fear + (state.audited and (target.role=="Doctor" and 50 or 25) or Veil.FEAR_PER_CAST))
+    local gain = state.audited and (target.role=="Doctor" and 50 or 25) or Veil.FEAR_PER_CAST
+    if target.perk == "calm_mind" then gain = gain * Veil.CALM_MIND end
+    effect.fear = math.min(Veil.MAX_FEAR, effect.fear + gain)
     effect.decay_at = state.now + Veil.GRACE
     local after = stage(effect.fear,state.audited)
     if before == 0 and after >= 1 then

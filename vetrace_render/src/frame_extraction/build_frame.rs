@@ -105,6 +105,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
 #[cfg(all(test, feature = "render_2d"))]
 mod tests {
     use super::*;
+    use crate::{Render2dPlugin, RenderPlugin};
     use glam::{Quat, Vec2, Vec3};
     use vetrace_core::{Plugin, Transform};
 

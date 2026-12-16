@@ -38,10 +38,12 @@ local function open(self, form)
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
-            flow=self.flow,bodies=self.bodies,forensics=self.forensics,
+            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,ranged=self.ranged,modifier_rules=self.modifiers,modifier_set=self.modifier_set,
             world=self.world_objects,world_layout=self.world_layout[self.map_id],object_field=self.object_field,banana=self.banana_traps,
         })
     end
+    lan.loadout=self.loadout
+    if lan.game and self.loadout then lan.game.loadouts[1]=self.loadout end
     if form.practice then
         lan.link={address="offline practice",update=function() return true end,
             publish=function() return true end,close=function() return true end}
@@ -171,6 +173,8 @@ local function change_view(self, lan, view, seat)
     lan.world_rows=nil
     lan.page=view and view.trial_target and math.floor((view.trial_target-1)/6) or 0
     if phase~="night" then lan.last_report,lan.report_toast=0,nil end
+    -- Each night starts a fresh shot serial, so forget the last one heard.
+    if phase=="night" then lan.last_gunshot=nil end
     if field and not lan.field then
         local own = view.players[seat]
         lan.client_yaw, lan.client_pitch, lan.paused = own.yaw or 0, -.05, false
@@ -258,6 +262,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local emp_sighted = own.alive and (view.role=="Mafia" or view.role=="Witch")
     local blind = not realm.isolated and night and view.emp_active and not emp_sighted
     local range = (view.role == "Mafia" or view.role == "Doctor") and lan.match.RANGE or 4.2
+    if view.role=="Mafia" and view.perk=="long_reach" then range=self.perks.LONG_REACH_RANGE end
     local object_press=controls and not hiding and Input.key_pressed("X")
     local banana_press=controls and not hiding and night and view.role=="Saboteur" and Input.key_pressed("R")
 
@@ -265,10 +270,17 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         or (view.role=="Witch" and Input.key_pressed("T"))
         or (view.role == "Mafia" and Input.mouse_button_pressed("Left")))
     local activate = controls and night and view.role == "Mafia" and Input.key_pressed("G")
+    local aim_press = controls and night and view.role=="Mafia" and own.alive and not own.downed
+        and not hiding and not realm.isolated and Input.key_pressed("Q")
     local forward,strafe=0,0
     if controls and not hiding then forward,strafe=dir("W","S"),dir("D","A") end
     local can_move=own.alive and not own.downed and not realm.isolated and not hiding
-    local lamp_press=can_move and controls and not view.emp_active and Input.key_pressed("F")
+    local crawling=own.alive and own.downed and not realm.isolated and not hiding
+    if own.downed then lan.lamp_on=false end
+    local batteries_dead=false
+    for _,id in ipairs(view.modifiers or {}) do if id=="dead_batteries" then batteries_dead=true end end
+    if batteries_dead then lan.lamp_on=false end
+    local lamp_press=can_move and controls and not view.emp_active and not batteries_dead and Input.key_pressed("F")
     if lamp_press then lan.lamp_on=not lan.lamp_on end
     local report_press=controls and Input.key_pressed("B")
     local instant=lamp_press or confirm or report_press or activate or object_press or banana_press or (controls and Input.key_pressed("T"))
@@ -277,7 +289,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local poses, camera=view.players,own
     local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe,
         lamp=lan.lamp_on==true,pitch=lan.client_pitch}
-    if can_move and (lan.mode=="host" or lan.move_in<=1e-7 or instant
+    if (can_move or crawling) and (lan.mode=="host" or lan.move_in<=1e-7 or instant
         or forward~=lan.move_forward or strafe~=lan.move_strafe) then
         if lan.mode=="join" then net_input.move_id=api.command(lan.motion,lan.time-dt) end
         send(lan,seat,"move",nil,net_input)
@@ -289,9 +301,16 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         poses=api.presentation(lan.motion,view,lan.time)
         camera=api.predict(lan.motion,lan.map_field,view,own,lan.time,dt,{
             yaw=lan.client_yaw,forward=forward,strafe=strafe,speed=view.move_speed or 1,
-            spots=view.field and view.field.spots},can_move)
+            spots=view.field and view.field.spots},can_move or crawling)
     end
     local target=not hiding and not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
+    if aim_press then
+        if view.aim then send(lan,seat,"aim")
+        else
+            local far=local_target(self,lan,view,seat,self.ranged.RANGE,camera,poses)
+            if far then send(lan,seat,"aim",far) end
+        end
+    end
     local vision=not hiding and not realm.isolated and view.vision and view.vision.on
     local object
     if can_move and not blind and view.world then
@@ -381,13 +400,17 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: 1–6 picks a living guest. Tab turns the page."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
-    elseif own.downed then hint=string.format("Downed. A Doctor can revive you for %.0fs.",view.revive_remaining or 0)
+    elseif own.downed then hint=string.format("Wounded. A Doctor can revive you for %.0fs.   /   WASD crawl",view.revive_remaining or 0)
     elseif not own.alive then hint=spectator and ("Spectating "..spectator.."   /   Q/E switch guest")
         or "Eliminated. Waiting for visible living players."
     elseif night and view.role == "Mafia" then
+        local aiming=view.aim and view.players[view.aim.target]
         if view.strike_used then hint = view.strike_blocked and "Your strike was blocked." or "Target down."
-        elseif emp > 0 then hint = "EMP active. Aim at a nearby guest and press E or click."
-        else hint = "E strikes up close. G deploys one optional EMP for cover." end
+        elseif aiming then hint = string.format("Aiming at %s   %.1fs   /   Keep them in your sights   /   Q cancel",
+            aiming.name,view.aim.remaining)
+        elseif emp > 0 then hint = "EMP active. Aim at a nearby guest and press E or click.   /   Q aims a loud shot"
+        elseif view.perk=="cold_blood" then hint = "E strikes up close. Q aims a loud shot. Cold Blood: no blackout, no survivors."
+        else hint = "E strikes up close. Q aims a loud shot. G deploys one optional EMP." end
     elseif night and view.role == "Doctor" then hint = "Aim up close at a downed guest and press T to revive."
     elseif night and view.role=="Bodyguard" then
         hint="Keep your assigned guest alive. You intercept one qualifying strike."
@@ -447,7 +470,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         lan.last_report,lan.report_toast=view.report_feedback,lan.time+3
     elseif not view.report_feedback then lan.last_report=0 end
     if realm_line=="" and not target and not realm.isolated and own.alive and not own.downed and not blind then
-        realm_line=view.emp_active and "FLASHLIGHT OFFLINE (EMP)" or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
+        realm_line=batteries_dead and "FLASHLIGHT DEAD (DEAD BATTERIES)" or view.emp_active and "FLASHLIGHT OFFLINE (EMP)"
+            or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
     end
     local forensic=view.vision and view.vision.forensics and view.vision.forensics.latest
     if forensic then
@@ -466,6 +490,13 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     end
     if view.world_notice and (not object or hiding) then realm_line=view.world_notice end
     if view.slipped then realm_line="SLIPPED  /  Movement slowed" end
+    if view.gunshot then
+        if view.gunshot.serial~=lan.last_gunshot then
+            lan.last_gunshot=view.gunshot.serial
+            self.sound.play("gunshot")
+        end
+        if not hiding then realm_line="GUNSHOT  /  "..(view.gunshot.area and ("near "..view.gunshot.area) or "somewhere close") end
+    end
     local report_text=(lan.report_toast or 0)>lan.time and "REPORT FILED. It will be announced at dawn."
         or (body and "B  REPORT BODY" or nil)
     self.stage = view.phase=="roam" and "lan_roam" or "lan_night"
@@ -505,6 +536,14 @@ function LanUI.update(self, dt)
         lan.map_problem = wrong_map and (self.maps[wrong_map] and self.maps[wrong_map].label or wrong_map) or nil
     end
     local phase = view and view.phase or "lobby"
+    if lan.mode=="join" and view and lan.loadout and (phase=="lobby" or phase=="ended") then
+        -- Datagrams can drop; repeat until the round deals roles.
+        lan.loadout_in=(lan.loadout_in or 0)-dt
+        if lan.loadout_in<=0 then
+            send(lan,seat,"loadout",nil,{loadout=lan.loadout})
+            lan.loadout_in=2
+        end
+    end
     local changed=phase~=lan.phase or (view~=nil)~=lan.had_view
     if changed then change_view(self,lan,view,seat) end
     lan.had_view=view~=nil

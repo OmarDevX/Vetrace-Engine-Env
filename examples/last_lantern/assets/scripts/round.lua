@@ -15,7 +15,7 @@ function Round.guest_name(id)
     return Round.guests[id] or Round.gallery[id-#Round.guests]
 end
 Round.role_help = {
-    Mafia = "Choose a guest to remove at night. Survive until your faction has parity.",
+    Mafia = "Down one guest a night: E strikes up close, or Q aims a loud shot from range. Survive until your faction has parity.",
     Doctor = "Revive a downed guest at close range. You cannot revive yourself.",
     Detective = "Switch on night vision to follow anonymous footprints, even during an EMP.",
     Tracker = "Mark one other living guest. At dawn learn privately whether they acted, not their role.",

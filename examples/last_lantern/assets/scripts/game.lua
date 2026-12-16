@@ -57,12 +57,14 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged","modifiers"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
         end
         self.special_mods={field=module("veil_field"),extra=module("extra_roles"),mirage=module("veil_mirage"),veil=module("veil_awakening")}
+        self.loadout=self.perks.default_loadout()
+        self.modifier_set,self.modifier_cursor={},1
         self.map_id = "watch_room" -- Legacy Watch Room has no marker.
         for id,map in pairs(self.maps) do
             if map.marker and Scene.find_by_name(map.marker) then
@@ -113,6 +115,22 @@ return {
         end
         if Input.key_pressed("Minus") or Input.key_pressed("Equal") or Input.key_pressed("K") then
             self.lan_ui.settings(self)
+            self.hud.table(self)
+            return
+        end
+        for key,faction in pairs({P="Town",O="Mafia",I="Veil"}) do
+            if Input.key_pressed(key) then
+                self.loadout=self.perks.cycle(self.loadout,faction,1)
+                self.hud.table(self)
+                return
+            end
+        end
+        if Input.key_pressed("J") or Input.key_pressed("U") then
+            if Input.key_pressed("J") then
+                self.modifier_cursor=self.modifier_cursor%#self.modifiers.catalog+1
+            else
+                self.modifier_set=self.modifiers.toggle(self.modifier_set,self.modifiers.catalog[self.modifier_cursor].id)
+            end
             self.hud.table(self)
             return
         end

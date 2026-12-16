@@ -257,3 +257,7 @@ pub type WgpuRenderTarget = WgpuRenderer;
 mod implementation;
 
 use implementation::cache_maintenance::CpuGeometryCache;
+// With all three features the real window lives in the egui overlay; the
+// stub in gpu_timestamp_profiler covers every other combination.
+#[cfg(all(feature = "egui_render", feature = "profiler", feature = "wgpu_window"))]
+use implementation::egui_overlay_detached_window::DetachedProfilerWindow;

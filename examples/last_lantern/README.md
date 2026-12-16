@@ -87,6 +87,49 @@ protocol remains compatible with v0.10.2.
 - **Saboteur:** **E** locks the aimed door or locker at night (three-second cooldown). A first lock adds **2%** Veil corruption for that object that night. **R** drops a banana peel; stepping on one briefly slows another guest. **Janitor:** **E** unlocks the aimed object or cleans a nearby peel or poison cloud. Unlocking removes the corruption added by the active lock.
 - **Detective:** successful object interactions can leave a handprint on the touched face. Use **V**, aim at the violet mark, then **E** to scan it. There are two doors and two lockers in every arena; these are new original service fixtures, not all the objects or exact placements from the [Saboteur](https://wiki.toplinestudios.gg/wiki/Saboteur) and [Janitor](https://wiki.toplinestudios.gg/wiki/Janitor) references.
 
+## Perks
+
+Each guest equips one perk per faction before a match. At the main menu, **P** cycles the Town perk, **O** the Mafia perk and **I** the Veil perk. The host activates the one that matches your dealt role. Jester and Bodyguard get none, and bots draw at random. Only you see your active perk, on the role reveal screen. Joining clients send their loadout while the lobby is open; it locks when roles are dealt.
+
+| Faction | Perk | Effect |
+|---|---|---|
+| Town | Steady Pulse | When you're downed, the Doctor has 15s to reach you instead of 10s. |
+| Town | Sure Footing | Peels never slow you. |
+| Town | Calm Mind | Mirage fear builds on you at half the usual rate. |
+| Mafia | Long Reach | Your strike reaches 3.0m instead of 2.3m. |
+| Mafia | Overcharge | A blackout you trigger lasts 12s instead of 8s. |
+| Mafia | Cold Blood | Your strike or shot kills outright, with no wounded window, but you can't trigger the blackout. Humans only; bots never draw it. |
+| Mafia | Hair Trigger | Your shot is ready in 0.75s instead of 1.5s, but 1 in 5 misfire. A misfire is still heard and blocks aiming for 4s. |
+| Mafia, Veil | Clean Gloves | Doors, lockers and hazards you touch keep no handprints. |
+| Veil | Soft Soles | You leave no footprints for the Detective. |
+| Veil | Deep Rot | Your first lock on an object adds 3% corruption instead of 2%. |
+
+Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
+
+## Server modifiers
+
+The host picks optional rule twists at the main menu before hosting or practising: **J** moves the cursor, **U** toggles the highlighted modifier. Active modifiers show on the lobby line for every guest; joining guests can't change them. **K** still toggles Trials separately.
+
+| Modifier | Effect |
+|---|---|
+| Long Night | Nights last 50% longer. |
+| Sudden Death | No wounded window: every attack kills outright. |
+| No Skips | Skip ballots are disabled. |
+| Dead Batteries | Flashlights don't work. |
+| Jester's Gambit | A Jester voted out by a majority of the living wins alone and ends the round. Otherwise the Jester is out as usual and everyone who voted for them loses their ballot, including skips, at the next meeting. |
+
+Names and values are Last Lantern's own; they live in `assets/scripts/modifiers.lua`.
+
+## Wounded guests
+
+A strike or shot that isn't blocked leaves its target wounded. They have 10 seconds (15 with Steady Pulse) for a Doctor to revive them before they bleed out, and see the countdown themselves. A wounded human can crawl with **WASD** at 30% speed, toward help or out of sight, but can't use the flashlight, doors, lockers or abilities. The body lies where they stopped. Cold Blood attacks skip the wounded state entirely.
+
+## Aimed shots
+
+At night the Mafia can press **Q** to aim at a guest up to 14m away in clear sight. Keep them inside your sights for 1.5 seconds and the shot fires; **Q** again cancels. Losing sight, the target hiding, or either of you being detained or downed drops the aim. The shot is the night's single attack, so the Doctor's protection and revive window and the Bodyguard's interception all still apply.
+
+Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hears it, but the notice never names the shooter. A body left by a shot records the cause as **Gunshot** for reports and the Detective's autopsy. Bot Mafia fall back to a shot late in the night when nobody is in strike range. Values live in `assets/scripts/ranged.lua`; `tools/generate_gunshot.py` rebuilds the sound.
+
 ## Private LAN
 
 1. Use v0.14.0 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
