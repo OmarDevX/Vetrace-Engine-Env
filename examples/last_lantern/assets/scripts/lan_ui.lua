@@ -38,7 +38,7 @@ local function open(self, form)
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
-            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,ranged=self.ranged,
+            flow=self.flow,bodies=self.bodies,forensics=self.forensics,perks=self.perks,ranged=self.ranged,modifier_rules=self.modifiers,modifier_set=self.modifier_set,
             world=self.world_objects,world_layout=self.world_layout[self.map_id],object_field=self.object_field,banana=self.banana_traps,
         })
     end
@@ -275,7 +275,10 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local can_move=own.alive and not own.downed and not realm.isolated and not hiding
     local crawling=own.alive and own.downed and not realm.isolated and not hiding
     if own.downed then lan.lamp_on=false end
-    local lamp_press=can_move and controls and not view.emp_active and Input.key_pressed("F")
+    local batteries_dead=false
+    for _,id in ipairs(view.modifiers or {}) do if id=="dead_batteries" then batteries_dead=true end end
+    if batteries_dead then lan.lamp_on=false end
+    local lamp_press=can_move and controls and not view.emp_active and not batteries_dead and Input.key_pressed("F")
     if lamp_press then lan.lamp_on=not lan.lamp_on end
     local report_press=controls and Input.key_pressed("B")
     local instant=lamp_press or confirm or report_press or activate or object_press or banana_press or (controls and Input.key_pressed("T"))
@@ -465,7 +468,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         lan.last_report,lan.report_toast=view.report_feedback,lan.time+3
     elseif not view.report_feedback then lan.last_report=0 end
     if realm_line=="" and not target and not realm.isolated and own.alive and not own.downed and not blind then
-        realm_line=view.emp_active and "FLASHLIGHT OFFLINE (EMP)" or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
+        realm_line=batteries_dead and "FLASHLIGHT DEAD (DEAD BATTERIES)" or view.emp_active and "FLASHLIGHT OFFLINE (EMP)"
+            or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
     end
     local forensic=view.vision and view.vision.forensics and view.vision.forensics.latest
     if forensic then

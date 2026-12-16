@@ -35,6 +35,15 @@ local function perk(g,id,which)
     return g.perks_api~=nil and g.perks_api.has(g.round.players,id,which)
 end
 
+local function mod(g,id)
+    return g.rule_mods~=nil and g.rule_mods[id]==true
+end
+
+-- Jester's Gambit: voters who lost a ballot for the next meeting.
+local function benched(g,id)
+    return g.benched~=nil and g.benched.day==g.round.day and g.benched[id]==true
+end
+
 local sighted -- defined beside the shot helpers; bots in move() use it too
 
 local function strike_range(g,id)
@@ -48,7 +57,7 @@ function Match.new(opts)
         world_api=opts.world, world_layout=opts.world_layout, banana_api=opts.banana,
         seats=opts.spawn_points, trial_mode=opts.trial_mode==true, variant=opts.variant, reference=opts.reference, vision_api=opts.vision, trails_api=opts.trails, meeting_api=opts.meeting, realm_api=opts.realm, special_api=opts.specials, special_mods=opts.special_mods, map_id=opts.map_id, practice=opts.practice, forced_role=opts.forced_role, names={}, rng=opts.rng or math.random, moves={},
         remaining=0, private_clues={}, positions=opts.field.spawn(opts.spawn_points),
-        flow=opts.flow,bodies_api=opts.bodies,perks_api=opts.perks,loadouts={},ranged_api=opts.ranged,forensics_api=opts.forensics,audited=opts.flow~=nil and opts.bodies~=nil,
+        flow=opts.flow,bodies_api=opts.bodies,perks_api=opts.perks,loadouts={},ranged_api=opts.ranged,mods_api=opts.modifier_rules,forensics_api=opts.forensics,audited=opts.flow~=nil and opts.bodies~=nil,
         round={phase="lobby",day=1,players={},summary="Waiting for the host to start."},
     }
     if opts.world and opts.world_layout and opts.object_field then
@@ -56,6 +65,7 @@ function Match.new(opts)
             return g.world and g.world_api.snapshot(g.world) or nil
         end)
     end
+    g.rule_mods=opts.modifier_rules and opts.modifier_rules.valid(opts.modifier_set) or nil
     for id, n in pairs(opts.names or {}) do g.names[id]=n end
     for i in ipairs(opts.spawn_points) do g.round.players[i]={name=name(g,i),alive=true} end
     return g
@@ -98,6 +108,7 @@ function Match.start(g)
     g.round.realm_api,g.round.realm=g.realm_api,g.realm
     g.round.audited_veil=g.special and g.special.veil~=nil
     g.silenced,g.trial,g.trial_result=nil,nil,nil
+    g.benched=nil
     g.mafia_chat,g.mafia_chat_at={},{}
     g.time=0
     g.bodies=g.audited and g.bodies_api.new() or nil
@@ -121,6 +132,10 @@ local function night(g)
     g.banana=g.banana_api and g.banana_api.new() or nil
     phase(g,"night",0,"Night has fallen.")
     g.night=g.encounter.new(g.round,g.reference,g.audited)
+    if mod(g,"long_night") then
+        g.night.duration=g.night.duration*g.mods_api.LONG_NIGHT
+        g.night.remaining=g.night.duration
+    end
     g.ranged=g.ranged_api and g.ranged_api.new() or nil
     g.remaining=g.night.remaining
     g.evidence,g.report_feedback=nil,{}
@@ -246,6 +261,18 @@ end
 
 local function finish_vote(g,leader,tied)
     local summary="No ballots were cast."
+    if leader and g.round.players[leader].role=="Jester" and mod(g,"jesters_gambit") then
+        local p=g.round.players[leader]
+        local outcome,voters=g.mods_api.gambit(g.votes or {},g.round.players,leader)
+        if outcome=="solo" then
+            p.alive=false
+            g.round.winner="Jester"
+            phase(g,"ended",0,p.name.." was voted out by a majority. Role: Jester. The Jester wins alone.")
+            return
+        end
+        g.benched={day=g.round.day+1}
+        for _,id in ipairs(voters) do g.benched[id]=true end
+    end
     if leader then
         local p=g.round.players[leader]
         local personal=g.realm and g.realm_api.vote_out(g.realm,g.round.day,g.round.players,leader)
@@ -264,6 +291,7 @@ local function begin_verdict(g,leader,tied)
 end
 
 local function can_skip(g,living)
+    if mod(g,"no_skips") then return false end
     return g.flow.skip_allowed(living) and not (g.trial_mode and g.last_mafia_attack)
 end
 
@@ -305,7 +333,8 @@ local function verdict(g)
     for id,p in ipairs(g.round.players) do
         if p.alive then
             local target=g.votes[id]
-            if not target and not (g.skips and g.skips[id]) and not g.names[id] then
+            if benched(g,id) then target=nil end
+            if not target and not benched(g,id) and not (g.skips and g.skips[id]) and not g.names[id] then
                 local clue=g.private_clues[id]
                 if clue then
                     for i,q in ipairs(g.round.players) do
@@ -456,7 +485,7 @@ local function physical_strike(g,id,target,reachable)
     if downed then
         -- Wounded window: Cold Blood skips it, Steady Pulse stretches it.
         local bleed=g.night.revive_remaining
-        if perk(g,id,"cold_blood") then bleed=0
+        if perk(g,id,"cold_blood") or mod(g,"sudden_death") then bleed=0
         elseif perk(g,downed,"steady_pulse") then bleed=g.perks_api.STEADY_PULSE_REVIVE end
         g.night.revive_remaining=math.min(bleed,g.night.remaining)
         if bleed==0 then lock_mafia_death(g,false) end
@@ -767,6 +796,7 @@ function Match.intent(g,id,msg)
         g.trial.votes[id]=action=="convict" and "guilty" or "spare"
         return true
     elseif action=="skip_vote" and p=="vote" and g.audited then
+        if benched(g,id) then return false end
         local living=0
         for _,guest in ipairs(g.round.players) do if guest.alive then living=living+1 end end
         if (g.meeting and g.meeting.suppressed[id]) or not can_skip(g,living) or (g.trial_mode and (g.votes[id] or g.skips[id])) then return false end
@@ -780,7 +810,7 @@ function Match.intent(g,id,msg)
         g.moves[id]={forward=f,strafe=s,yaw=y,at=g.time,move_id=msg.move_id,elapsed=0}
         g.positions[id].yaw=y
         if type(msg.lamp)=="boolean" and finite(msg.pitch) and math.abs(msg.pitch)<=1.12 then
-            g.lamps[id]={on=msg.lamp,pitch=msg.pitch}
+            g.lamps[id]={on=msg.lamp and not mod(g,"dead_batteries"),pitch=msg.pitch}
         end
         return true
     elseif action=="vision" and p=="night" and g.vision and g.vision[id] then
@@ -921,6 +951,7 @@ function Match.intent(g,id,msg)
         g.cards[id]=target_id
         return true
     elseif action=="vote" and p=="vote" and id~=target_id then
+        if benched(g,id) then return false end
         if g.trial_mode and (g.votes[id] or g.skips[id]) then return false end
         g.votes[id]=target_id
         if g.skips then g.skips[id]=nil end
@@ -1024,7 +1055,8 @@ function Match.snapshot(g)
         night_clocks={},
         bodies=g.bodies and round.phase=="night" and g.bodies_api.public_field(g.bodies,round.day) or nil,
         max_time=g.night and g.night.duration or nil,
-        realm_views={},isolated={},revenge={},vision_views={},perks={},aims={},
+        realm_views={},isolated={},revenge={},vision_views={},perks={},aims={},benched={},
+        modifiers=g.mods_api and g.mods_api.list(g.rule_mods) or nil,
         gunshot=g.night and g.ranged and g.ranged_api.public(g.ranged,g.time) or nil,special_views={},perceptions={},here_views={},
         special_field=g.night and g.special and g.special_api.field_view(g.special) or nil,
         world=g.world and g.world_api.snapshot(g.world) or nil,world_private={},world_notices={},
@@ -1077,6 +1109,7 @@ function Match.snapshot(g)
         out.players[id].move_speed=active_speed(g,id)
         out.private_clues[id]=g.private_clues[id]
         if round.phase~="lobby" then out.perks[id]=p.perk end
+        out.benched[id]=benched(g,id) or nil
         if g.night and g.ranged then out.aims[id]=g.ranged_api.private(g.ranged,id,perk(g,id,"hair_trigger")) end
         if round.phase=="night" and p.role=="Witch" and g.cards[id] then
             out.witch_hexes[id]=round.players[g.cards[id]].name

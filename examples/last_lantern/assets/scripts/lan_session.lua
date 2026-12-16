@@ -70,6 +70,8 @@ function Lan.project(state, seat)
     out.perk = state.perks and state.perks[seat]
     out.aim = state.aims and state.aims[seat]
     out.gunshot = state.gunshot
+    out.modifiers = state.modifiers
+    out.benched = state.benched and state.benched[seat] or nil
     out.silenced = state.silenced==seat
     if state.phase=="night" and me and me.role=="Witch" then
         out.witch_hex=state.witch_hexes and state.witch_hexes[seat]

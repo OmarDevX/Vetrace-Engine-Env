@@ -106,6 +106,20 @@ Each guest equips one perk per faction before a match. At the main menu, **P** c
 
 Perk names and values are Last Lantern's own. Values live in `assets/scripts/perks.lua`.
 
+## Server modifiers
+
+The host picks optional rule twists at the main menu before hosting or practising: **J** moves the cursor, **U** toggles the highlighted modifier. Active modifiers show on the lobby line for every guest; joining guests can't change them. **K** still toggles Trials separately.
+
+| Modifier | Effect |
+|---|---|
+| Long Night | Nights last 50% longer. |
+| Sudden Death | No wounded window: every attack kills outright. |
+| No Skips | Skip ballots are disabled. |
+| Dead Batteries | Flashlights don't work. |
+| Jester's Gambit | A Jester voted out by a majority of the living wins alone and ends the round. Otherwise the Jester is out as usual and everyone who voted for them loses their ballot, including skips, at the next meeting. |
+
+Names and values are Last Lantern's own; they live in `assets/scripts/modifiers.lua`.
+
 ## Wounded guests
 
 A strike or shot that isn't blocked leaves its target wounded. They have 10 seconds (15 with Steady Pulse) for a Doctor to revive them before they bleed out, and see the countdown themselves. A wounded human can crawl with **WASD** at 30% speed, toward help or out of sight, but can't use the flashlight, doors, lockers or abilities. The body lies where they stopped. Cold Blood attacks skip the wounded state entirely.

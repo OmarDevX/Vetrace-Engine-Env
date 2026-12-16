@@ -153,6 +153,9 @@ function Hud.table(self)
         if self.perks and self.loadout then
             evidence="PERKS  P / O / I   "..self.perks.loadout_line(self.loadout)
         end
+        if self.modifiers and self.modifier_set then
+            write(self,"controls",self.modifiers.menu_line(self.modifier_set,self.modifier_cursor))
+        end
     else
         local player = round.players[1]
         write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
@@ -307,7 +310,12 @@ function Hud.lan_table(self, lan, view, seat)
         elseif lan.mode=="join" and not view then
             hint = "Waiting for the LAN host. Everyone needs v0.14.0."
         end
-        if view then headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD") end
+        if view then
+            headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD")
+            if self.modifiers and view.modifiers and #view.modifiers>0 then
+                headline=headline.."   /   "..string.upper(self.modifiers.names(view.modifiers))
+            end
+        end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
     elseif phase=="reveal" then
         hint=self.rules.role_help[role] or "Learn your role before entering the map."
@@ -324,6 +332,7 @@ function Hud.lan_table(self, lan, view, seat)
             action,enabled=lan.practice and "Open voting" or "Discussion",lan.practice
         else
             hint=(view.trial_mode and "Nominations close in " or "Voting closes in ")..math.ceil(view.remaining or 0).."s. Press T to talk."
+            if view.benched then hint=hint.." Jester's Gambit: your ballot is benched this meeting." end
             if view.my_skip then hint=hint.." You voted to skip."
             elseif view.my_vote and view.players[view.my_vote] then hint=hint.." Your ballot: "..view.players[view.my_vote].name.."." end
             local locked=view.trial_mode and (view.my_skip or view.my_vote)
