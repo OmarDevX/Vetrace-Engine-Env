@@ -290,6 +290,10 @@ fn midnight_mall_default_boots_and_rejects_watch_room_lan_clients() {
     let mut host = launch_on(None);
     assert!(label(&host, "HUD brand").contains("MIDNIGHT MALL"));
     assert!(host.engine().find_actor_by_name("Map Midnight Mall").is_some());
+    let assets = host.engine().get_resource::<vetrace_render::RenderAssets>().unwrap();
+    assert!(assets.materials.values().filter(|material| material.baked_rgb_ao).count() > 30);
+    assert!(assets.meshes.values().any(|mesh| mesh.vertices.iter()
+        .any(|vertex| vertex.lightmap_uv.x > 0.1 && vertex.lightmap_uv.y > 0.1)));
     key(&mut host, "Digit5");
     type_text(&mut host, "127.0.0.1:0");
     key(&mut host, "Enter");
@@ -364,7 +368,9 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         assert!(matches!(render.anti_aliasing_mode, AntiAliasingMode::Fxaa), "{map}");
         assert!(matches!(render.shadow_filter_mode, ShadowFilterMode::Pcf), "{map}");
         assert_eq!(render.shadow_soft_radius, 1.25, "{map}");
-        assert!((render.ambient_fallback_scale-0.72).abs()<0.001, "{map}");
+        let is_mall = map == "midnight_mall";
+        let day_ambient = if is_mall { 0.90 } else { 0.72 };
+        assert!((render.ambient_fallback_scale-day_ambient).abs()<0.001, "{map}");
         let post=runtime.engine().get_resource::<PostProcessing>().unwrap();
         assert!(matches!(post.gi_mode, GlobalIlluminationMode::Ambient), "{map}");
 
@@ -377,7 +383,8 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         assert!(label(&runtime,"HUD phase").contains("LIGHTS OUT"), "{map}");
         assert!(intensity(&runtime)<day * 0.5, "{map} should dim at night");
         let render=runtime.engine().get_resource::<RenderSettings>().unwrap();
-        assert!((render.ambient_fallback_scale-0.30).abs()<0.001, "{map}");
+        let night_ambient = if is_mall { 0.29 } else { 0.30 };
+        assert!((render.ambient_fallback_scale-night_ambient).abs()<0.001, "{map}");
     }
 }
 

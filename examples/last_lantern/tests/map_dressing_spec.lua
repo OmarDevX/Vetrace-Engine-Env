@@ -33,5 +33,12 @@ Model={available=true,load=function(path,name)
     assert(name=="Midnight Mall imported environment")
     return mall
 end}
-assert(Dressing.mount("midnight_mall")==mall and hidden==6)
+local root,baked=Dressing.mount("midnight_mall")
+assert(root==mall and baked==false and hidden==6)
+Model.load=function(path)
+    assert(path=="assets/models/midnight_mall/shopping-mall-lit.glb")
+    return mall
+end
+root,baked=Dressing.mount("midnight_mall")
+assert(root==mall and baked==true and hidden==6)
 print("complete mall mount, authored-axis transform and missing-feature checks passed")

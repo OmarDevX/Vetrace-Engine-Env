@@ -38,6 +38,10 @@ pub struct Material {
     pub metallic_roughness_texture: Option<TextureHandle>,
     /// Optional occlusion map. glTF stores occlusion in the red channel.
     pub occlusion_texture: Option<TextureHandle>,
+    /// A precomputed UV2 light atlas packed into the occlusion slot: RGB is
+    /// sqrt-encoded diffuse illumination and alpha is linear geometric AO.
+    #[serde(default)]
+    pub baked_rgb_ao: bool,
     /// Optional emissive texture multiplied by `emissive`.
     pub emissive_texture: Option<TextureHandle>,
     pub emissive: Vec3,
@@ -71,6 +75,7 @@ impl Default for Material {
             normal_texture: None,
             metallic_roughness_texture: None,
             occlusion_texture: None,
+            baked_rgb_ao: false,
             emissive_texture: None,
             emissive: Vec3::ZERO,
             roughness: 0.5,

@@ -12,3 +12,11 @@ HUD actors, a ground-floor collision layout, and an off-map detention room.
 Its model is lowered 2.15 m to align the author's ground surface with Vetrace's
 Y=0 field. Gallery levels remain part of the rendered source, but this version
 only plays on the ground floor.
+
+`shopping-mall-lit.glb` is a Last Lantern derivative of the same CC BY 4.0
+asset. It retains the author's world geometry, node layout and source material
+textures, adds nonoverlapping UV2 coordinates, and embeds a new Cycles
+lighting/ambient-occlusion texture. Some mesh instances become distinct
+meshes to carry their own atlas coordinates. Vetrace reads RGB as
+sqrt-encoded diffuse illumination and alpha as geometric visibility. The
+original GLB is kept for attribution, rebakes and fallback.

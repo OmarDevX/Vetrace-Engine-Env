@@ -113,7 +113,19 @@ local function first_person(self, lan, own)
         own.z-math.cos(lan.client_yaw)*c)
 end
 
-local function shade(self, night)
+function LanUI.shade(self, night)
+    if self.baked_mall then
+        -- The atlas is a lit-mall reference: reduce it at night. Keep runtime
+        -- directionals for character shadows and nearby pools for navigation.
+        Rendering.set("ambient_fallback_scale", night and .29 or .90)
+        self.hud.component(self.room_light, "vetrace.render.directional_light").intensity = night and .16 or .76
+        self.hud.component(self.lantern_light, "vetrace.render.point_light").intensity = night and 4 or 12
+        for _, side in ipairs({1, -1}) do
+            local fill = Scene.find_by_name("Mall facade bounce "..side)
+            if fill then self.hud.component(fill, "vetrace.render.directional_light").intensity = 0 end
+        end
+        return
+    end
     Rendering.set("ambient_fallback_scale", night and (self.map.night_ambient or .30)
         or (self.map.day_ambient or .72))
     self.hud.component(self.room_light, "vetrace.render.directional_light").intensity =
@@ -149,7 +161,7 @@ local function change_view(self, lan, view, seat)
         self.hud.props(self,nil,nil)
         self.effects.update(self.fx,0,{phase=phase})
     end
-    shade(self, phase == "night")
+    LanUI.shade(self, phase == "night")
     lan.field, lan.phase = field, phase
 end
 

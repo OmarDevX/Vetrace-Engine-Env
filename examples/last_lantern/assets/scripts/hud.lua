@@ -64,7 +64,7 @@ function Hud.ready(self)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.9.2"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.10.0"
 end
 
 function Hud.props(self,field,illusion)

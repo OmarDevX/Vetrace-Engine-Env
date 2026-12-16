@@ -29,6 +29,12 @@ Watch Room keeps its familiar routes and detention cell, and now has a furnished
 
 Midnight Mall imports [**Shopping Mall Interior** by **vinish.dev**](assets/models/midnight_mall/SOURCE.md) (CC BY 4.0). The ground-floor play space, collision, guest placement, and objectives are Last Lantern adaptations.
 
+## v0.10 Midnight Mall lighting
+
+Midnight Mall uses its own offline Cycles bake: rectangular light sources with warm storefront and cool atrium pools, up to four diffuse bounces, and a short-range ambient-occlusion pass. The source model, collision, texture UVs, and triangle positions are preserved. A separate UV2 atlas stores RGB light plus AO. Static surfaces do not need a screen-space AO pass; moving guests still use realtime lighting and shadows. Night reduces the baked contribution, EMP retains its gameplay behavior, and F9 keeps the bake while reducing realtime shadow cost. Watch Room and Signal Yard keep their lighting.
+
+To rebake after editing the mall fixtures, run `sh examples/last_lantern/tools/bake_mall_lightmap.sh` with Blender 4.3+ and Python with NumPy, SciPy, Pillow and xatlas 0.0.11. Normal play never runs the bake. If the optional derived asset is missing, the game loads the original model and its prior lighting.
+
 ## v0.9 rendering pass
 
 All maps use the same project lighting profile: ambient fill, a narrower stable PCF shadow filter, and FXAA. The Vetrace renderer now samples directional shadows consistently and keeps the shadow-casting light matched to its cascades even if another light comes first. Scene material textures also get mipmaps to reduce distant shimmer; UI and sprites are unchanged. The downloaded mall model and all map layouts are unchanged.
@@ -39,7 +45,7 @@ The bundled Linux player is compiled in release mode. Press **F9** to toggle Per
 
 ## Private LAN
 
-1. Use v0.9.2 and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+1. Use v0.10.0 and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
 2. On each guest, press **6** and enter the host address displayed in the lobby.
 3. The host can start with two to six human players. The game fills the rest with bots and deals hidden roles. **T** opens discussion chat at dawn or during the vote. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
 

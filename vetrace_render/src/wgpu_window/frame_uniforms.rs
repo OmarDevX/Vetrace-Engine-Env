@@ -27,6 +27,13 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
         let uv_scale = material.uv_scale.max(Vec2::splat(0.0001));
         uniform.params[0][0] = uv_scale.x;
         uniform.params[0][1] = uv_scale.y;
+        // Spare lanes in the default material parameter block: no custom WGSL
+        // interface or additional GPU bind group needed for an authored atlas.
+        uniform.params[0][2] = if material.baked_rgb_ao { 1.0 } else { 0.0 };
+        uniform.params[0][3] = if matches!(frame.post_processing.gi_mode,
+            crate::components::GlobalIlluminationMode::Off) { 0.0 } else {
+            frame.settings.ambient_fallback_scale.clamp(0.0, 1.0)
+        };
     }
     let flags = if material.is_glass { 1.0 } else { 0.0 };
     uniform.set_pbr(material.roughness, material.metallic, material.alpha, flags);

@@ -7,15 +7,22 @@ function Dressing.mount(map_id)
         if not Model or not Model.available then
             error("Midnight Mall requires the gltf player feature. Launch Watch Room with --watch instead.")
         end
-        local path="assets/models/midnight_mall/shopping-mall-interior.glb"
-        local ok,root=pcall(Model.load,path,"Midnight Mall imported environment")
+        local base = "assets/models/midnight_mall/"
+        local ok,root=pcall(Model.load,base.."shopping-mall-lit.glb","Midnight Mall imported environment")
+        local baked = ok and root ~= nil
+        if not baked then
+            Debug.log("Last Lantern: baked mall not present; using the original environment.")
+            ok,root=pcall(Model.load,base.."shopping-mall-interior.glb","Midnight Mall imported environment")
+        else
+            Debug.log("Last Lantern: Midnight Mall UV2 baked lighting loaded.")
+        end
         if not ok or not root then
             error("Midnight Mall could not mount its complete level: "..tostring(root))
         end
         -- Original root Y=2 and indoor tile top Y=.15. Keep authored X/Z.
         root:set_translation(0,-2.15,0)
         Debug.log("Last Lantern: mounted complete Shopping Mall Interior by vinish.dev (CC BY 4.0).")
-        return root
+        return root, baked
     end
     if map_id ~= "watch_room" or not Model or not Model.available then return nil end
     local ok,root = pcall(Model.load,MODEL_PATH,"Watch Room furnished gallery")

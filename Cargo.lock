@@ -3588,6 +3588,7 @@ dependencies = [
  "pollster 0.3.0",
  "sdl2",
  "serde",
+ "serde_json",
  "vetrace_animation",
  "vetrace_core",
  "vetrace_profiler",

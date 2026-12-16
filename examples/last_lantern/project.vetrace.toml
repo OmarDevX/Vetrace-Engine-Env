@@ -3,7 +3,7 @@ format_version = 1
 [project]
 id = "bcb31134-32d4-47a2-98b0-fa723faed292"
 name = "Last Lantern"
-version = "0.9.2"
+version = "0.10.0"
 engine_version = "0.1.0"
 
 [application]
@@ -43,7 +43,7 @@ anti_aliasing = "fxaa"
 render_scale = 1.0
 shadow_quality = "medium"
 shadow_soft_radius = 1.25
-# No authored probes: use the renderer’s ambient fallback in every arena.
+# Midnight Mall uses a UV2 static lighting atlas; moving meshes keep live light.
 gi_mode = "baked"
 
 [physics]

@@ -29,13 +29,11 @@ end
 
 local function menu(self)
     self.stage = "table"
-    Rendering.set("ambient_fallback_scale", self.map.day_ambient or .72)
+    self.lan_ui.shade(self, false)
     Window.set_cursor(true, false)
     Camera.set_position(table.unpack(self.map.camera_position))
     Camera.set_target(table.unpack(self.map.camera_target))
     Camera.set_fov_degrees(self.map.camera_fov or 49)
-    self.hud.component(self.room_light,"vetrace.render.directional_light").intensity=self.map.day_light
-    self.hud.component(self.lantern_light,"vetrace.render.point_light").intensity=self.map.day_lantern
     for id,actor in ipairs(self.guests) do
         local pos=self.spawn_points[id]
         actor:set_translation(pos.x,0,pos.z)
@@ -68,7 +66,7 @@ return {
             end
         end
         self.map = assert(self.maps[self.map_id])
-        self.furnished_gallery = module("map_dressing").mount(self.map_id)
+        self.furnished_gallery, self.baked_mall = module("map_dressing").mount(self.map_id)
         self.field = assert(module("field").for_map(self.map_id))
         self.fx = self.effects.new(self.sound)
         self.guests, self.spawn_points, self.spawn_rotations = {}, {}, {}
