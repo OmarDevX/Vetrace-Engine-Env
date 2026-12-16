@@ -151,6 +151,12 @@ pub struct RenderSettings {
     /// shadow pass per frame. This is a safety cap for heavy GLB scenes; zero
     /// disables shadow rendering without disabling lighting.
     pub shadow_max_vertices: u32,
+    /// How strongly the key directional light's realtime shadow also darkens
+    /// baked lighting (lightmaps and UV2 surface atlases), 0..=1. Baked light
+    /// already contains the static scene's sun, so without this a moving
+    /// character's shadow can only remove the small realtime share and reads
+    /// as missing on baked levels. 0 keeps baked light untouched.
+    pub baked_shadow_strength: f32,
     /// Maximum camera-relative distance for objects to cast directional shadows.
     /// Values <= 0 disable this cull. This keeps free-flight inspections from
     /// re-shadowing an entire huge imported scene every frame.
@@ -251,6 +257,7 @@ impl Default for RenderSettings {
             anti_aliasing_mode: AntiAliasingMode::default(),
             shadow_map_size: 1024,
             shadow_max_vertices: 120_000,
+            baked_shadow_strength: 0.0,
             shadow_max_distance: 100.0,
             shadow_soft_radius: 2.0,
             shadow_bias: 0.0015,

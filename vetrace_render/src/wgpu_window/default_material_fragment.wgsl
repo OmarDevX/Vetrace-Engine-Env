@@ -195,6 +195,13 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         return vec4(apply_tonemap(baked_probe_irradiance(n)), 1.0);
     }
 
+    // The key light's realtime shadow, shared by its direct term and by the
+    // baked-light darkening below.
+    var key_shadow = 1.0;
+    if (vetrace_custom.light_counts.x >= 1.0) {
+        key_shadow = sample_directional_shadow(input.world_position, n);
+    }
+
     var direct = vec3<f32>(0.0);
     for (var i: i32 = 0; i < 4; i = i + 1) {
         if (f32(i) >= vetrace_custom.light_counts.x) {
@@ -209,7 +216,7 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         // disabled ShadowInfo. Do not sample stale main-camera cascades.
         var shadow = 1.0;
         if (i == 0) {
-            shadow = sample_directional_shadow(input.world_position, n);
+            shadow = key_shadow;
         }
         let radiance = color * max(light.w, 0.0) * shadow;
         direct = direct + evaluate_pbr_light(n, v, l, radiance, base_color, metallic, roughness, f0);
@@ -270,8 +277,12 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     // flat ambient, not in addition to it. Dynamic key shadows/lights stay live.
     let atlas_diffuse = base_color * surface_bake.rgb * surface_bake.rgb * vetrace_custom.params[0].w;
     let authored_diffuse = select(dynamic_diffuse, atlas_diffuse, has_surface_bake);
+    // Baked light already holds the static sun, so realtime key shadows from
+    // moving objects darken it too (scaled by the baked shadow strength).
+    let is_baked = has_surface_bake || vetrace_custom.baked_gi_params.x >= 0.5;
+    let baked_shadow = select(1.0, mix(1.0, key_shadow, clamp(vetrace_custom.baked_gi_extra.z, 0.0, 1.0)), is_baked);
     let ambient_diffuse = select(authored_diffuse, baked_diffuse, vetrace_custom.baked_gi_params.x >= 0.5)
-        * (1.0 - metallic) * mix(occlusion, 0.55 + 0.45 * occlusion, select(0.0, 1.0, has_surface_bake));
+        * (1.0 - metallic) * mix(occlusion, 0.55 + 0.45 * occlusion, select(0.0, 1.0, has_surface_bake)) * baked_shadow;
 
     let probe_specular_floor = max(max(probe_irradiance.r, probe_irradiance.g), probe_irradiance.b) * 0.12;
     let fallback_specular = select(ambient, 0.0, has_baked_probes);

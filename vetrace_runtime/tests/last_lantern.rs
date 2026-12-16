@@ -498,6 +498,8 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         let is_mall = map == "midnight_mall";
         let day_ambient = if is_mall { 0.90 } else { 0.72 };
         assert!((render.ambient_fallback_scale-day_ambient).abs()<0.001, "{map}");
+        let baked_shadows = if is_mall { 0.7 } else { 0.0 };
+        assert!((render.baked_shadow_strength-baked_shadows).abs()<0.001, "{map}: character shadows darken the baked mall");
         let post=runtime.engine().get_resource::<PostProcessing>().unwrap();
         assert!(matches!(post.gi_mode, GlobalIlluminationMode::Ambient), "{map}");
 
@@ -521,6 +523,8 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         let render=runtime.engine().get_resource::<RenderSettings>().unwrap();
         let night_ambient = if is_mall { 0.29 } else { 0.30 };
         assert!((render.ambient_fallback_scale-night_ambient).abs()<0.001, "{map}");
+        let night_baked_shadows = if is_mall { 0.45 } else { 0.0 };
+        assert!((render.baked_shadow_strength-night_baked_shadows).abs()<0.001, "{map}");
     }
 }
 

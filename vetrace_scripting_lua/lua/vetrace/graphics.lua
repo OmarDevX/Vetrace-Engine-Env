@@ -19,16 +19,16 @@ Graphics.LABELS = { low = "Low", medium = "Medium", high = "High", ultra = "Ultr
 Graphics.PRESETS = {
     low = {
         shadow_map_size = 1024, shadow_cascade_count = 1, shadow_max_distance = 27, shadow_filter = "pcf",
-        shadow_pcf_quality = 1, anti_aliasing = "off", ambient_occlusion = "off", bloom = false, ssr = false,
+        shadow_pcf_quality = 1, shadow_max_vertices = 120000, anti_aliasing = "off", ambient_occlusion = "off", bloom = false, ssr = false,
     },
     medium = {
         shadow_map_size = 2048, shadow_cascade_count = 2, shadow_max_distance = 45, shadow_filter = "pcf",
-        shadow_pcf_quality = 2, anti_aliasing = "fxaa", ambient_occlusion = "off",
+        shadow_pcf_quality = 2, shadow_max_vertices = 300000, anti_aliasing = "fxaa", ambient_occlusion = "off",
         bloom = true, bloom_threshold = .78, bloom_intensity = .35, bloom_radius = 6, ssr = false,
     },
     high = {
         shadow_map_size = 2048, shadow_cascade_count = 3, shadow_max_distance = 60, shadow_filter = "pcf",
-        shadow_pcf_quality = 3, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
+        shadow_pcf_quality = 3, shadow_max_vertices = 600000, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
         ssao_intensity = 1.1, ssao_radius = 7, ssao_samples = 8,
         bloom = true, bloom_threshold = .75, bloom_intensity = .45, bloom_radius = 8,
         ssr = true, ssr_intensity = 1.0, ssr_max_distance = 10, ssr_max_steps = 40, ssr_temporal = true,
@@ -36,7 +36,7 @@ Graphics.PRESETS = {
     },
     ultra = {
         shadow_map_size = 4096, shadow_cascade_count = 3, shadow_max_distance = 80, shadow_filter = "pcss",
-        shadow_pcf_quality = 3, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
+        shadow_pcf_quality = 3, shadow_max_vertices = 1200000, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
         ssao_intensity = 1.2, ssao_radius = 8, ssao_samples = 12,
         bloom = true, bloom_threshold = .72, bloom_intensity = .5, bloom_radius = 10,
         ssr = true, ssr_intensity = 1.15, ssr_max_distance = 16, ssr_max_steps = 72, ssr_temporal = true,

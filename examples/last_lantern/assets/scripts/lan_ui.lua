@@ -135,6 +135,8 @@ function LanUI.shade(self, night)
         -- The atlas is a lit-mall reference: reduce it at night. Keep runtime
         -- directionals for character shadows and nearby pools for navigation.
         Rendering.set("ambient_fallback_scale", night and .29 or .90)
+        -- The atlas already holds the sun: let character shadows darken it.
+        Rendering.set("baked_shadow_strength", night and .45 or .7)
         self.hud.component(self.room_light, "vetrace.render.directional_light").intensity = night and .16 or .76
         self.hud.component(self.lantern_light, "vetrace.render.point_light").intensity = night and 4 or 12
         for _, side in ipairs({1, -1}) do

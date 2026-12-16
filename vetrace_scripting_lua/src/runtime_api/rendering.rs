@@ -140,6 +140,11 @@ pub(super) fn render_setting_to_lua(lua: &Lua, settings: &RenderSettings, key: &
         "ssao_samples" => Value::Integer(settings.ssao_sample_count.into()),
         "shadow_pcf_quality" => Value::Integer(settings.shadow_pcf_quality.into()),
         "shadow_map_size" => Value::Integer(settings.shadow_map_size.into()),
+        "shadow_max_vertices" => Value::Integer(settings.shadow_max_vertices.into()),
+        "shadow_bias" => Value::Number(settings.shadow_bias.into()),
+        "baked_shadow_strength" => Value::Number(settings.baked_shadow_strength.into()),
+        "shadow_slope_bias" => Value::Number(settings.shadow_slope_bias.into()),
+        "shadow_normal_bias" => Value::Number(settings.shadow_normal_bias.into()),
         "shadow_cascade_count" => Value::Integer(settings.shadow_cascade_count.into()),
         "shadow_max_distance" => Value::Number(settings.shadow_max_distance.into()),
         "shadow_soft_radius" => Value::Number(settings.shadow_soft_radius.into()),
@@ -198,6 +203,12 @@ pub(super) fn set_render_setting(settings: &mut RenderSettings, key: &str, value
             settings.ambient_fallback_scale = scale.clamp(0.0, 1.0);
         }
         "shadow_map_size" => settings.shadow_map_size = expect_number(value, key)?.round().clamp(128.0, 8192.0) as u32,
+        // Shadow-pass vertex budget; whole meshes that don't fit are skipped.
+        "shadow_max_vertices" => settings.shadow_max_vertices = expect_number(value, key)?.round().clamp(0.0, 16_000_000.0) as u32,
+        "shadow_bias" => settings.shadow_bias = expect_number(value, key)?.clamp(0.0, 0.05),
+        "baked_shadow_strength" => settings.baked_shadow_strength = expect_number(value, key)?.clamp(0.0, 1.0),
+        "shadow_slope_bias" => settings.shadow_slope_bias = expect_number(value, key)?.clamp(0.0, 10.0),
+        "shadow_normal_bias" => settings.shadow_normal_bias = expect_number(value, key)?.clamp(0.0, 1.0),
         "ssao_intensity" => settings.ssao_intensity = expect_number(value, key)?.clamp(0.0, 4.0),
         "ssao_radius" => settings.ssao_radius_pixels = expect_number(value, key)?.clamp(1.0, 64.0),
         "ssao_samples" => settings.ssao_sample_count = expect_number(value, key)?.round().clamp(4.0, 12.0) as u32,
@@ -268,5 +279,10 @@ mod tests {
         set_render_setting(&mut settings, "ssao_samples", Value::Integer(40)).unwrap();
         set_render_setting(&mut settings, "shadow_pcf_quality", Value::Integer(0)).unwrap();
         assert_eq!((settings.ssao_sample_count, settings.shadow_pcf_quality), (12, 1));
+        set_render_setting(&mut settings, "shadow_max_vertices", Value::Number(250_000.4)).unwrap();
+        assert_eq!(settings.shadow_max_vertices, 250_000);
+        set_render_setting(&mut settings, "baked_shadow_strength", Value::Number(3.0)).unwrap();
+        set_render_setting(&mut settings, "shadow_bias", Value::Number(0.0004)).unwrap();
+        assert_eq!((settings.baked_shadow_strength, settings.shadow_bias), (1.0, 0.0004));
     }
 }

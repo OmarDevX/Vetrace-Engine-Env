@@ -155,8 +155,15 @@ checks a saved value.
 `Rendering.get`/`set` take the post-processing keys `bloom`,
 `bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure` and
 `tone_mapper` (`off`, `aces`, `neutral`, `reinhard`), and the render keys
-`ssao_intensity`, `ssao_radius`, `ssao_samples` and `shadow_pcf_quality`,
-beside the existing shadow, anti-aliasing and ambient-occlusion keys.
+`ssao_intensity`, `ssao_radius`, `ssao_samples`, `shadow_pcf_quality`,
+`shadow_max_vertices` (the shadow pass's caster budget: animated characters
+and primitives go first, then the nearest meshes, and a mesh that doesn't fit
+is skipped whole), `shadow_bias`, `shadow_slope_bias`, `shadow_normal_bias`
+and `baked_shadow_strength` (0..1: how much realtime key-light shadows also
+darken baked lightmaps and UV2 atlases, so moving characters still cast
+visible shadows on baked levels), beside the existing shadow,
+anti-aliasing and ambient-occlusion keys. Each preset raises
+`shadow_max_vertices` along with its shadow distance.
 Screen-space reflections use `ssr`, `ssr_intensity` (0..2),
 `ssr_max_distance`, `ssr_max_steps` (4..96), `ssr_temporal` and
 `ssr_max_roughness`. How much each pixel reflects comes from its own

@@ -21,7 +21,6 @@ pub(super) fn build_directional_shadow_candidates(
     for (index, draw) in pending_draws.iter().enumerate() {
         if draw.geometry.draw_count() < 3
             || !casts_directional_shadow(&draw.object.material, &draw.pipeline)
-            || !object_within_shadow_distance(draw.object, camera_position, max_distance)
         {
             continue;
         }
@@ -30,10 +29,17 @@ pub(super) fn build_directional_shadow_candidates(
         if !bounds_min.x.is_finite() || !bounds_max.x.is_finite() {
             continue;
         }
+        // Distance to the nearest point of the world bounds, not the origin: a
+        // large imported level piece can sit next to the camera while its
+        // origin is far away (and the reverse).
+        let distance2 = bounds_distance_squared(bounds_min, bounds_max, camera_position);
+        if max_distance > 0.0 && distance2 > max_distance * max_distance {
+            continue;
+        }
         candidates.push(ShadowCandidate {
             index,
             priority: shadow_candidate_priority(draw),
-            distance2: object_sort_depth(draw.object, camera_position),
+            distance2,
             vertices: draw.geometry.draw_count(),
             bounds_min,
             bounds_max,
@@ -53,9 +59,11 @@ pub(super) fn build_directional_shadow_candidates(
         if used >= shadow_vertex_limit {
             break;
         }
+        // Draw whole meshes only: a mesh cut off at the budget casts a
+        // ragged partial shadow. Skip it and let smaller casters use the rest.
         let remaining = shadow_vertex_limit.saturating_sub(used);
-        let copy_count = (candidate.vertices.min(remaining) / 3) * 3;
-        if copy_count == 0 {
+        let copy_count = (candidate.vertices / 3) * 3;
+        if copy_count == 0 || copy_count > remaining {
             continue;
         }
         candidate.vertices = copy_count;
@@ -70,7 +78,9 @@ pub(super) fn shadow_candidate_priority(draw: &PendingDraw<'_>) -> u8 {
     // small game-side primitive actors get a chance to cast shadows.  Simple
     // Shooter players/enemies are primitive/custom-shader cubes, while the test
     // car is an imported mesh with many more vertices.
-    if draw.object.mesh.is_none() {
+    // Skinned meshes are animated characters: the shadows players notice
+    // first, so they share the top tier with primitive actors.
+    if draw.object.mesh.is_none() || draw.object.skin.is_some() {
         0
     } else if draw.geometry.draw_count() <= 256 {
         1
@@ -111,11 +121,8 @@ pub(super) fn disabled_shadow_info(settings: &RenderSettings) -> ShadowInfo {
     }
 }
 
-pub(super) fn object_within_shadow_distance(object: &RenderObject, camera_position: Vec3, max_distance: f32) -> bool {
-    if max_distance <= 0.0 {
-        return true;
-    }
-    object.transform.translation.distance_squared(camera_position) <= max_distance * max_distance
+pub(super) fn bounds_distance_squared(bounds_min: Vec3, bounds_max: Vec3, point: Vec3) -> f32 {
+    point.clamp(bounds_min, bounds_max).distance_squared(point)
 }
 
 pub(super) fn casts_directional_shadow(material: &Material, pipeline: &PipelineKind) -> bool {
@@ -340,4 +347,16 @@ pub(super) fn fnv1a64(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     hash
+}
+
+#[cfg(test)]
+mod shadow_distance_tests {
+    use super::*;
+
+    #[test]
+    fn caster_distance_is_measured_to_its_bounds_not_its_origin() {
+        let (min, max) = (Vec3::new(-50.0, 0.0, -50.0), Vec3::new(50.0, 10.0, 50.0));
+        assert_eq!(bounds_distance_squared(min, max, Vec3::new(3.0, 2.0, 3.0)), 0.0, "inside a big level mesh");
+        assert_eq!(bounds_distance_squared(min, max, Vec3::new(53.0, 14.0, 0.0)), 25.0);
+    }
 }
