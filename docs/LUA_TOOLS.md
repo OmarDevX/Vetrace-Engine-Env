@@ -1,0 +1,77 @@
+# Lua authoring tools
+
+Games often need scripts that *make* content rather than run in the game:
+placing generated actors in scenes, deriving collision from a model,
+synthesizing sounds. Vetrace runs these as headless Lua tools, so a project
+needs nothing beyond the engine and Lua.
+
+```sh
+cargo build --release -p vetrace_scripting_lua --bin vetrace-tool
+vetrace-tool run <project> <script.lua> [args...]   # run a tool
+vetrace-tool test <project> [dir]                   # run <dir>/*_spec.lua (default: tests)
+```
+
+A tool is a plain Lua 5.4 script. It gets the same project environment as
+specs: relative paths in `io.open`, `dofile` and `loadfile` resolve against
+the project root, and `Modules.require` serves project files and the
+built-in `vetrace/` modules. It also gets these globals:
+
+| Global | Calls |
+|---|---|
+| `Tool` | `args` (command-line arguments), `root`, `path(rel)`, `exists(path)`, `list(dir[, suffix])` (sorted names), `mkdir(path)` |
+| `Scene` | `load(path)` and `save(path, doc[, { layout = "pretty" \| "lines" }])` through the engine's scene model. `save` validates the scene, writes atomically, and keeps the file's current layout unless asked. `normalize(doc)` returns a document as the engine would save it. |
+| `Json` | `decode(text)`, `encode(value[, { pretty = true }])`, `null`, `object([t])`, `array([t])` |
+| `Uuid` | `v4()`, `v5(namespace, name)` (deterministic ids), `URL`, `DNS` |
+| `Wav` | `write(path, samples[, { rate =, channels = }])` with samples in -1..1 written as 16-bit PCM; `read(path)` returns samples and `{ rate, channels }` |
+| `Gltf` | `read_glb(path)` returns the glTF JSON and the binary chunk (a Lua string, read with `string.unpack`); `write_glb(path, json, bin)` |
+
+JSON keeps the difference between `{}` and `[]`, and keeps `null`. Decoded
+objects and arrays remember their kind, `Json.null` stands for `null`, and
+`Json.object()` / `Json.array()` mark tables a tool builds. An unmarked table
+is an array when its keys are exactly `1..n` (so `{}` is an array) and an
+object otherwise. Objects are written with sorted keys, so output is
+deterministic.
+
+## Editing scenes
+
+`vetrace/tools/scene.lua` has the helpers most scene tools need:
+
+```lua
+local Edit = Modules.require("vetrace/tools/scene.lua")
+local doc = Scene.load("assets/scenes/arena.vscene")
+local lamps = {}
+for i = 1, 4 do
+    lamps[i] = Edit.node(Uuid.v5(Uuid.URL, "my-game/lamp/" .. i), "Lamp " .. i, {
+        translation = { i * 2, 3, 0 },
+        components = { Edit.component("vetrace.render.point_light", { intensity = 4, range = 6 }) },
+    })
+end
+Edit.replace_roots(doc, Edit.named("Lamp "), lamps, "end")
+Scene.save("assets/scenes/arena.vscene", doc)
+```
+
+| Helper | Does |
+|---|---|
+| `node(id, name, { translation, rotation, scale, components, children })` | A scene node |
+| `component(type, data)` | A component (`nil` data is written as `null`) |
+| `replace_roots(doc, match, nodes[, "start" \| "end"])` | Swap the matching roots for `nodes`, where the first match was, or at the start or end if none matched |
+| `set_component(node, type, data)` | Replace that component's data in place, or append it |
+| `named(prefix, ...)`, `find(doc, name)`, `walk(doc, fn)`, `get_component(node, type)` | Find nodes and components |
+| `yaw(radians)`, `assign(t, values)`, `copy(value)` | Small utilities (`copy` keeps JSON markers) |
+
+Use `Uuid.v5` with a fixed namespace for ids, and edit in place, so running a
+tool twice leaves the scene unchanged. A project can then keep a test that
+runs its tools on a copy and compares the result with the committed assets;
+Last Lantern does this in `vetrace_runtime/tests/last_lantern.rs`.
+
+## From Rust
+
+`vetrace_scripting_lua::tool::run(root, script, args)` runs a tool and
+returns the error that stopped it, if any. The WAV and GLB encoders are also
+public (`encode_wav`, `decode_wav`, `split_glb`, `join_glb`).
+
+Scene files can be saved in two layouts that load the same way:
+`SceneLayout::Pretty` (indented, the editor's default) and
+`SceneLayout::RootPerLine` (compact, one root actor per line). Use
+`vetrace_scene::save_scene_file_with_layout` to pick one and
+`SceneLayout::detect` to keep a file's current layout.

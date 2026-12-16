@@ -29,7 +29,10 @@ impl SpecResult {
     pub fn passed(&self) -> bool { self.error.is_none() }
 }
 
-fn install(lua: &Lua, root: &Path) -> mlua::Result<()> {
+/// Project environment shared by specs and tools: relative `dofile`,
+/// `loadfile` and `io.open` paths resolve against `root`, and
+/// `Modules.require` serves project files and the built-in `vetrace/` modules.
+pub(crate) fn install(lua: &Lua, root: &Path) -> mlua::Result<()> {
     let globals = lua.globals();
     let base = root.to_path_buf();
     let resolve = move |path: &str| -> String {

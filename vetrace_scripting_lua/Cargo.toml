@@ -17,6 +17,11 @@ vetrace_project = { path = "../vetrace_project" }
 mlua = { version = "0.11.0-beta.3", features = ["lua54", "vendored"] }
 serde = { workspace = true }
 glam = { workspace = true }
+uuid = { workspace = true }
+
+[[bin]]
+name = "vetrace-tool"
+path = "src/bin/vetrace-tool.rs"
 
 [features]
 default = []

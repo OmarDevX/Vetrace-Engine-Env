@@ -50,6 +50,10 @@ A few things exist on one side only, on purpose:
   games build from RPCs, and the plain-Lua spec runner, which Rust covers
   with `cargo test`.
 
+Headless authoring tools exist on both sides. Lua tools run with
+`vetrace-tool`, and Rust tools call the same code directly:
+`vetrace_scene` for scenes, `vetrace_scripting_lua::tool` for WAV and GLB.
+
 ## `vetrace/timers.lua`
 
 Plain-data timers are ordinary tables, so they can sit inside saved or
@@ -133,6 +137,13 @@ frame), `publish(state)`, `event(data)`, `message(seat, data[, options])`,
 `smoothstep`, and `interpolation(from, to, duration)`, whose
 `advance(dt)` returns the eased alpha and whether the blend is complete.
 The Rust versions in `vetrace_net` give the same results.
+
+## Authoring tools
+
+Scripts that generate content (scenes, sounds, collision data) run headless
+with `vetrace-tool`, outside the game. They get scene, JSON, UUID, WAV and
+GLB APIs plus `vetrace/tools/scene.lua`; see
+[Lua authoring tools](LUA_TOOLS.md).
 
 ## Other engine helpers for scripts
 

@@ -35,6 +35,33 @@ impl SceneDocument {
         Ok(serde_json::to_string_pretty(self)?)
     }
 
+    /// Compact JSON with each root actor on its own line. Smaller than the
+    /// pretty layout, and a change to one actor shows as one changed line.
+    pub fn to_root_per_line_json(&self) -> Result<String> {
+        let mut out = format!(
+            "{{\"version\":{},\"name\":{},\"roots\":[",
+            self.version,
+            serde_json::to_string(&self.name)?,
+        );
+        for (index, root) in self.roots.iter().enumerate() {
+            out.push_str(if index == 0 { "\n  " } else { ",\n  " });
+            out.push_str(&serde_json::to_string(root)?);
+        }
+        if !self.roots.is_empty() { out.push('\n'); }
+        out.push_str("],\"resources\":");
+        out.push_str(&serde_json::to_string(&self.resources)?);
+        out.push_str("}\n");
+        Ok(out)
+    }
+
+    /// The document as JSON in the given layout.
+    pub fn to_json(&self, layout: crate::SceneLayout) -> Result<String> {
+        match layout {
+            crate::SceneLayout::Pretty => self.to_pretty_json(),
+            crate::SceneLayout::RootPerLine => self.to_root_per_line_json(),
+        }
+    }
+
     pub fn from_engine(engine: &Engine, name: impl Into<String>) -> Self {
         let roots = export_roots_from_engine(engine);
         Self { version: SCENE_VERSION, name: name.into(), roots, resources: SceneResources::default() }
