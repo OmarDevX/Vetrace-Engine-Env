@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function load(name) return dofile("assets/scripts/"..name..".lua") end
 local Round, Match, Lan, Flow = load("round"), load("lan_match"), load("lan_session"), load("flow_rules")
 local function roster(n, forced)
@@ -117,9 +118,10 @@ assert(standard.round.phase=="verdict" and not standard.trial and not standard.r
 local got
 local host=Lan.host({now=function() return 0 end,max_seats=20,send=function(_,p) got=p end})
 for peer=2,20 do
-    assert(host.receive(tostring(peer),{kind="join",v=Lan.VERSION,attempt=peer,map_id="watch_room"}))
+    assert(host.receive(tostring(peer),{p=Lan.PROTOCOL,v=Lan.VERSION,kind="join",attempt=peer,compat={map="watch_room"}}))
     assert(got.seat==peer and host.seat_of(tostring(peer))==peer)
 end
-assert(not host.receive("full",{kind="join",v=Lan.VERSION,attempt=21,map_id="watch_room"}))
-assert(host.receive("20",{kind="intent",v=Lan.VERSION,seq=1,generation=19,action="report_body",target=21}))
+assert(not host.receive("full",{p=Lan.PROTOCOL,v=Lan.VERSION,kind="join",attempt=21,compat={map="watch_room"}}))
+assert(got.kind=="reject" and got.reason=="full")
+assert(host.receive("20",{p=Lan.PROTOCOL,v=Lan.VERSION,kind="message",seq=1,generation=19,data={action="report_body",target=21}}))
 print("6/12/20-seat authority, private Mafia coordination, trial transitions, jury rules, Judge and results passed")

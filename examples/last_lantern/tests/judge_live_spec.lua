@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Meeting=dofile("assets/scripts/meeting_roles.lua")
 local Lan=dofile("assets/scripts/lan_session.lua")
 local match=Meeting.new()

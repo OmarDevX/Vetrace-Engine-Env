@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local C=dofile("assets/scripts/detention_view.lua")
 local cell=C.enter()
 local world={x=2,z=-3}

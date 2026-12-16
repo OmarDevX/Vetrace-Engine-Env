@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Field=dofile("assets/scripts/field.lua").for_map("watch_room")
 local Flashlight=dofile("assets/scripts/flashlight.lua")
 local Protocol=dofile("assets/scripts/lan_session.lua")

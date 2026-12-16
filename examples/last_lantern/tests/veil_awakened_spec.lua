@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(name)return dofile("assets/scripts/"..name..".lua") end
 local V,F,M,S,P=m("veil_awakening"),m("veil_field"),m("veil_mirage"),m("specials"),m("lan_session")
 local players={}

@@ -88,6 +88,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 - [Project structure](docs/PROJECT_STRUCTURE.md)
 - [Simple Shooter](docs/SIMPLE_SHOOTER.md)
 - [Runtime UI](docs/UI.md)
+- [Lua standard library](docs/LUA_STDLIB.md)
 - [Lua mods](docs/LUA_MODS.md)
 - [Build and export](docs/BUILD_EXPORT.md)
 - [Web runtime and examples](docs/WEB.md)

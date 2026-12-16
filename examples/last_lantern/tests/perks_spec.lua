@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Perks=m("perks")
 

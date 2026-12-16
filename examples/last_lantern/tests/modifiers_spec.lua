@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function load(name) return dofile("assets/scripts/"..name..".lua") end
 local Mods,Round,Match,Lan,Flow=load("modifiers"),load("round"),load("lan_match"),load("lan_session"),load("flow_rules")
 local Encounter=load("encounter")

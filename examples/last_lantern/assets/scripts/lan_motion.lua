@@ -2,10 +2,6 @@
 local Motion = { SEND_PERIOD = 1/30, SNAPSHOT_PERIOD = 1/20 }
 local TAU = 2*math.pi
 
-function Motion.next_due(remaining, period)
-    return period-math.max(0,-remaining)%period
-end
-
 local function copy(p)
     return {x=p.x,z=p.z,yaw=p.yaw or 0}
 end

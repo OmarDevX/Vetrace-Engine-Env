@@ -81,6 +81,10 @@ impl VetraceRuntimeBuilder {
         engine.insert_resource(RuntimeProject(self.project.clone()));
         let mut lua_context = vetrace_scripting_lua::LuaProjectContext::new(self.project.clone());
         if let Some(dir) = user_data_dir(&self.config) {
+            if self.config.user_data_dir.is_none() {
+                // A folder we made up for a test: delete it with the engine.
+                engine.insert_resource(TemporaryUserData(dir.clone()));
+            }
             lua_context = lua_context.with_user_root(dir);
         }
         engine.insert_resource(lua_context);
@@ -103,6 +107,15 @@ impl VetraceRuntimeBuilder {
             self.config,
             app_builder.build(app),
         ))
+    }
+}
+
+/// Owns a Test-mode save folder and removes it when the engine is dropped.
+struct TemporaryUserData(std::path::PathBuf);
+
+impl Drop for TemporaryUserData {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -134,5 +147,25 @@ pub trait VetraceProjectRuntimeExt {
 impl VetraceProjectRuntimeExt for VetraceProject {
     fn runtime_builder(self) -> VetraceRuntimeBuilder {
         VetraceRuntimeBuilder::new(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_save_folders_are_unique_and_removed_with_their_owner() {
+        let config = RuntimeConfig { mode: RuntimeMode::Test, ..RuntimeConfig::default() };
+        let a = user_data_dir(&config).unwrap();
+        let b = user_data_dir(&config).unwrap();
+        assert_ne!(a, b);
+        std::fs::create_dir_all(a.join("game")).unwrap();
+        std::fs::write(a.join("game/save.json"), "{}").unwrap();
+        drop(TemporaryUserData(a.clone()));
+        assert!(!a.exists());
+        let chosen = RuntimeConfig { user_data_dir: Some("/tmp/chosen".into()), ..config };
+        assert_eq!(user_data_dir(&chosen).unwrap(), std::path::PathBuf::from("/tmp/chosen"));
+        assert!(user_data_dir(&RuntimeConfig::default()).is_none());
     }
 }

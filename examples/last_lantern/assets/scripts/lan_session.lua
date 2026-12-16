@@ -1,28 +1,20 @@
--- Transport-agnostic session protocol for trusted private LAN play.
--- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 11, HEARTBEAT = 1, TIMEOUT = 6 }
+-- Last Lantern's LAN rules on top of the engine's lobby session
+-- (vetrace/net/session.lua) and UDP link (vetrace/net/link.lua). The engine
+-- owns joining, seats, liveness, ordering and delivery; this file owns which
+-- intents exist, what each seat may see, and the chat-history requests.
+local Session = Modules.require("vetrace/net/session.lua")
+local Link = Modules.require("vetrace/net/link.lua")
+local Check = Modules.require("vetrace/check.lua")
+local Lan = { VERSION = 12, PROTOCOL = "last-lantern", CHANNEL = "last-lantern",
+    DEFAULT_ADDRESS = "127.0.0.1:28842", POLL_LIMIT = 64 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
     ready=true, world_use=true, world_lock=true, world_clean=true, banana=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, loadout=true, aim=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
-local function finite(n)
-    return type(n) == "number" and n == n and math.abs(n) < math.huge
-end
-
-local function integer(n, low, high)
-    return finite(n) and n == math.floor(n) and n >= low and n <= high
-end
+local finite, integer = Check.finite, Check.integer
 
 local channel_keys={here=true,mafia=true,veil=true,realm=true}
 local function valid_channel(key)
     return type(key)=="string" and channel_keys[key]==true
-end
-
-local function packet(kind)
-    return { kind = kind, v = Lan.VERSION }
-end
-
-local function valid(p)
-    return type(p) == "table" and p.v == Lan.VERSION
 end
 
 -- Copy only defined public and per-viewer fields. Never forward game tables.
@@ -181,199 +173,156 @@ local function normalized(p, seats)
     return data
 end
 
-function Lan.host(opts)
-    local host = {}
-    local sessions, seats = {}, {}
-    local max_seats = opts.max_seats or 6
-    local revision, generation = 0, 0
-
-    function host.poll()
-        local expired = {}
-        for addr, session in pairs(sessions) do
-            if opts.now() - session.last_seen >= Lan.TIMEOUT then expired[#expired + 1] = addr end
-        end
-        for _, addr in ipairs(expired) do
-            local seat = sessions[addr].seat
-            sessions[addr], seats[seat] = nil, nil
-            if opts.on_leave then opts.on_leave(seat) end
-        end
+-- Chat history pages are requested by clients and answered by the host.
+-- A page is only shown while its channel's epoch (cleared on phase change)
+-- still matches the one it was requested for.
+local function chat_tracker()
+    local tracker = { pending = nil, completed = nil }
+    local function current(view, request)
+        local entry = view and view.chat_channels and view.chat_channels[request.channel]
+        return entry ~= nil and entry.epoch == request.epoch
     end
-
-    function host.receive(addr, p)
-        if type(addr) ~= "string" or not valid(p) then return false end
-        host.poll()
-        local session = sessions[addr]
-        if p.kind == "join" then
-            if not integer(p.attempt, 1, 2147483647) then return false end
-            local required_map = opts.map_id or "watch_room"
-            if p.map_id ~= required_map then
-                local reply = packet("reject")
-                reply.attempt, reply.reason, reply.map_id = p.attempt, "wrong_map", required_map
-                opts.send(addr, reply)
-                return false
-            end
-            if not session then
-                if opts.can_join and not opts.can_join() then return false end
-                local available
-                for i = 2, max_seats do if not seats[i] then available = i; break end end
-                if not available then return false end
-                generation = generation + 1
-                session = { seat = available, generation = generation, seq = 0,
-                    attempt = p.attempt, last_seen = opts.now() }
-                sessions[addr], seats[available] = session, addr
-                if opts.on_join then opts.on_join(available) end
-            end
-            if session.attempt ~= p.attempt then return false end
-            session.last_seen = opts.now()
-            local reply = packet("welcome")
-            reply.attempt, reply.seat, reply.generation = p.attempt, session.seat, session.generation
-            opts.send(addr, reply)
+    function tracker.sent(data, view)
+        local channels = view and view.chat_channels
+        tracker.pending = { data = data, channel = data.channel, offset = data.offset,
+            epoch = channels and channels[data.channel] and channels[data.channel].epoch }
+    end
+    function tracker.reply(request, reply, view)
+        local pending = tracker.pending
+        if not pending or pending.data ~= request or type(reply) ~= "table"
+            or reply.channel ~= pending.channel or reply.requested ~= pending.offset then return end
+        tracker.pending = nil
+        local page = reply.page
+        if current(view, pending) and type(page) == "table" and page.epoch == pending.epoch
+            and integer(page.offset, 0, 48) and integer(page.total, 0, 48)
+            and type(page.rows) == "table" and #page.rows <= 6 then
+            tracker.completed = { channel = pending.channel, requested = pending.offset, rows = page.rows,
+                offset = page.offset, total = page.total, epoch = pending.epoch }
+        else tracker.completed = nil end
+    end
+    -- Returns true when an unanswered request went stale.
+    function tracker.view(view)
+        if tracker.completed and not current(view, tracker.completed) then tracker.completed = nil end
+        if tracker.pending and not current(view, tracker.pending) then
+            tracker.pending = nil
             return true
         end
-        if not session or p.generation ~= session.generation
-            or not integer(p.seq, session.seq + 1, 2147483647) then return false end
-        local intent
-        if p.kind == "intent" then
-            intent = normalized(p, max_seats)
-            if not intent then return false end
-        elseif p.kind=="chat_query" then
-            if not valid_channel(p.channel) or not integer(p.offset,0,48) or not opts.on_chat_page then return false end
-        elseif p.kind ~= "ping" then
-            return false
+    end
+    function tracker.page(view)
+        local done = tracker.completed
+        local channels = view and view.chat_channels
+        return done and channels and channels[done.channel] and done or nil
+    end
+    return tracker
+end
+
+-- Engine session options for this game. opts: now, max_seats, map_id,
+-- on_join(seat), on_leave(seat), on_intent(seat, intent),
+-- on_chat_page(seat, channel, offset), can_join(), and for joiners
+-- host/attempt/send as the engine session takes them.
+function Lan.options(opts, tracker)
+    local max_seats = opts.max_seats or 6
+    local out = {}
+    for key, value in pairs(opts) do out[key] = value end
+    out.protocol, out.version, out.max_seats = Lan.PROTOCOL, Lan.VERSION, max_seats
+    out.compat = { map = opts.map_id or "watch_room" }
+    out.project = Lan.project
+    out.validate_message = function(data) return normalized(data, max_seats) end
+    out.on_message = opts.on_intent
+    out.can_join = opts.can_join and function() return opts.can_join() end
+    if opts.on_chat_page then
+        out.validate_request = function(data)
+            if valid_channel(data.channel) and integer(data.offset, 0, 48) then
+                return { channel = data.channel, offset = data.offset }
+            end
         end
-        session.seq, session.last_seen = p.seq, opts.now()
-        if p.kind=="chat_query" then
-            if session.last_chat_query and session.last_seen-session.last_chat_query<.075 then return true end
-            session.last_chat_query=session.last_seen
-            local page=opts.on_chat_page(session.seat,p.channel,p.offset)
-            local reply=packet("chat_page")
-            reply.generation,reply.seq,reply.channel,reply.requested=session.generation,p.seq,p.channel,p.offset
-            reply.page=page
-            opts.send(addr,reply)
+        out.on_request = function(seat, data)
+            return { channel = data.channel, requested = data.offset,
+                page = opts.on_chat_page(seat, data.channel, data.offset) }
         end
-        if intent and opts.on_intent then opts.on_intent(session.seat, intent) end
+    end
+    if tracker then
+        local session
+        out.on_view = function(view)
+            if tracker.view(view) and session then session.forget_requests() end
+        end
+        out.on_reply = function(request, reply) tracker.reply(request, reply, out.current_view()) end
+        out.on_seat = function(seat) if not seat then tracker.pending, tracker.completed = nil, nil end end
+        out.bind = function(s) session = s end
+        out.current_view = function() return session and session.view end
+    end
+    return out
+end
+
+-- The game's client API over an engine session (or link) client.
+local function client_api(max_seats, tracker, view_of, request, send, problem_of)
+    local api = {}
+    function api.intent(input)
+        if type(input) ~= "table" then return false end
+        local data = normalized(input, max_seats)
+        if not data then return false end
+        return send(data)
+    end
+    function api.request_chat(channel, offset)
+        if not valid_channel(channel) or not integer(offset, 0, 48) then return false end
+        local data = { channel = channel, offset = offset }
+        if not request(data) then return false end
+        tracker.sent(data, view_of())
         return true
     end
-
-    function host.publish(state)
-        host.poll()
-        revision = revision + 1
-        for addr, session in pairs(sessions) do
-            local p = packet("snapshot")
-            p.generation, p.revision = session.generation, revision
-            p.view = Lan.project(state, session.seat)
-            opts.send(addr, p)
+    function api.chat_page()
+        return tracker.page(view_of())
+    end
+    -- The host's map id when it refused us for running another map.
+    function api.map_problem()
+        local problem = problem_of()
+        if problem and problem.reason == "mismatch" and problem.key == "map" and Check.id(problem.expected) then
+            return problem.expected
         end
     end
+    return api
+end
 
-    function host.seat_of(addr)
-        return sessions[addr] and sessions[addr].seat
-    end
-
-    return host
+-- Session-level host and client (transport supplied by the caller).
+function Lan.host(opts)
+    return Session.host(Lan.options(opts))
 end
 
 function Lan.join(opts)
-    local client = { seat = nil, view = nil, problem = nil }
-    local attempt = opts.attempt or math.random(1, 2147483647)
-    local seq, revision = 0, 0
-    local generation, last_sent, last_seen
-    local pending_chat, completed_chat
+    local tracker = chat_tracker()
+    local cfg = Lan.options(opts, tracker)
+    local session = Session.join(cfg)
+    cfg.bind(session)
+    local api = client_api(cfg.max_seats, tracker, function() return session.view end, session.request, session.send,
+        function() return session.problem end)
+    api.poll, api.receive, api.session = session.poll, session.receive, session
+    return setmetatable(api, { __index = function(_, key)
+        if key == "seat" or key == "view" then return session[key] end
+        if key == "problem" then return api.map_problem() end
+    end })
+end
 
-    local function send(p)
-        last_sent = opts.now()
-        opts.send(opts.host, p)
+-- Open a real UDP link. Same opts as Lan.options plus mode and address.
+-- Returns the game's link API (update, publish, intent, view, ...) or nil, err.
+function Lan.open(opts)
+    local tracker = opts.mode == "join" and chat_tracker() or nil
+    local cfg = Lan.options(opts, tracker)
+    cfg.channel, cfg.default_address = Lan.CHANNEL, Lan.DEFAULT_ADDRESS
+    cfg.poll_limit = (opts.max_seats or 6) > 6 and Lan.POLL_LIMIT * 2 or Lan.POLL_LIMIT
+    local link, err = Link.open(cfg)
+    if not link then return nil, err end
+    if cfg.bind then cfg.bind(link.session) end
+    local api = tracker and client_api(cfg.max_seats, tracker, link.view, link.request, link.send, link.problem) or {}
+    api.address, api.local_address = link.address, link.local_address
+    api.update, api.publish, api.close = link.update, link.publish, link.close
+    api.view = function() return link.view(), link.seat() end
+    if not tracker then
+        api.intent = function() return false end
+        api.request_chat = function() return false end
+        api.chat_page = function() return nil end
+        api.map_problem = function() return nil end
     end
-
-    function client.poll()
-        local now = opts.now()
-        if client.seat and now - last_seen >= Lan.TIMEOUT then
-            client.seat, client.view, generation = nil, nil, nil
-            attempt = attempt % 2147483647 + 1
-            seq, revision, last_sent = 0, 0, nil
-            pending_chat,completed_chat=nil,nil
-        end
-        if last_sent and now - last_sent < Lan.HEARTBEAT then return end
-        if client.seat then
-            local p = packet("ping")
-            seq = seq + 1
-            p.seq, p.generation = seq, generation
-            send(p)
-        else
-            local p = packet("join")
-            p.attempt, p.map_id = attempt, opts.map_id or "watch_room"
-            send(p)
-        end
-    end
-
-    function client.receive(addr, p)
-        if addr ~= opts.host or not valid(p) then return false end
-        if p.kind == "reject" and not client.seat and p.attempt == attempt and p.reason == "wrong_map" then
-            if type(p.map_id)=="string" and #p.map_id<=32 and p.map_id:match("^[a-z][a-z0-9_]*$") then
-                client.problem=p.map_id
-            end
-            return true
-        end
-        if p.kind == "welcome" and not client.seat and p.attempt == attempt
-            and integer(p.seat, 2, opts.max_seats or 6) and integer(p.generation, 1, 2147483647) then
-            client.seat, generation, last_seen, client.problem = p.seat, p.generation, opts.now(), nil
-            return true
-        end
-        if p.kind=="chat_page" and client.seat and p.generation==generation
-            and pending_chat and p.seq==pending_chat.seq and p.channel==pending_chat.channel
-            and p.requested==pending_chat.offset then
-            local requested_epoch=pending_chat.epoch
-            pending_chat=nil
-            local channels=client.view and client.view.chat_channels
-            if channels and channels[p.channel] and type(p.page)=="table"
-                and p.page.epoch==requested_epoch and channels[p.channel].epoch==requested_epoch and integer(p.page.offset,0,48) and integer(p.page.total,0,48)
-                and type(p.page.rows)=="table" and #p.page.rows<=6 then
-                completed_chat={channel=p.channel,requested=p.requested,rows=p.page.rows,offset=p.page.offset,total=p.page.total,epoch=requested_epoch}
-            else completed_chat=nil end
-            return true
-        end
-        if p.kind ~= "snapshot" or not client.seat or p.generation ~= generation
-            or not integer(p.revision, revision + 1, 2147483647)
-            or type(p.view) ~= "table" then return false end
-        revision, last_seen, client.view = p.revision, opts.now(), p.view
-        local channels=p.view.chat_channels or {}
-        local function current(request)
-            local entry=channels[request.channel]
-            return entry and entry.epoch==request.epoch
-        end
-        if completed_chat and not current(completed_chat) then completed_chat=nil end
-        if pending_chat and not current(pending_chat) then pending_chat=nil end
-        return true
-    end
-
-    function client.request_chat(channel,offset)
-        if not client.seat or not valid_channel(channel) or not integer(offset,0,48) then return false end
-        seq=seq+1
-        local p=packet("chat_query")
-        p.seq,p.generation,p.channel,p.offset=seq,generation,channel,offset
-        local channels=client.view and client.view.chat_channels
-        pending_chat={seq=seq,channel=channel,offset=offset,epoch=channels and channels[channel] and channels[channel].epoch}
-        send(p)
-        return true
-    end
-
-    function client.chat_page()
-        if not completed_chat then return nil end
-        local channels=client.view and client.view.chat_channels
-        return channels and channels[completed_chat.channel] and completed_chat or nil
-    end
-
-    function client.intent(input)
-        if not client.seat or type(input) ~= "table" then return false end
-        local p = normalized(input, opts.max_seats or 6)
-        if not p then return false end
-        seq = seq + 1
-        p.kind, p.v, p.seq, p.generation = "intent", Lan.VERSION, seq, generation
-        send(p)
-        return true
-    end
-
-    return client
+    return api
 end
 
 return Lan

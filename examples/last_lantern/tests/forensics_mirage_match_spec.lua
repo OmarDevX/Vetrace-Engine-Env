@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function load(name) return dofile("assets/scripts/"..name..".lua") end
 local Match,Lan,F=load("lan_match"),load("lan_session"),load("forensics")
 local Field=load("field")
