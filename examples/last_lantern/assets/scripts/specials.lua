@@ -68,7 +68,8 @@ function Specials.intent(s,players,positions,id,phase,msg,reach,original_phase)
         return ok,cloud,touched
     elseif msg.action=="hazard" and (role=="Saboteur" or role=="Janitor") then
         local props=s.mods.field.snapshot(s.field)
-        local spot,ds=Specials.nearby(props.spots,positions[id],role=="Janitor")
+        local spot,ds=nil,math.huge
+        if not msg.only_cloud then spot,ds=Specials.nearby(props.spots,positions[id],role=="Janitor") end
         if role=="Saboteur" then
             if not spot then return false end
             local ok,gain=s.mods.field.lock(s.field,phase,players,positions,id,spot.id,s.corruption)

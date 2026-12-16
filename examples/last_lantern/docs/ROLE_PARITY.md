@@ -50,5 +50,9 @@ The [post-Veil video guide](https://www.youtube.com/watch?v=S-oqhJuiyU8) supplie
 
 ## v0.13 role pass
 
-- Detective: nearby cyan corpse evidence can be read privately even during EMP. A body scan reads the recorded victim, cause and order; successful interactions with current Veil props leave violet handprints with age and visitor. This is a subset of the reference's doors, lockers and closets. The reworked roster's map-wide interactive objects are still missing.
+- Detective: nearby cyan corpse evidence can be read privately even during EMP. A body scan reads the recorded victim, cause and order; successful interactions with current Veil props leave violet handprints with age and visitor. This is a subset of the reference's doors, lockers and closets. A small first set of playable doors and lockers was added in v0.14; complete reference-map coverage is still unverified.
 - Mirage: per-viewer aliases, Here chat distortion, private breathing, silhouettes and the existing slowing/corruption at progressive Terror stages. Canonical identities, faction channels, and submitted seat targets stay unmodified. Role-specific interactions, exact timings, and the live game's Terror meter presentation remain unverified.
+
+## v0.14 shared world objects
+
+All three arenas have two animated doors with physical partitions and two hiding lockers. Saboteur can trap occupants, earns corruption on first locks, and drops slowing banana peels; Janitor unlocks, removes the credited corruption, and cleans hazards. The Detective can sample the same objects for handprints. Values and map locations are Last Lantern's own; larger interaction maps, other props, and exact live lobby/mode rules remain open.

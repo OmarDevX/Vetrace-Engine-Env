@@ -28,6 +28,7 @@ local function open(self, form)
         practice = form.practice }
     lan.motion_api=Modules.require("assets/scripts/lan_motion.lua")
     lan.motion=lan.motion_api.new()
+    lan.map_field=self.object_field.wrap(self.field,self.world_objects,function() return lan.world_rows end)
     local max_seats=self.rules.MAX_SEATS
     if lan.mode == "host" then
         max_seats=self.room_size or 6
@@ -38,6 +39,7 @@ local function open(self, form)
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
             flow=self.flow,bodies=self.bodies,forensics=self.forensics,
+            world=self.world_objects,world_layout=self.world_layout[self.map_id],object_field=self.object_field,banana=self.banana_traps,
         })
     end
     if form.practice then
@@ -166,6 +168,7 @@ local function change_view(self, lan, view, seat)
     local phase = view and view.phase or "lobby"
     local field = phase == "roam" or phase == "night"
     lan.picked, lan.valid, lan.can_confirm = nil, {}, false
+    lan.world_rows=nil
     lan.page=view and view.trial_target and math.floor((view.trial_target-1)/6) or 0
     if phase~="night" then lan.last_report,lan.report_toast=0,nil end
     if field and not lan.field then
@@ -186,6 +189,7 @@ local function change_view(self, lan, view, seat)
         self.vision.draw(self.trail_actors,nil)
         self.body_view.draw(self.evidence_markers,nil)
         self.hud.props(self,nil,nil)
+        self.world_view.draw(self.world_actors,nil,0)
         self.effects.update(self.fx,0,{phase=phase})
     end
     LanUI.shade(self, phase == "night")
@@ -202,7 +206,7 @@ local function local_target(self, lan, view, seat, range, own, poses)
         coords[i] = { x = guest.x or own.x, z = guest.z or own.z, yaw = i == seat and lan.client_yaw or guest.yaw or 0 }
         candidates[i] = {alive = known and guest.alive and (not guest.downed or view.role=="Doctor")}
     end
-    local id = self.field.aim(coords, candidates, seat, range)
+    local id = lan.map_field.aim(coords, candidates, seat, range)
     if not id then return nil end
     local a, b = coords[seat], coords[id]
     local distance = math.sqrt((a.x-b.x)^2+(a.z-b.z)^2)
@@ -214,6 +218,13 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local own = view.players[seat]
     if not own or not own.x then return end
     local realm=view.realm or {}
+    local hiding=view.hiding
+    if view.world then lan.world_rows=view.world end
+    if (hiding~=nil)~=lan.was_hiding then
+        lan.motion_api.reset(lan.motion)
+        if hiding then lan.lamp_on=false end
+        lan.was_hiding=hiding~=nil
+    end
     if realm.isolated and not lan.detention then
         lan.detention=self.detention_view.enter()
         lan.client_yaw,lan.client_pitch=lan.detention.yaw,lan.detention.pitch
@@ -233,7 +244,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif not chat_open and lan.paused and Input.key_pressed("Backspace") then return false end
 
     local controls = active and not chat_open
-    if controls then
+    if controls and hiding and Input.key_pressed("X") then send(lan,seat,"world_use") end
+    if controls and not hiding then
         local dx, dy = Input.mouse_delta()
         dx, dy = math.max(-100, math.min(100,dx)), math.max(-100, math.min(100,dy))
         local frame = math.min(.1,dt)
@@ -246,18 +258,20 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local emp_sighted = own.alive and (view.role=="Mafia" or view.role=="Witch")
     local blind = not realm.isolated and night and view.emp_active and not emp_sighted
     local range = (view.role == "Mafia" or view.role == "Doctor") and lan.match.RANGE or 4.2
+    local object_press=controls and not hiding and Input.key_pressed("X")
+    local banana_press=controls and not hiding and night and view.role=="Saboteur" and Input.key_pressed("R")
 
     local confirm = controls and (Input.key_pressed("E")
         or (view.role=="Witch" and Input.key_pressed("T"))
         or (view.role == "Mafia" and Input.mouse_button_pressed("Left")))
     local activate = controls and night and view.role == "Mafia" and Input.key_pressed("G")
     local forward,strafe=0,0
-    if controls then forward,strafe=dir("W","S"),dir("D","A") end
-    local can_move=own.alive and not own.downed and not realm.isolated
+    if controls and not hiding then forward,strafe=dir("W","S"),dir("D","A") end
+    local can_move=own.alive and not own.downed and not realm.isolated and not hiding
     local lamp_press=can_move and controls and not view.emp_active and Input.key_pressed("F")
     if lamp_press then lan.lamp_on=not lan.lamp_on end
     local report_press=controls and Input.key_pressed("B")
-    local instant=lamp_press or confirm or report_press or activate or (controls and Input.key_pressed("T"))
+    local instant=lamp_press or confirm or report_press or activate or object_press or banana_press or (controls and Input.key_pressed("T"))
     local api=lan.motion_api
     lan.move_in=lan.move_in-dt
     local poses, camera=view.players,own
@@ -273,30 +287,39 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     if lan.mode=="join" then
         api.receive(lan.motion,view,lan.time)
         poses=api.presentation(lan.motion,view,lan.time)
-        camera=api.predict(lan.motion,self.field,view,own,lan.time,dt,{
+        camera=api.predict(lan.motion,lan.map_field,view,own,lan.time,dt,{
             yaw=lan.client_yaw,forward=forward,strafe=strafe,speed=view.move_speed or 1,
             spots=view.field and view.field.spots},can_move)
     end
-    local target=not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
-    local vision=not realm.isolated and view.vision and view.vision.on
+    local target=not hiding and not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
+    local vision=not hiding and not realm.isolated and view.vision and view.vision.on
+    local object
+    if can_move and not blind and view.world then
+        local aimed=self.world_objects.aim(view.world,{x=camera.x,z=camera.z,yaw=lan.client_yaw},self.field)
+        if aimed then
+            for _,item in ipairs(view.world) do if item.id==aimed then object=item; break end end
+        end
+    end
+    if object_press and object then send(lan,seat,"world_use",object.id) end
+    if banana_press and can_move and not blind then send(lan,seat,"banana") end
     local evidence,scan_kind,scan_token
     if vision and own.alive and not own.downed then
         evidence=view.vision
         local pose={x=camera.x,z=camera.z,yaw=lan.client_yaw}
-        scan_token=self.forensics.aim_view("body",evidence.bodies,pose,self.field)
+        scan_token=self.forensics.aim_view("body",evidence.bodies,pose,lan.map_field)
         if scan_token then scan_kind="body"
         else
-            scan_token=self.forensics.aim_view("print",evidence.handprints,pose,self.field)
+            scan_token=self.forensics.aim_view("print",evidence.handprints,pose,lan.map_field)
             if scan_token then scan_kind="print" end
         end
     end
     local body=nil
-    if view.bodies and own.alive and not own.downed and not blind and not vision and not realm.isolated then
-        body=self.bodies.aim_view(view.bodies,1,{{x=camera.x,z=camera.z,yaw=lan.client_yaw}},self.field,2.3)
+    if view.bodies and own.alive and not own.downed and not blind and not vision and not realm.isolated and not hiding then
+        body=self.bodies.aim_view(view.bodies,1,{{x=camera.x,z=camera.z,yaw=lan.client_yaw}},lan.map_field,2.3)
         if body and report_press then send(lan,seat,"report_body",body) end
     end
     if not chat_open and lan.practice and view.phase=="roam" and Input.key_pressed("Enter") then send(lan,seat,"practice_next") end
-    if own.alive and not own.downed and not realm.isolated and controls and night then
+    if can_move and controls and night then
         if view.role=="Detective" and Input.key_pressed("V") then send(lan,seat,"vision") end
         if view.role=="Detective" and vision and Input.key_pressed("E") then
             if scan_kind then send(lan,seat,scan_kind=="body" and "scan_body" or "scan_print",scan_token)
@@ -305,8 +328,12 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         if activate then send(lan, seat, "activate") end
         if not blind then
             if view.role=="Doctor" and Input.key_pressed("T") and target then send(lan,seat,"revive",target)
-            elseif (view.role=="Janitor" or view.role=="Poisoner" or view.role=="Saboteur")
-                and Input.key_pressed("E") then send(lan,seat,"hazard")
+            elseif view.role=="Saboteur" and object and Input.key_pressed("E") then
+                send(lan,seat,"world_lock",object.id)
+            elseif view.role=="Janitor" and object and object.locked and Input.key_pressed("E") then
+                send(lan,seat,"world_clean",object.id)
+            elseif (view.role=="Janitor" or view.role=="Poisoner") and Input.key_pressed("E") then
+                send(lan,seat,"hazard")
             elseif confirm and target then
                 if view.role == "Mafia" then send(lan,seat,"strike",target)
                 elseif view.role=="Witch" and not view.witch_hex then
@@ -318,11 +345,14 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         end
     end
 
-    local motion = controls and own.alive and not own.downed and (dir("W","S")~=0 or dir("D","A")~=0)
+    local motion = controls and can_move and (dir("W","S")~=0 or dir("D","A")~=0)
     self.effects.update(self.fx,dt,{phase=view.phase,emp=realm.isolated and 0 or emp,struck=view.strike_used,
         blocked=view.strike_blocked,downed=own.downed,move=motion,
-        terror=not realm.isolated and view.terror or nil,blind=blind})
+        terror=not realm.isolated and not hiding and view.terror or nil,blind=blind or hiding~=nil})
     show_models(self,view,seat,true,dt,poses)
+    self.world_view.draw(self.world_actors,view.world,dt)
+    if view.slipped and not lan.was_slipped then self.sound.play("step") end
+    lan.was_slipped=view.slipped==true
     self.vision.draw(self.trail_actors,vision and view.vision.prints or nil)
     self.body_view.draw(self.evidence_markers,evidence and evidence.bodies or view.bodies,evidence and evidence.handprints,evidence~=nil)
     local spectator=nil
@@ -344,10 +374,11 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             controls and dir("W","S") or 0,controls and dir("D","A") or 0,dt)
         self.detention_view.camera(lan.detention)
     elseif not spectator then first_person(self,lan,camera) end
-    self.flashlight.update(self.flash_slots,self.field,view,poses,camera,seat,
-        lan.client_yaw,lan.client_pitch,lan.lamp_on,realm.isolated)
-    local hint = "WASD move   /   Mouse or arrows look   /   F flashlight   /   C chat"
-    if realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
+    self.flashlight.update(self.flash_slots,lan.map_field,view,poses,camera,seat,
+        lan.client_yaw,lan.client_pitch,lan.lamp_on,realm.isolated or hiding~=nil)
+    local hint = "WASD move   /   X use doors or lockers   /   F flashlight   /   C chat"
+    if hiding then hint=hiding.locked and "Wait for a Janitor or dawn." or "X  Leave the locker."
+    elseif realm.isolated then hint="DETENTION   /   WASD move   /   Y private chat   /   Returns you at dawn."
     elseif view.revenge then hint="Jester revenge: 1–6 picks a living guest. Tab turns the page."
     elseif lan.paused then hint = "Click to re-grab pointer   /   Backspace leaves LAN"
     elseif own.downed then hint=string.format("Downed. A Doctor can revive you for %.0fs.",view.revive_remaining or 0)
@@ -361,8 +392,8 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif night and view.role=="Bodyguard" then
         hint="Keep your assigned guest alive. You intercept one qualifying strike."
     elseif night and view.role=="Poisoner" then hint="E plants a flask; E again detonates it for 2 charges. Move out of blast range."
-    elseif night and view.role=="Saboteur" then hint="E toggles the nearest gate lock. A new lock adds corruption."
-    elseif night and view.role=="Janitor" then hint="E clears a nearby lock or Veil cloud."
+    elseif night and view.role=="Saboteur" then hint="E lock an aimed door or locker. R drops a peel."
+    elseif night and view.role=="Janitor" then hint="E unlock an aimed object or clean a nearby hazard."
     elseif night and view.role=="Mirage" then hint="Aim at a guest and press E to add fear."
     elseif night and view.role=="Harbinger" then hint="During voting, Q cycles role guesses and E submits one."
     elseif night and view.role=="Witch" then
@@ -402,7 +433,7 @@ local function field_input(self, lan, view, seat, dt, chat_open)
         lan.last_illusion=hallucination.cue
         self.sound.play("emp_off")
     end
-    self.hud.props(self,view.field,hallucination)
+    self.hud.props(self,view.field,hallucination,view.peels)
     if view.revenge then
         local choices={}
         for slot=1,6 do
@@ -424,13 +455,25 @@ local function field_input(self, lan, view, seat, dt, chat_open)
             and string.format("PRIVATE AUTOPSY  /  #%d %s  /  %s",forensic.order,forensic.victim,forensic.cause)
             or string.format("PRIVATE HANDPRINT  /  %s  /  %ds old",forensic.visitor,forensic.age)
     end
+    if object and not forensic and not hiding then
+        local label=object.kind=="locker" and "locker" or "door"
+        if object.locked then
+            realm_line="Locked "..label..(night and view.role=="Janitor" and "   /   E unlock" or "")
+        else
+            local use=object.kind=="locker" and "Hide in locker" or (object.open and "Close door" or "Open door")
+            realm_line="X  "..use..(night and view.role=="Saboteur" and "   /   E lock" or "")
+        end
+    end
+    if view.world_notice and (not object or hiding) then realm_line=view.world_notice end
+    if view.slipped then realm_line="SLIPPED  /  Movement slowed" end
     local report_text=(lan.report_toast or 0)>lan.time and "REPORT FILED. It will be announced at dawn."
         or (body and "B  REPORT BODY" or nil)
     self.stage = view.phase=="roam" and "lan_roam" or "lan_night"
-    self.hud.update_field(self,view.remaining,realm.isolated and 0 or emp,blind or view.revenge,hint,
+    self.hud.update_field(self,view.remaining,realm.isolated and 0 or emp,blind or view.revenge or hiding~=nil,hint,
         report_text or (realm_line~="" and realm_line or (target and view.players[target].name or "")),
-        view.role,self.fx,view.revenge and "JESTER REVENGE" or nil,vision,view.show_night_clock)
-    if view.terror and view.terror>=3 and not blind and not view.revenge then
+        view.role,self.fx,hiding and (hiding.locked and "LOCKED INSIDE" or "HIDING IN LOCKER")
+            or (view.revenge and "JESTER REVENGE" or nil),vision,view.show_night_clock)
+    if view.terror and view.terror>=3 and not blind and not hiding and not view.revenge then
         self.hud.terror(self,view.terror,lan.time)
     end
     self.hud.lan_clock(self,view)

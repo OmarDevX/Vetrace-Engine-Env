@@ -46,6 +46,7 @@ local function menu(self)
     self.hud.table(self)
     self.chat_panel.hide(self.chat_widgets,false)
     self.hud.props(self,nil,nil)
+    self.world_view.draw(self.world_actors,nil,0)
     self.body_view.draw(self.evidence_markers,nil)
     self.vision.draw(self.trail_actors,nil)
     self.effects.update(self.fx,0,{phase="lobby"})
@@ -56,7 +57,7 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
@@ -87,6 +88,7 @@ return {
         self.guest_visuals=self.guest_models.load(self)
         for id,rig in pairs(self.guest_visuals.rigs) do self.guests[id]=rig end
         self.hud.ready(self)
+        self.world_actors=self.world_view.mount(self.hud)
         self.chat_widgets=self.chat_panel.mount(self.hud)
         self.flash_slots=self.flashlight.mount(self.hud)
         self.evidence_markers=self.body_view.ready(self.hud)

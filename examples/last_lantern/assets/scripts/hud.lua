@@ -63,13 +63,26 @@ function Hud.ready(self)
     self.tint_panel = Hud.component(Hud.actor("Feedback tint"), PANEL)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
+    self.peel_actors={}
+    for i=1,4 do self.peel_actors[i]={actor=Hud.actor("Banana peel "..i)} end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.13.0"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.14.0"
 end
 
-function Hud.props(self,field,illusion)
+function Hud.props(self,field,illusion,peels)
+    for i,slot in ipairs(self.peel_actors) do
+        local peel=peels and peels[i]
+        if peel and (not slot.visible or slot.x~=peel.x or slot.z~=peel.z) then
+            slot.actor:set_translation(peel.x,0,peel.z)
+            slot.actor:set_rotation_euler_degrees(0,(peel.id*79)%360,0)
+            slot.visible,slot.x,slot.z=true,peel.x,peel.z
+        elseif not peel and slot.visible then
+            slot.actor:set_translation(0,-45,0)
+            slot.visible=false
+        end
+    end
     for i,actor in ipairs(self.props_actors) do
-        local item=i<=4 and field and field.spots[i] or (i>=5 and field and field.clouds[i-4])
+        local item=i<=4 and field and field.spots and field.spots[i] or (i>=5 and field and field.clouds[i-4])
         if item then
             local m=Hud.component(actor,"vetrace.render.material")
             if i>=5 then
@@ -289,7 +302,7 @@ function Hud.lan_table(self, lan, view, seat)
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Everyone needs v0.13.0."
+            hint = "Waiting for the LAN host. Everyone needs v0.14.0."
         end
         if view then headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD") end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"

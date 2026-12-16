@@ -3,7 +3,7 @@ format_version = 1
 [project]
 id = "bcb31134-32d4-47a2-98b0-fa723faed292"
 name = "Last Lantern"
-version = "0.13.0"
+version = "0.14.0"
 engine_version = "0.1.0"
 
 [application]

@@ -1,8 +1,8 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 10, HEARTBEAT = 1, TIMEOUT = 6 }
+local Lan = { VERSION = 11, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
-    ready=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
+    ready=true, world_use=true, world_lock=true, world_clean=true, banana=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
 local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
@@ -39,6 +39,9 @@ function Lan.project(state, seat)
     out.terror=lens and lens.tier or nil
     if lens and lens.aliases and state.phase=="trial" then out.summary="The accused is on trial. Hear their defense, then decide." end
     out.chat_channels = state.chat_channels and state.chat_channels[seat]
+    out.hiding=state.world_private and state.world_private[seat]
+    out.world_notice=state.world_notices and state.world_notices[seat]
+    out.slipped=state.slips and state.slips[seat]
     out.trial_mode, out.trial_target, out.trial_result=state.trial_mode,state.trial_target,state.trial_result
     local trial=state.trial_views and state.trial_views[seat]
     out.trial_eligible, out.trial_vote=trial and trial.eligible,trial and trial.vote
@@ -82,9 +85,13 @@ function Lan.project(state, seat)
     local sees_through_emp = living_mafia or (me and me.alive and me.role=="Witch")
     local hide_positions = state.phase == "night" and (state.emp_remaining or 0) > 0
         and not sees_through_emp
-    if not hide_positions and not (out.vision and out.vision.on)
+    if not hide_positions and not out.hiding and not (out.realm and out.realm.isolated) and not out.revenge then
+        out.world=state.world
+    end
+    if not hide_positions and not out.hiding and not (out.vision and out.vision.on)
         and not (out.realm and out.realm.isolated) and not out.revenge then
         out.field=state.special_field
+        out.peels=state.peels
         if state.bodies then
             out.bodies={}
             for _,b in ipairs(state.bodies) do
@@ -105,7 +112,9 @@ function Lan.project(state, seat)
     for id, player in ipairs(state.players) do
         local other_detained=state.isolated and state.isolated[id]
         if (out.revenge or (out.vision and out.vision.on)) and state.phase=="night" then hide_positions=true end
-        local show=id==seat or (not hide_positions and not other_detained and not (out.realm and out.realm.isolated))
+        local other_hidden=state.world_private and state.world_private[id]
+        local show=id==seat or (not hide_positions and not other_detained and not other_hidden and not out.hiding
+            and not (out.realm and out.realm.isolated))
         out.players[id] = {
             name = lens and lens.aliases and lens.aliases[id] or player.name, alive = player.alive,
             role = state.phase == "ended" and player.role or nil,
@@ -138,6 +147,9 @@ local function normalized(p, seats)
         or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" or p.action=="scan_body" or p.action=="scan_print" or p.action=="hex" then
         if not integer(p.target, p.action=="judge" and 0 or 1, (p.action=="report_body" or p.action=="scan_body" or p.action=="scan_print") and 2147483646 or seats) then return nil end
         data.target = p.target
+    elseif p.action=="world_use" or p.action=="world_lock" or p.action=="world_clean" then
+        if not (p.action=="world_use" and p.target==nil) and not integer(p.target,1,4) then return nil end
+        data.target=p.target
     elseif p.action=="guess" then
         if not integer(p.target,1,seats) or type(p.role)~="string" or #p.role>16
             or p.role:find("[^A-Za-z]") then return nil end
