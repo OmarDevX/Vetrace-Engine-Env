@@ -237,4 +237,12 @@ impl<P, I> ClientSession<P, I> {
         self.client_id = Some(client_id);
         self.hello_timer = 0.0;
     }
+
+    /// Forget the server-assigned id and go back to sending hellos. Pending
+    /// inputs belonged to the old seat, so they are dropped too.
+    pub fn reset_join(&mut self) {
+        self.client_id = None;
+        self.hello_timer = 0.0;
+        self.input_stream.clear_pending();
+    }
 }

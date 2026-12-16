@@ -16,8 +16,14 @@
 --   * state: the host publishes one game state, and each seat receives only
 --     what `project(state, seat)` returns for it
 --   * messages: client -> host messages, passed through the game's
---     `validate_message` before the host sees them
+--     `validate_message` before the host sees them, and host -> client
+--     messages (`host.send`, `host.broadcast`). Either direction can ask for
+--     `{ reliable = true }`: resent until acknowledged, delivered once.
+--   * events: `host.event(data)` rides on the next publish to every seat
+--   * input acks: each state carries the last client sequence number the
+--     host processed (`client.acked`), for client-side prediction
 --   * requests: client -> host questions with a matched reply, rate limited
+--   * leaving: `client.leave()` frees the seat at once
 --
 -- Seat 1 is the host's own player; remote players get seats 2..max_seats.
 local Check = Modules.require("vetrace/check.lua")
@@ -27,6 +33,7 @@ local Session = {
     TIMEOUT = 6,            -- seconds of silence before a peer is dropped
     REQUEST_INTERVAL = .075, -- minimum seconds between requests from one peer
     MAX_PENDING = 32,       -- unanswered requests a client remembers
+    RESEND = .15,           -- seconds between resends of a reliable message
     MAX_INT = 2147483647,
 }
 
@@ -57,6 +64,54 @@ local function compat_value(value)
         or type(value) == "boolean"
 end
 
+-- Remembers which reliable ids arrived, so a resend is delivered once.
+-- Memory stays small: every id at or below `floor` has been seen.
+local function dedupe()
+    local floor, seen = 0, {}
+    return function(rid)
+        if rid <= floor or seen[rid] then return false end
+        seen[rid] = true
+        while seen[floor + 1] do
+            floor = floor + 1
+            seen[floor] = nil
+        end
+        return true
+    end
+end
+
+-- Outgoing reliable messages: resent every `interval` until acknowledged.
+local function outbox(interval)
+    local box, next_rid, pending = {}, 0, {}
+    function box.add(data, now)
+        next_rid = next_rid + 1
+        pending[next_rid] = { data = data, at = now }
+        return next_rid
+    end
+    function box.ack(rid)
+        local had = pending[rid] ~= nil
+        pending[rid] = nil
+        return had
+    end
+    -- Calls resend(rid, data) for each message due, in id order.
+    function box.due(now, resend)
+        local due = {}
+        for rid, entry in pairs(pending) do
+            if now - entry.at >= interval then due[#due + 1] = rid end
+        end
+        table.sort(due)
+        for _, rid in ipairs(due) do
+            pending[rid].at = now
+            resend(rid, pending[rid].data)
+        end
+    end
+    function box.count()
+        local n = 0
+        for _ in pairs(pending) do n = n + 1 end
+        return n
+    end
+    return box
+end
+
 -------------------------------------------------------------------- host --
 
 -- opts:
@@ -65,12 +120,16 @@ end
 --   compat               table of values clients must match, e.g. {map="yard"}
 --   project(state, seat) -> the view to send that seat (default: state)
 --   validate_message(data, seat) -> cleaned data, or nil to drop it
---   on_message(seat, data)
+--   on_message(seat, data)          (reliable messages arrive once)
 --   validate_request(data, seat) -> cleaned data, or nil
 --   on_request(seat, data) -> reply table (or nil for no reply)
 --   can_join(addr) -> false to refuse new players (e.g. mid-match)
 --   on_join(seat), on_leave(seat)
---   heartbeat, timeout, request_interval      tuning, in seconds
+--   heartbeat, timeout, request_interval, resend   tuning, in seconds
+--
+-- host.send(seat, data, {reliable=}) / host.broadcast(data, {reliable=})
+-- send a message to clients; host.event(data) queues an event for the
+-- next publish.
 function Session.host(opts)
     local cfg = config(opts, "host")
     local request_interval = opts.request_interval or Session.REQUEST_INTERVAL
@@ -81,6 +140,8 @@ function Session.host(opts)
     local host = {}
     local peers, seats = {}, {}
     local revision, generation = 0, 0
+    local resend = opts.resend or Session.RESEND
+    local events = {}
 
     local function leave(addr)
         local peer = peers[addr]
@@ -88,7 +149,14 @@ function Session.host(opts)
         if opts.on_leave then opts.on_leave(peer.seat) end
     end
 
-    -- Drop peers that went silent.
+    local function deliver(addr, peer, data, rid)
+        peer.out = peer.out + 1
+        local p = envelope(opts, "message")
+        p.generation, p.seq, p.data, p.rid = peer.generation, peer.out, data, rid
+        opts.send(addr, p)
+    end
+
+    -- Drop peers that went silent and resend unacknowledged messages.
     function host.poll()
         local now, expired = opts.now(), {}
         for addr, peer in pairs(peers) do
@@ -96,6 +164,9 @@ function Session.host(opts)
         end
         table.sort(expired, function(a, b) return peers[a].seat < peers[b].seat end)
         for _, addr in ipairs(expired) do leave(addr) end
+        for addr, peer in pairs(peers) do
+            peer.reliable.due(now, function(rid, data) deliver(addr, peer, data, rid) end)
+        end
     end
 
     local function reject(addr, attempt, reason, key)
@@ -129,7 +200,8 @@ function Session.host(opts)
             end
             if not free then return reject(addr, p.attempt, "full") end
             generation = generation + 1
-            peer = { seat = free, generation = generation, seq = 0, attempt = p.attempt, last_seen = opts.now() }
+            peer = { seat = free, generation = generation, seq = 0, attempt = p.attempt, last_seen = opts.now(),
+                out = 0, reliable = outbox(resend), fresh = dedupe() }
             peers[addr], seats[free] = peer, addr
             if opts.on_join then opts.on_join(free) end
         end
@@ -149,7 +221,11 @@ function Session.host(opts)
         if not peer and (p.kind == "ping" or p.kind == "message" or p.kind == "request") then
             -- A client we don't know thinks it is seated (it was kicked or
             -- timed out, or this host restarted): tell it to join again.
-            opts.send(addr, envelope(opts, "reset"))
+            -- Echo its generation so the client knows the reset is for the
+            -- seat it holds now, not an older one.
+            local reply = envelope(opts, "reset")
+            reply.generation = p.generation
+            opts.send(addr, reply)
             return false
         end
         if not peer or p.generation ~= peer.generation
@@ -157,8 +233,26 @@ function Session.host(opts)
         local data
         if p.kind == "message" then
             if type(p.data) ~= "table" then return false end
+            if p.rid ~= nil then
+                if not Check.integer(p.rid, 1, Session.MAX_INT) then return false end
+                -- Acknowledge every copy, even one the game rejects, so the
+                -- client stops resending it.
+                local ack = envelope(opts, "ack")
+                ack.generation, ack.rid = peer.generation, p.rid
+                opts.send(addr, ack)
+                if not peer.fresh(p.rid) then
+                    peer.seq, peer.last_seen = p.seq, opts.now()
+                    return true
+                end
+            end
             data = opts.validate_message and opts.validate_message(p.data, peer.seat)
             if data == nil then return false end
+        elseif p.kind == "ack" then
+            if not Check.integer(p.rid, 1, Session.MAX_INT) then return false end
+        elseif p.kind == "leave" then
+            peer.seq = p.seq
+            leave(addr)
+            return true
         elseif p.kind == "request" then
             if type(p.data) ~= "table" or not opts.on_request then return false end
             data = opts.validate_request and opts.validate_request(p.data, peer.seat)
@@ -174,6 +268,8 @@ function Session.host(opts)
             opts.send(addr, reply)
         elseif p.kind == "message" then
             if opts.on_message then opts.on_message(peer.seat, data) end
+        elseif p.kind == "ack" then
+            peer.reliable.ack(p.rid)
         elseif p.kind == "request" then
             -- Over the limit: accepted (the sequence advances) but not answered.
             if peer.last_request and peer.last_seen - peer.last_request < request_interval then return true end
@@ -188,16 +284,60 @@ function Session.host(opts)
         return true
     end
 
-    -- Send every connected seat its own view of `state`.
+    -- Send every connected seat its own view of `state`, plus any queued
+    -- events. `ack` is the last client sequence number processed.
     function host.publish(state)
         host.poll()
         revision = revision + 1
+        local queued = events
+        events = {}
         for addr, peer in pairs(peers) do
             local p = envelope(opts, "state")
-            p.generation, p.revision = peer.generation, revision
+            p.generation, p.revision, p.ack = peer.generation, revision, peer.seq
             p.view = opts.project and opts.project(state, peer.seat) or state
+            if #queued > 0 then p.events = queued end
             opts.send(addr, p)
         end
+    end
+
+    -- Queue an event (a table) for every seat; sent with the next publish.
+    -- Like the state itself it is not resent if that packet is lost.
+    function host.event(data)
+        if type(data) ~= "table" then return false end
+        events[#events + 1] = data
+        return true
+    end
+
+    function host.pending_events()
+        return #events
+    end
+
+    -- Send a message to one seat. With {reliable=true} it is resent until
+    -- the client acknowledges it and delivered once. Returns false when the
+    -- seat is empty.
+    function host.send(seat, data, options)
+        local addr = seats[seat]
+        if not addr or type(data) ~= "table" then return false end
+        local peer = peers[addr]
+        local rid = options and options.reliable and peer.reliable.add(data, opts.now()) or nil
+        deliver(addr, peer, data, rid)
+        return true
+    end
+
+    -- Send a message to every seat. Returns how many seats it went to.
+    function host.broadcast(data, options)
+        if type(data) ~= "table" then return 0 end
+        local sent = 0
+        for _, seat in ipairs(host.seats()) do
+            if host.send(seat, data, options) then sent = sent + 1 end
+        end
+        return sent
+    end
+
+    -- Reliable messages to `seat` still waiting for an acknowledgement.
+    function host.unacked(seat)
+        local addr = seats[seat]
+        return addr and peers[addr].reliable.count() or 0
     end
 
     function host.seat_of(addr)
@@ -232,17 +372,22 @@ end
 --   attempt               join attempt id (default random)
 --   validate_view(view) -> false to ignore a state packet
 --   on_view(view), on_reply(request_data, reply_data)
+--   on_message(data)      host -> client messages (reliable ones once)
+--   on_event(data)        events the host attached to a publish
 --   on_problem(problem), on_seat(seat or nil)
---   heartbeat, timeout
--- client fields: seat, view, problem ({reason=, key=, expected=} or nil)
+--   heartbeat, timeout, resend
+-- client fields: seat, view, problem ({reason=, key=, expected=} or nil),
+--   acked (last of our sequence numbers the host has processed), left
 function Session.join(opts)
     local cfg = config(opts, "join")
     assert(opts.host ~= nil, "join: host address is required")
-    local client = { seat = nil, view = nil, problem = nil }
+    local client = { seat = nil, view = nil, problem = nil, acked = 0, left = false }
     local attempt = opts.attempt or math.random(1, Session.MAX_INT)
-    local seq, revision = 0, 0
+    local resend = opts.resend or Session.RESEND
+    local seq, revision, host_seq = 0, 0, 0
     local generation, last_sent, last_seen
     local pending = {}
+    local reliable, fresh = outbox(resend), dedupe()
 
     local function send(p)
         last_sent = opts.now()
@@ -258,15 +403,30 @@ function Session.join(opts)
 
     local function reset()
         set_seat(nil)
-        client.view, generation = nil, nil
+        client.view, generation, client.acked = nil, nil, 0
         attempt = attempt % Session.MAX_INT + 1
-        seq, revision, last_sent, pending = 0, 0, nil, {}
+        seq, revision, host_seq, last_sent, pending = 0, 0, 0, nil, {}
+        reliable, fresh = outbox(resend), dedupe()
     end
 
-    -- Call every frame: joins, keeps the connection alive, notices a lost host.
+    local function outgoing(kind, data, rid)
+        if not client.seat then return nil end
+        seq = seq + 1
+        local p = envelope(opts, kind)
+        p.seq, p.generation, p.data, p.rid = seq, generation, data, rid
+        send(p)
+        return seq
+    end
+
+    -- Call every frame: joins, keeps the connection alive, notices a lost
+    -- host and resends unacknowledged messages.
     function client.poll()
+        if client.left then return end
         local now = opts.now()
         if client.seat and now - last_seen >= cfg.timeout then reset() end
+        if client.seat then
+            reliable.due(now, function(rid, data) outgoing("message", data, rid) end)
+        end
         if last_sent and now - last_sent < cfg.heartbeat then return end
         if client.seat then
             local p = envelope(opts, "ping")
@@ -311,6 +471,26 @@ function Session.join(opts)
             last_seen = opts.now()
             return true
         end
+        if p.kind == "ack" then
+            if not Check.integer(p.rid, 1, Session.MAX_INT) then return false end
+            last_seen = opts.now()
+            reliable.ack(p.rid)
+            return true
+        end
+        if p.kind == "message" then
+            if not Check.integer(p.seq, host_seq + 1, Session.MAX_INT) or type(p.data) ~= "table" then return false end
+            if p.rid ~= nil and not Check.integer(p.rid, 1, Session.MAX_INT) then return false end
+            host_seq, last_seen = p.seq, opts.now()
+            if p.rid ~= nil then
+                local ack = envelope(opts, "ack")
+                seq = seq + 1
+                ack.seq, ack.generation, ack.rid = seq, generation, p.rid
+                send(ack)
+                if not fresh(p.rid) then return true end
+            end
+            if opts.on_message then opts.on_message(p.data) end
+            return true
+        end
         if p.kind == "reply" then
             local request = pending[p.seq]
             if not request then return false end
@@ -321,30 +501,49 @@ function Session.join(opts)
         end
         if p.kind ~= "state" or not Check.integer(p.revision, revision + 1, Session.MAX_INT)
             or type(p.view) ~= "table" then return false end
+        if p.events ~= nil and type(p.events) ~= "table" then return false end
         if opts.validate_view and opts.validate_view(p.view) == false then return false end
         revision, last_seen, client.view = p.revision, opts.now(), p.view
+        if Check.integer(p.ack, client.acked, seq) then client.acked = p.ack end
         if opts.on_view then opts.on_view(p.view) end
+        if p.events and opts.on_event then
+            for _, event in ipairs(p.events) do
+                if type(event) == "table" then opts.on_event(event) end
+            end
+        end
         return true
     end
 
-    local function outgoing(kind, data)
-        if not client.seat or type(data) ~= "table" then return nil end
-        seq = seq + 1
-        local p = envelope(opts, kind)
-        p.seq, p.generation, p.data = seq, generation, data
-        send(p)
-        return seq
+    -- Send a message to the host. With {reliable=true} it is resent until
+    -- the host acknowledges it and delivered once. Returns the sequence
+    -- number (compare with `client.acked`), or false when not seated.
+    function client.send(data, options)
+        if type(data) ~= "table" then return false end
+        if options and options.reliable and client.seat then
+            return outgoing("message", data, reliable.add(data, opts.now())) or false
+        end
+        return outgoing("message", data) or false
     end
 
-    -- Send a message to the host. Returns false when not seated.
-    function client.send(data)
-        return outgoing("message", data) ~= nil
+    -- Reliable messages still waiting for the host's acknowledgement.
+    function client.unacked()
+        return reliable.count()
+    end
+
+    -- Tell the host we are leaving and stop: no more joins or heartbeats.
+    function client.leave()
+        if client.left then return false end
+        if client.seat then outgoing("leave") end
+        reset()
+        client.left = true
+        return true
     end
 
     -- Ask the host something; the answer arrives through on_reply. Returns
     -- the request id, or nil when not seated. Unanswered requests are
     -- forgotten on reconnect.
     function client.request(data)
+        if type(data) ~= "table" then return nil end
         local id = outgoing("request", data)
         if id then
             pending[id] = data

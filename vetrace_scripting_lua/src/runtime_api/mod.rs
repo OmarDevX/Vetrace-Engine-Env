@@ -1,13 +1,9 @@
 use std::collections::HashMap;
-use std::fs;
-use std::io::Write;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
 
 use mlua::{Lua, Table, Value};
 use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue};
 use vetrace_net::UdpChannel;
-use vetrace_project::ProjectPath;
 use vetrace_render::{
     AmbientOcclusionMode, AntiAliasingMode, Camera, PresentModePreference, RenderSettings,
     ShadowFilterMode,
@@ -27,7 +23,7 @@ use camera::install_camera_api;
 use json::{install_json_api, json_to_lua, lua_to_json};
 use network::{install_network_api, validate_channel_name, with_network_channel_mut};
 use rendering::install_rendering_api;
-use storage::{atomic_write, install_storage_api, storage_path};
+use storage::install_storage_api;
 use value_helpers::{expect_bool, expect_number, expect_string};
 use window::install_window_api;
 

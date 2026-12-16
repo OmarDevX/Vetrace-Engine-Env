@@ -69,6 +69,7 @@ impl RuntimeApp {
                 if let Some(root) = previous {
                     context = context.with_user_root(root);
                 }
+                engine.insert_resource(vetrace_core::storage::UserStorage::new(context.user_root()));
                 engine.insert_resource(context);
                 self.project = project;
                 eprintln!(

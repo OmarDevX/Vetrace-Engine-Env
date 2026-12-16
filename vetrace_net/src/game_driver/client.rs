@@ -10,7 +10,8 @@ use crate::{MultiplayerClient, MultiplayerRpc, RpcRegistration, RpcTarget, Typed
 
 use super::{
     ClientGameEvent, ClientTimeout, CompatibilityManifest, GameNetPacket,
-    DEFAULT_HELLO_INTERVAL_SECONDS, DEFAULT_RPC_RESEND_INTERVAL_SECONDS,
+    DEFAULT_HEARTBEAT_INTERVAL_SECONDS, DEFAULT_HELLO_INTERVAL_SECONDS,
+    DEFAULT_RPC_RESEND_INTERVAL_SECONDS,
 };
 
 type Packet<I, R, S, E, M, H, W> = GameNetPacket<I, R, S, E, M, H, W>;
@@ -22,6 +23,8 @@ pub struct GameClientDriver<I, R, S, E, M, H, W, Pending> {
     hello: H,
     hello_interval: f32,
     rpc_resend_interval: f32,
+    heartbeat_interval: f32,
+    heartbeat_timer: f32,
     connected_at: Instant,
     last_server_packet_at: Instant,
     _wire: PhantomData<(I, S, E, M, W)>,
@@ -42,6 +45,8 @@ impl<I, R, S, E, M, H, W, Pending> GameClientDriver<I, R, S, E, M, H, W, Pending
             hello,
             hello_interval: DEFAULT_HELLO_INTERVAL_SECONDS,
             rpc_resend_interval: DEFAULT_RPC_RESEND_INTERVAL_SECONDS,
+            heartbeat_interval: DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+            heartbeat_timer: 0.0,
             connected_at: Instant::now(),
             last_server_packet_at: Instant::now(),
             _wire: PhantomData,
@@ -52,6 +57,8 @@ impl<I, R, S, E, M, H, W, Pending> GameClientDriver<I, R, S, E, M, H, W, Pending
     pub fn set_hello(&mut self, hello: H) { self.hello = hello; }
     pub fn set_hello_interval(&mut self, seconds: f32) { self.hello_interval = seconds.max(0.001); }
     pub fn set_rpc_resend_interval(&mut self, seconds: f32) { self.rpc_resend_interval = seconds.max(0.001); }
+    /// How often a joined client pings; `0` turns the heartbeat off.
+    pub fn set_heartbeat_interval(&mut self, seconds: f32) { self.heartbeat_interval = seconds.max(0.0); }
 
     pub fn timeout(&self, join_seconds: f32, server_loss_seconds: f32) -> Option<ClientTimeout> {
         if self.multiplayer.client_id().is_some() {
@@ -113,6 +120,7 @@ where
             GameNetPacket::Hello { compatibility, payload: hello }
         });
         self.flush_rpcs(dt);
+        self.heartbeat(dt);
         let mut events = Vec::new();
         let packets = self.multiplayer.recv_packets();
         if !packets.is_empty() { self.last_server_packet_at = Instant::now(); }
@@ -139,6 +147,16 @@ where
                 GameNetPacket::RpcAck(ack) => { self.rpc.acknowledge(ack); }
                 GameNetPacket::Message(message) => events.push(ClientGameEvent::Message(message)),
                 GameNetPacket::Rejected { reason } => events.push(ClientGameEvent::Rejected(reason)),
+                GameNetPacket::Reset => {
+                    if self.multiplayer.client_id().is_some() {
+                        self.multiplayer.reset_join();
+                        self.multiplayer.clear_predictions();
+                        self.connected_at = Instant::now();
+                        self.heartbeat_timer = 0.0;
+                        events.push(ClientGameEvent::Reset);
+                    }
+                }
+                GameNetPacket::Pong => {}
                 _ => {}
             }
         }
@@ -150,6 +168,18 @@ where
         calls.extend(self.rpc.reliable_resends_due(dt, self.rpc_resend_interval));
         for call in calls {
             let _ = self.multiplayer.send_to_server(&GameNetPacket::Rpc(call));
+        }
+    }
+
+    fn heartbeat(&mut self, dt: f32) {
+        if self.multiplayer.client_id().is_none() || self.heartbeat_interval <= 0.0 {
+            self.heartbeat_timer = 0.0;
+            return;
+        }
+        self.heartbeat_timer += dt.max(0.0);
+        if self.heartbeat_timer >= self.heartbeat_interval {
+            self.heartbeat_timer = 0.0;
+            let _ = self.multiplayer.send_to_server(&GameNetPacket::Ping);
         }
     }
 }

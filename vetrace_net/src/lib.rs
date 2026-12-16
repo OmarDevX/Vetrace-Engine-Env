@@ -10,7 +10,7 @@ pub mod session;
 pub mod transport;
 
 pub use high_level::{is_owned_by, network_actor, network_entity, seconds_since_last_seen, MultiplayerClient, MultiplayerRpc, MultiplayerServer, NetId, NetworkActorBuilder, NetworkEntityBuilder, PeerId, ReplicatedSnapshotState};
-pub use game_driver::{ClientGameEvent, ClientTimeout, CompatibilityManifest, CompatibilityMismatch, GameClientDriver, GameNetPacket, GamePacket, GameServerDriver, ReplicatedEventQueue, ServerGameEvent, DEFAULT_HELLO_INTERVAL_SECONDS, DEFAULT_RPC_RESEND_INTERVAL_SECONDS};
+pub use game_driver::{ClientGameEvent, ClientTimeout, CompatibilityManifest, CompatibilityMismatch, GameClientDriver, GameNetPacket, GamePacket, GameServerDriver, ReplicatedEventQueue, ServerGameEvent, DEFAULT_HEARTBEAT_INTERVAL_SECONDS, DEFAULT_HELLO_INTERVAL_SECONDS, DEFAULT_RPC_RESEND_INTERVAL_SECONDS, REJECT_CLOSED, REJECT_FULL};
 pub use protocol::{NetDelivery, NetSequence, PendingReliableRpc, RpcAck, RpcCall, RpcConfig, RpcDeliveryState, RpcInbox, RpcMode, RpcOutbox, RpcReceiveResult, RpcRegistration, RpcRegistry, RpcRejectReason, RpcSync, RpcTarget, SequencedInput, SnapshotFrame, TransferMode};
 pub use replication::{
     ComponentInterpolationState, ComponentSnapshotRef, GenericComponentInterpolator, InputHistory,

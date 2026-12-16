@@ -9,12 +9,8 @@ pub(super) fn install(lua: &Lua, env: &Table) -> mlua::Result<()> {
         with_context(|_, _, _, _, _, fixed| Ok(fixed))
     })?)?;
     // Wall-clock seconds since the Unix epoch (UTC), for saves and daily resets.
-    time.set("unix", lua.create_function(|_, ()| {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(mlua::Error::external)?;
-        Ok(now.as_secs_f64())
-    })?)?;
+    // Same clock as Rust's `vetrace_core::timers::unix_seconds`.
+    time.set("unix", lua.create_function(|_, ()| Ok(vetrace_core::timers::unix_seconds()))?)?;
     env.set("Time", time)?;
     Ok(())
 }

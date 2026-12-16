@@ -275,6 +275,9 @@ pub(crate) fn update_client(engine: &mut Engine, runtime: &mut ShooterRuntime, d
                 ClientGameEvent::Message(ShooterMessage::Shutdown { reason }) => rejection = Some(reason),
                 ClientGameEvent::Message(ShooterMessage::Text { text }) => println!("server: {text}"),
                 ClientGameEvent::Rejected(reason) => rejection = Some(reason),
+                // The host dropped our seat (timeout); the driver is already
+                // sending Hello again and Joined will follow.
+                ClientGameEvent::Reset => runtime.local_id = None,
                 ClientGameEvent::Message(_) => {}
             }
         }

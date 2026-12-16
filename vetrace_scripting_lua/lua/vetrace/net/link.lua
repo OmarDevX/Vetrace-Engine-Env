@@ -12,8 +12,10 @@
 --       on_message = function(seat, data) ... end,        -- host
 --   })
 --   -- every frame:   link.update()
---   -- host:          link.publish(state)
---   -- client:        link.send(data); link.request(data); link.view(); link.seat()
+--   -- host:          link.publish(state); link.event(data)
+--   --                link.message(seat, data, {reliable=}); link.broadcast(data, {reliable=})
+--   -- client:        link.send(data, {reliable=}); link.request(data); link.view(); link.seat()
+--   --                link.leave()
 --   link.close()
 --
 -- Any option `vetrace/net/session.lua` accepts can be passed through.
@@ -108,9 +110,34 @@ function Link.open(opts)
         return attempt(function() session.publish(state) end)
     end
 
-    function link.send(data)
-        if is_host then return false, "The host has no one to send to." end
-        return attempt(function() return session.send(data) end)
+    -- Client -> host message. Use link.message/link.broadcast on the host.
+    function link.send(data, options)
+        if is_host then return false, "The host sends with link.message or link.broadcast." end
+        return attempt(function() return session.send(data, options) end)
+    end
+
+    -- Host -> one seat.
+    function link.message(seat, data, options)
+        if not is_host then return false, "Only the host messages seats." end
+        return attempt(function() return session.send(seat, data, options) end)
+    end
+
+    -- Host -> every seat.
+    function link.broadcast(data, options)
+        if not is_host then return false, "Only the host broadcasts." end
+        return attempt(function() return session.broadcast(data, options) > 0 end)
+    end
+
+    -- Host: queue an event for the next publish.
+    function link.event(data)
+        if not is_host then return false, "Only the host queues events." end
+        return attempt(function() return session.event(data) end)
+    end
+
+    -- Client: tell the host we are leaving. The link stays open until close.
+    function link.leave()
+        if is_host then return false, "The host closes the link instead." end
+        return attempt(function() return session.leave() end)
     end
 
     function link.request(data)

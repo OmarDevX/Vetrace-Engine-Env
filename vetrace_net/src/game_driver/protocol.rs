@@ -24,7 +24,19 @@ pub enum GameNetPacket<Input, Rpc, State, Event, Message, Hello, Welcome> {
     Snapshot(SnapshotFrame<State, Event>),
     Message(Message),
     Rejected { reason: String },
+    /// Client heartbeat while joined; the server answers with `Pong` so an
+    /// idle server (one that is not publishing snapshots) still looks alive.
+    Ping,
+    Pong,
+    /// Sent by the server to an address it has no client for (for example
+    /// after a timeout or kick). The client drops its id and joins again.
+    Reset,
 }
+
+/// Rejection reason used when the server already holds `max_clients`.
+pub const REJECT_FULL: &str = "full";
+/// Rejection reason used while the server is not accepting new clients.
+pub const REJECT_CLOSED: &str = "closed";
 
 pub type GamePacket<I, R, S, E, M, H, W> = GameNetPacket<I, R, S, E, M, H, W>;
 
@@ -42,6 +54,10 @@ pub enum ClientGameEvent<State, Event, Message, Welcome> {
     Snapshot(SnapshotFrame<State, Event>),
     Message(Message),
     Rejected(String),
+    /// The server no longer knew this client. The driver already dropped the
+    /// client id and is sending `Hello` again; game state from the old seat
+    /// should be discarded.
+    Reset,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

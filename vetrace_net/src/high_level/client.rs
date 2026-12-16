@@ -33,6 +33,11 @@ impl<P, PendingInput> MultiplayerClient<P, PendingInput> {
         self.session.accept_join(client_id);
     }
 
+    /// Drop the current client id and return to join-pending.
+    pub fn reset_join(&mut self) {
+        self.session.reset_join();
+    }
+
     pub fn ack_snapshot(&mut self, ack_seq: u64) {
         self.session.input_stream.ack_through(ack_seq);
     }
