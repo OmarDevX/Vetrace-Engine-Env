@@ -81,15 +81,18 @@ function Builder:panel(name, rect, opts)
     })
 end
 
--- opts: text, font_size, color, align ("Left", "Center", "Right"), z.
+-- opts: text, font_size, color, align ("Left", "Center", "Right"), z, and
+-- wrap (wrap the text at the rect width, from the rect's top).
 function Builder:label(name, rect, opts)
-    return self:node(name, rect, opts, {
+    local components = {
         Edit.component("vetrace.ui.label", {
             text = opts and opts.text or "", font_size = self:opt(opts, "font_size", 15),
             color = self:opt(opts, "color", { .94, .89, .79 }), anchor = "TopLeft",
             align = self:opt(opts, "align", "Left"),
         }),
-    })
+    }
+    if opts and opts.wrap then components[2] = Edit.component("vetrace.ui.text_wrap", nil) end
+    return self:node(name, rect, opts, components)
 end
 
 -- opts: text, color (fill), font_size, text_color, border_color, visible, z.

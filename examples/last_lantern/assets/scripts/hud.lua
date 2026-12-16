@@ -1,11 +1,16 @@
+-- Match HUD: a phase chip, a role badge, a hint bar while
+-- exploring and a meeting console with the seat list at the table. The
+-- widgets are authored by tools/add_match_hud.lua and driven here through
+-- the engine's vetrace/ui/widgets.lua handles.
 local Hud = { VERSION = "0.15.0" }
-local LABEL, BUTTON = "vetrace.ui.label", "vetrace.ui.button"
+local Widgets = Modules.require("vetrace/ui/widgets.lua")
+local T = Modules.require("assets/scripts/ui_theme.lua")
 local PANEL = "vetrace.ui.panel"
 local function role_name(role) return role=="Town" and "Civilian" or role end
 local headings = {
     reveal = "ROLE ASSIGNMENT", roam = "FREE ROAM", night = "LIGHTS OUT",
     dawn = "FIRST LIGHT", discussion = "DISCUSSION", vote = "AT THE TABLE", trial = "ON TRIAL", verdict = "THE VERDICT",
-    ended = "ROUND COMPLETE", judgement = "TIEBREAK",
+    ended = "ROUND COMPLETE", judgement = "TIEBREAK", lobby = "LAN LOBBY",
 }
 
 function Hud.actor(name)
@@ -16,41 +21,28 @@ function Hud.component(actor, id)
     return assert(actor:get_component(id), "Missing scene component: " .. id)
 end
 
-local function write(self, name, value)
-    local data = self.labels[name]
-    if data.text ~= value then data.text = value end
-end
-
-local function button(actor, title, enabled)
-    local data = Hud.component(actor, BUTTON)
-    data.text, data.enabled = title, enabled==true
-end
-
-local function hide_button(actor, hidden)
-    Hud.component(actor, "vetrace.render.material").alpha = hidden and 0 or 1
-    local style = Hud.component(actor, "vetrace.ui.visual_style")
-    style.border_alpha = hidden and 0 or 0.5
-    style.shadow_alpha = hidden and 0 or 0.3
-end
+local CHROME = { "rail", "rail_edge", "phase", "clock" }
+local FIELD = { "field_panel", "field_status", "field_target", "crosshair", "blackout" }
+local CONSOLE = { "console", "console_edge", "role", "heading", "status", "hint", "evidence", "controls", "action", "skip" }
 
 function Hud.ready(self)
-    self.seats, self.labels, self.table_widgets = {}, {}, {}
+    local w = { seats = {} }
+    self.hud_widgets, self.seats = w, {}
+    local find = function(name, alpha) return Widgets.find(name, { alpha = alpha }) end
+    w.rail, w.rail_edge = find("Top rail", .92), find("HUD rail edge", .95)
+    w.phase, w.clock = find("HUD phase"), find("HUD field clock")
+    w.badge_panel, w.badge_edge, w.badge = find("Role badge", .92), find("Role badge edge", 1), find("HUD badge")
+    w.field_panel, w.field_status, w.field_target = find("Field console", .86), find("HUD field status"), find("HUD field target")
+    w.crosshair, w.blackout = find("HUD crosshair"), find("HUD blackout")
+    w.console, w.console_edge = find("Round console", .94), find("HUD console edge", .95)
+    for _, name in ipairs({ "role", "heading", "status", "hint", "evidence", "controls" }) do w[name] = find("HUD " .. name) end
+    w.action = Widgets.find("Primary action", { border_alpha = .8 })
+    w.skip = Widgets.find("Secondary action")
+    self.action, self.skip = w.action.actor, w.skip.actor
     for index = 1, #self.rules.guests do
-        local actor = Hud.actor("Seat " .. index)
-        self.seats[index] = actor
-        self.table_widgets[#self.table_widgets + 1] = actor
+        w.seats[index] = Widgets.find("Seat " .. index)
+        self.seats[index] = w.seats[index].actor
     end
-    for _, name in ipairs({ "phase", "heading", "status", "role", "hint", "evidence", "controls",
-        "field clock", "field status", "field target", "crosshair", "blackout" }) do
-        local actor = Hud.actor("HUD " .. name)
-        self.labels[name] = Hud.component(actor, LABEL)
-    end
-    self.action, self.skip = Hud.actor("Primary action"), Hud.actor("Secondary action")
-    self.table_widgets[#self.table_widgets + 1] = self.action
-    self.table_widgets[#self.table_widgets + 1] = self.skip
-    self.table_panel = Hud.component(Hud.actor("Round console"), PANEL)
-    self.table_style = Hud.component(Hud.actor("Round console"), "vetrace.ui.visual_style")
-    self.field_panel = Hud.component(Hud.actor("Field console"), PANEL)
     self.black_panel = Hud.component(Hud.actor("Blackout screen"), PANEL)
     self.tint_panel = Hud.component(Hud.actor("Feedback tint"), PANEL)
     self.props_actors={}
@@ -58,11 +50,6 @@ function Hud.ready(self)
     self.peel_actors={}
     for i=1,4 do self.peel_actors[i]={actor=Hud.actor("Banana peel "..i)} end
     self.illusion_actor=Hud.actor("Veil illusion")
-    self.top_panel = Hud.component(Hud.actor("Top rail"), PANEL)
-    self.top_style = Hud.component(Hud.actor("Top rail"), "vetrace.ui.visual_style")
-    self.brand = Hud.component(Hud.actor("HUD brand"),LABEL)
-    self.brand_text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V" .. Hud.VERSION
-    self.brand.text = self.brand_text
 end
 
 function Hud.props(self,field,illusion,peels)
@@ -103,117 +90,49 @@ function Hud.props(self,field,illusion,peels)
     self.illusion_actor:set_translation(ghost and ghost.x or 0,ghost and .8 or -45,ghost and ghost.z or 0)
 end
 
-local function chrome(self, on)
-    self.top_panel.alpha = on and 0.96 or 0
-    self.top_style.border_alpha = on and 0.5 or 0
-    self.top_style.shadow_alpha = on and 0.3 or 0
-    if self.brand.text ~= (on and self.brand_text or "") then self.brand.text = on and self.brand_text or "" end
+local function show(w, keys, on)
+    for _, key in ipairs(keys) do w[key]:show(on) end
+end
+
+-- The role badge (top right): the role in its faction's colour.
+local function badge(self, role)
+    local w = self.hud_widgets
+    local faction = role and self.rules.faction and self.rules.faction(role)
+    w.badge:set_text(role and string.upper(role_name(role)) or ""):set_ink(T.INKS[faction] or T.CREAM)
+    w.badge_edge:set_fill(T.INKS[faction] or T.AMBER)
+    show(w, { "badge_panel", "badge_edge", "badge" }, role ~= nil)
 end
 
 -- Hide every match widget while the main menu is up.
 function Hud.hidden(self)
-    Hud.field(self, true)
-    self.field_panel.alpha = 0
-    for _, name in ipairs({ "phase", "field clock", "field status", "field target", "crosshair", "blackout" }) do
-        write(self, name, "")
-    end
+    local w = self.hud_widgets
+    show(w, CHROME, false); show(w, FIELD, false); show(w, CONSOLE, false)
+    for _, seat in ipairs(w.seats) do seat:show(false) end
+    badge(self, nil)
     self.black_panel.alpha, self.tint_panel.alpha = 0, 0
-    chrome(self, false)
 end
 
+-- Switch between the map (on) and the meeting console at the table (off).
 function Hud.field(self, on)
-    chrome(self, true)
-    for _, actor in ipairs(self.table_widgets) do hide_button(actor, on) end
-    self.table_panel.alpha = on and 0 or 0.96
-    self.table_style.border_alpha = on and 0 or 0.5
-    self.table_style.shadow_alpha = on and 0 or 0.3
-    self.field_panel.alpha = on and 0.92 or 0
-    if on then
-        for _, name in ipairs({ "heading", "status", "role", "hint", "evidence", "controls" }) do write(self, name, "") end
-        for _, seat in ipairs(self.seats) do button(seat, "", false) end
-        button(self.action, "", false)
-        button(self.skip, "", false)
-    else
-        for _, name in ipairs({ "field clock", "field status", "field target", "crosshair", "blackout" }) do
-            write(self, name, "")
-        end
+    local w = self.hud_widgets
+    show(w, CHROME, true); show(w, FIELD, on); show(w, CONSOLE, not on)
+    for _, seat in ipairs(w.seats) do seat:show(not on) end
+    if not on then
         self.black_panel.alpha = 0
         self.tint_panel.alpha = 0
     end
 end
 
-function Hud.table(self)
-    Hud.field(self, false)
-    local round = self.round
-    local phase = round and round.phase
-    write(self, "phase", phase and ("DAY " .. round.day .. "   /   " .. headings[phase]) or "")
-    write(self, "heading", phase and headings[phase] or "Take a seat.")
-    write(self, "status", round and round.summary or "Pick a role or take a random seat. Use − / + to size the room, or K to change the rules.")
-    write(self, "controls", "1-6  select seat     /     ENTER  confirm     /     SPACE  pass")
-    local hint, evidence = "", ""
-    local action, skip = "Deal random role", "—"
-    local action_enabled, skip_enabled, valid = true, false, {}
-    if round then
-        local player = round.players[1]
-        write(self, "role", player.alive and ("YOUR ROLE   /   " .. string.upper(role_name(player.role))) or "SPECTATING   /   ELIMINATED")
-        for _, id in ipairs(phase=="judgement" and round.judge_targets or round:targets(1,phase)) do valid[id] = true end
-        for id, actor in ipairs(self.seats) do
-            local guest = round.players[id]
-            local known = phase == "ended" and (" / " .. role_name(guest.role)) or ""
-            local state = not guest.alive and "  OUT" or (self.picked == id and "  *" or "")
-            button(actor, id .. "  " .. guest.name .. state .. known, valid[id] == true)
-        end
-        if phase == "reveal" then
-            local descriptions = {
-                Mafia = "At night, strike up close with E or hold a guest in your sights after Q for a loud shot. G activates a blackout for cover.",
-                Doctor = "At night, aim at a downed guest up close and press T before their revive timer expires.",
-                Detective = "Press V at night for charge-limited vision that reveals anonymous footsteps.",
-                Town = "Explore before night. Watch the guests and vote out the Mafia.",
-                Tracker = "At night, aim and press E to mark a guest. At dawn you'll learn if they acted.",
-            }
-            hint, action = descriptions[player.role] or self.rules.role_help[player.role], "Enter the map"
-        elseif phase == "dawn" then
-            evidence = round.private_report and ("PRIVATE CHECK: " .. round.private_report) or ""
-            hint, action = "Listen to the other guests and decide who to vote for.", "Open discussion"
-        elseif phase == "vote" then
-            local lines = {}
-            for _, report in ipairs(round.reports) do
-                if report.voter~=round.silenced then
-                    lines[#lines + 1] = round.players[report.voter].name .. " suspects " .. round.players[report.target].name
-                end
-            end
-            evidence = table.concat(lines, "   /   ")
-            hint = round.private_report and ("PRIVATE CHECK: " .. round.private_report)
-                or "Most votes wins. A tie lets everyone stay."
-            if player.role=="Suppressor" or player.role=="Vigilante" or player.role=="Detainer" then
-                hint="Pick a seat. E uses your role ability; Enter submits a regular ballot."
-            end
-            action = self.picked and ("Vote " .. round.players[self.picked].name) or "Continue"
-            action_enabled, skip_enabled = not next(valid) or self.picked ~= nil, next(valid) ~= nil
-            if skip_enabled then skip = "Abstain" end
-        elseif phase == "judgement" then
-            local lines={}
-            for _, row in ipairs(round.meeting_api.private_ballots(round.meeting,round.players,1) or {}) do
-                lines[#lines+1]=round.players[row.voter].name.." → "..round.players[row.target].name
-                    ..(row.counted and "" or " (suppressed)")
-            end
-            hint,evidence="Pick a tied guest or pass. These ballots are visible only to you.",table.concat(lines," / ")
-            action=self.picked and ("Decide: "..round.players[self.picked].name) or "Pick a tied guest"
-            action_enabled,skip_enabled,skip=self.picked~=nil,true,"Pass tie"
-        elseif phase == "verdict" then
-            hint, action = "Explore the map again before night.", "Return to the map"
-        elseif phase == "ended" then
-            hint, action = round.winner .. " wins. All roles are revealed below.", "Play again"
-        end
-    end
-    write(self, "hint", hint)
-    write(self, "evidence", evidence)
-    button(self.action, action, action_enabled)
-    button(self.skip, skip, skip_enabled)
-    self.valid, self.action_enabled, self.skip_enabled = valid, action_enabled, skip_enabled
+-- Style a console button: picked guests get an amber edge, the fallen are dimmed.
+local function seat_button(widget, text, enabled, picked, out, accused)
+    widget:set_text(text):set_enabled(enabled)
+    widget:set_fill(accused and T.TONES.Mafia or T.FILL)
+    widget:set_border(picked and T.AMBER or T.EDGE, picked and 1 or .5)
+    widget:set_ink(picked and T.AMBER or (out and T.DIM or T.CREAM))
 end
 
 function Hud.update_field(self, seconds, emp, blind, hint, target, role, effect, caption, vision, show_clock)
+    local w = self.hud_widgets
     local phase = self.stage
     local clock = seconds and string.format("%s IN  %02ds",
         (phase=="roam" or phase=="lan_roam") and "NIGHT" or "DAWN",math.ceil(seconds)) or "NIGHT"
@@ -229,20 +148,18 @@ function Hud.update_field(self, seconds, emp, blind, hint, target, role, effect,
     local status = hint
     if self.camera_paused then status = "Pointer released. Click to resume looking." end
     if vision then
-        write(self,"blackout","")
+        w.blackout:set_text("")
     elseif blind then
-        write(self,"blackout",caption or (show_clock==false and "EMP BLACKOUT" or ("EMP BLACKOUT   /   "..math.ceil(emp).."s")))
+        w.blackout:set_text(caption or (show_clock==false and "EMP BLACKOUT" or ("EMP BLACKOUT   /   "..math.ceil(emp).."s")))
         if not caption then target="" end
     else
-        write(self, "blackout", "")
+        w.blackout:set_text("")
     end
-    if self.round then write(self, "phase", "DAY " .. self.round.day .. "   /   " .. headings[phase]) end
-    local private_role = role or (self.round and self.round.players[1].role)
-    write(self, "field clock", clock .. (emp>0 and (show_clock==false and "     /     EMP ACTIVE" or ("     /     EMP  "..math.ceil(emp).."s")) or "")
-        .. (private_role and ("     /     " .. string.upper(role_name(private_role))) or ""))
-    write(self, "field status", status)
-    write(self, "field target", target or "")
-    write(self, "crosshair", blind and "" or ((target and target ~= "") and "×" or "+"))
+    w.clock:set_text(clock .. (emp>0 and (show_clock==false and "   /   EMP ACTIVE" or ("   /   EMP  "..math.ceil(emp).."s")) or ""))
+    badge(self, role)
+    w.field_status:set_text(status)
+    w.field_target:set_text(target or "")
+    w.crosshair:set_text(blind and "" or ((target and target ~= "") and "×" or "+"))
 end
 
 function Hud.terror(self,tier,time)
@@ -255,21 +172,33 @@ function Hud.terror(self,tier,time)
 end
 
 function Hud.lan_table(self, lan, view, seat)
+    local w = self.hud_widgets
     Hud.field(self, false)
     local phase = view and view.phase or "lobby"
-    write(self, "phase", (lan.practice and "ROLE PRACTICE   /   " or "PRIVATE LAN   /   ") .. string.upper(phase))
+    local mode = lan.practice and "PRACTICE" or "LAN"
+    w.phase:set_text(view and phase ~= "lobby" and (mode .. "   /   DAY " .. (view.day or 1) .. "   /   " .. (headings[phase] or string.upper(phase)))
+        or (mode .. "   /   " .. string.upper(lan.mode) .. "   /   LOBBY"))
+    w.clock:set_text(phase == "lobby" and "Waiting for players"
+        or ((headings[phase] or string.upper(phase)) .. (view.remaining and phase ~= "reveal" and phase ~= "ended"
+            and ("   " .. math.ceil(view.remaining) .. "s") or "")))
     local role = view and view.role
-    write(self, "role", role and ("YOUR ROLE   /   " .. string.upper(role_name(role))
+    badge(self, role)
+    local faction = role and self.rules.faction and self.rules.faction(role)
+    w.role:set_text(role and ("YOUR ROLE   /   " .. string.upper(role_name(role))
         .. (view.realm and view.realm.victory and "   /   PERSONAL WIN" or "")) or ("LAN   /   " .. string.upper(lan.mode)))
     local accused=view and view.trial_target and view.players[view.trial_target]
-    write(self, "heading", accused and (accused.name.." is on trial") or (headings[phase] or "LAN lobby"))
+    if phase == "reveal" and role then
+        w.role:set_text("ROLE ASSIGNMENT   /   " .. string.upper(faction or "") .. (faction == "Neutral" and " ROLE" or " FACTION"))
+        w.heading:set_text(role_name(role)):set_ink(T.INKS[faction] or T.CREAM)
+    else
+        w.heading:set_text(accused and (accused.name.." is on trial") or (headings[phase] or "LAN lobby")):set_ink(T.CREAM)
+    end
     local headline = "Address: " .. lan.link.address
     if not view then
         headline = headline .. (lan.mode=="host" and "   /   Opening lobby..." or "   /   Waiting for host...")
     elseif phase ~= "lobby" then
         headline = view.summary or ""
     end
-    write(self, "status", headline)
     local hint = "Both players can use voice or text outside the game during this build."
     local evidence = view and view.clue and ("PRIVATE CHECK: " .. view.clue) or ""
     local action, enabled = lan.mode == "host" and "Start match" or "Waiting for host", false
@@ -342,19 +271,19 @@ function Hud.lan_table(self, lan, view, seat)
             action,enabled=lan.practice and "Start discussion" or "Waiting",lan.practice
         else action="Waiting" end
     end
-    for i, actor in ipairs(self.seats) do
+    for i, widget in ipairs(w.seats) do
         local id=(lan.page or 0)*6+i
         local guest = view and view.players[id]
-        local title = guest and (i .. "  " .. guest.name) or "—"
+        local title = guest and (i .. "   " .. guest.name) or "—"
         if guest and phase == "lobby" then
-            title = title .. (guest.connected and " / Player" or " / Bot")
+            title = title .. (guest.connected and "   /   Player" or "   /   Bot")
         elseif guest then
-            if not guest.alive then title = title .. "  OUT" end
-            if phase == "ended" and guest.role then title = title .. " / " .. role_name(guest.role) end
-            if view and id==view.trial_target then title=title.." / ACCUSED" end
-            if lan.picked == id then title = title .. "  *" end
+            if not guest.alive then title = title .. "   /   OUT" end
+            if phase == "ended" and guest.role then title = title .. "   /   " .. role_name(guest.role) end
+            if view and id==view.trial_target then title=title.."   /   ACCUSED" end
         end
-        button(actor, title, valid[id] == true)
+        seat_button(widget, title, valid[id] == true, guest ~= nil and lan.picked == id,
+            guest ~= nil and phase ~= "lobby" and not guest.alive, view ~= nil and id == view.trial_target)
     end
     if view and (phase=="vote" or phase=="discussion") and view.role=="Harbinger" then
         hint="Q cycles guesses; E submits one for the selected guest. Guess: "
@@ -362,7 +291,7 @@ function Hud.lan_table(self, lan, view, seat)
     end
     if view and view.special and view.special.won then hint="Bodyguard personal win. Your charge survived." end
     if view and view.corruption and view.corruption>0 then headline=headline.."  /  Corruption "..view.corruption.."%" end
-    write(self,"status",headline)
+    w.status:set_text(headline)
     if view and view.silenced and (phase=="dawn" or phase=="discussion" or phase=="vote" or phase=="trial") then
         hint="You are silenced at this meeting. You can still vote."
     elseif view and (phase=="discussion" or phase=="vote") and (view.role=="Vigilante" or view.role=="Suppressor" or view.role=="Detainer") then
@@ -389,23 +318,25 @@ function Hud.lan_table(self, lan, view, seat)
         if evidence ~= "" then hint = hint .. "  " .. evidence end
         evidence = newest.name .. ": " .. newest.text
     end
-    write(self, "hint", hint)
-    write(self, "evidence", evidence)
+    w.hint:set_text(hint)
+    w.evidence:set_text(evidence)
     local pages=view and math.ceil(#view.players/6) or 1
     local controls=phase=="trial" and "Y  guilty / N  spare / T  chat" or "1-6  select / ENTER confirm"
     if pages>1 then controls=controls.." / TAB  page "..((lan.page or 0)+1).."/"..pages end
     if view and (view.mafia_chat or view.faction_chat) then controls=controls.." / F8  team chat" end
-    write(self, "controls", controls.." / ESC leave")
-    button(self.action, action, enabled)
+    w.controls:set_text(controls.." / ESC leave")
+    w.action:set_text(action):set_enabled(enabled):set_fill(enabled and T.GOLD or T.FILL)
+        :set_border(enabled and T.AMBER or T.EDGE, .8)
     local skip=phase=="vote" and view.skip_allowed and not (view.trial_mode and (view.my_vote or view.my_skip)) and view.players[seat].alive
-    button(self.skip,phase=="trial" and "Spare" or (skip and "Skip vote"
-        or (lan.practice and "Return to menu" or "Leave LAN")),phase~="trial" or enabled)
+    w.skip:set_text(phase=="trial" and "Spare" or (skip and "Skip vote"
+        or (lan.practice and "Return to menu" or "Leave LAN"))):set_enabled(phase~="trial" or enabled)
+        :set_fill(T.FILL):set_border(T.EDGE, .5)
     lan.valid, lan.can_confirm = valid, enabled
 end
 
 function Hud.lan_clock(self, view)
     local mode=self.lan and self.lan.practice and "PRACTICE" or "LAN"
-    write(self,"phase",mode.."   /   DAY "..(view.day or 1).."   /   "..headings[view.phase])
+    self.hud_widgets.phase:set_text(mode.."   /   DAY "..(view.day or 1).."   /   "..headings[view.phase])
 end
 
 return Hud

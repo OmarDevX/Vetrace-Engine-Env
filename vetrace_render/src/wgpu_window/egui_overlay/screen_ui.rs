@@ -56,7 +56,7 @@ impl WgpuRenderer {
     ) {
         let style = visual_style.unwrap_or_else(|| vetrace_ui::UIVisualStyle::default().into());
         match kind {
-            crate::backend::RenderScreenUiKind::Label { text, font_size, color, align } => {
+            crate::backend::RenderScreenUiKind::Label { text, font_size, color, align, wrap } => {
                 let text_color = Self::egui_color(*color, 1.0);
                 if let Some((background, background_alpha, padding_px)) = label_world_style {
                     egui::Frame::none()
@@ -66,6 +66,16 @@ impl WgpuRenderer {
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(text.as_str()).size(font_size.max(1.0)).color(text_color));
                         });
+                } else if *wrap {
+                    let layout = egui::Layout::top_down(match align {
+                        vetrace_ui::TextAlign::Left => egui::Align::Min,
+                        vetrace_ui::TextAlign::Center => egui::Align::Center,
+                        vetrace_ui::TextAlign::Right => egui::Align::Max,
+                    });
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        ui.set_max_width(size.x);
+                        ui.add(egui::Label::new(egui::RichText::new(text.as_str()).size(font_size.max(1.0)).color(text_color)).wrap());
+                    });
                 } else {
                     let layout = match align {
                         vetrace_ui::TextAlign::Left => egui::Layout::left_to_right(egui::Align::Center),

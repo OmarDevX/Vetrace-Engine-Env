@@ -84,8 +84,11 @@ Edit.replace_roots(doc, Edit.named("Menu "), nodes, "end")
 (`anchor`, `z`, `font_size`, `text_color`, `border_color`, `corner_radius`).
 `panel`, `label` and `button` take a name, a `{ x, y, width, height }` rect
 and options. Widgets start hidden unless `visible = true`; show them at
-runtime with `vetrace/ui/widgets.lua`. Last Lantern's main menu is built with
-`tools/add_main_menu.lua`.
+runtime with `vetrace/ui/widgets.lua`. A label with `wrap = true` gets the
+`vetrace.ui.text_wrap` marker, so its text wraps at the rect width from the
+rect's top instead of staying on one centred line. Last Lantern's main menu
+and match HUD are built with `tools/add_main_menu.lua` and
+`tools/add_match_hud.lua`.
 
 ## From Rust
 

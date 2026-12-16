@@ -278,12 +278,9 @@ end
 
 -- View binding --------------------------------------------------------------
 
-local CREAM, AMBER, MUTED, DIM = { .95, .91, .83 }, { .96, .68, .33 }, { .66, .72, .74 }, { .40, .44, .47 }
-local EDGE = { .30, .36, .40 }
-local FILL, FOCUS, GOLD = { .09, .12, .15 }, { .16, .19, .22 }, { .55, .32, .14 }
-local TONES = {
-    Town = { .08, .21, .23 }, Mafia = { .27, .09, .09 }, Veil = { .19, .11, .28 }, Neutral = { .26, .20, .07 },
-}
+local T = Modules.require("assets/scripts/ui_theme.lua")
+local CREAM, AMBER, MUTED, DIM, EDGE = T.CREAM, T.AMBER, T.MUTED, T.DIM, T.EDGE
+local FILL, FOCUS, GOLD, TONES = T.FILL, T.FOCUS, T.GOLD, T.TONES
 
 function Menu.mount(Widgets)
     local w = { nav = {}, cells = {}, detail = {}, body = {} }

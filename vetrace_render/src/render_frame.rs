@@ -233,6 +233,8 @@ pub enum RenderScreenUiKind {
         font_size: f32,
         color: Vec3,
         align: vetrace_ui::TextAlign,
+        /// Wrap at the rect width, top-aligned (`vetrace.ui.text_wrap`).
+        wrap: bool,
     },
     Panel {
         size_px: Vec2,

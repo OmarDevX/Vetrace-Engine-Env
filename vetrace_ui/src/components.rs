@@ -209,6 +209,11 @@ pub struct UIScreenSpace;
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct UIViewportFill;
 
+/// Wrap a screen-space label's text onto more lines at its rect width,
+/// starting from the top of the rect, instead of keeping it on one line.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct UITextWrap;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UILabel {
     pub text: String,

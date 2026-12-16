@@ -137,6 +137,10 @@ frame), `publish(state)`, `event(data)`, `message(seat, data[, options])`,
 `smoothstep`, and `interpolation(from, to, duration)`, whose
 `advance(dt)` returns the eased alpha and whether the blend is complete.
 The Rust versions in `vetrace_net` give the same results.
+`yaw_target(position, target, degrees)` turns a camera's look-at target
+about the vertical axis, keeping its distance and height; positive moves the
+old subject right on screen, which frames a scene beside a side panel (Rust
+code does the same with glam's `Quat::from_rotation_y`).
 
 ## `vetrace/ui/widgets.lua`
 

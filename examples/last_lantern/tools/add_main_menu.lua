@@ -5,9 +5,10 @@
 local Edit = Modules.require("vetrace/tools/scene.lua")
 local Ui = Modules.require("vetrace/tools/ui.lua")
 
-local ui = Ui.builder("last-lantern/menu/", { anchor = { 0, 0 }, z = 62, border_color = { .30, .36, .40 } })
-local CREAM, AMBER, MUTED, DIM = { .95, .91, .83 }, { .96, .68, .33 }, { .66, .72, .74 }, { .45, .50, .53 }
-local INK, FILL, GOLD = { .035, .045, .06 }, { .09, .12, .15 }, { .55, .32, .14 }
+local T = dofile("assets/scripts/ui_theme.lua")
+local ui = Ui.builder("last-lantern/menu/", { anchor = { 0, 0 }, z = 62, border_color = T.EDGE })
+local CREAM, AMBER, MUTED, INK, FILL, GOLD = T.CREAM, T.AMBER, T.MUTED, T.INK, T.FILL, T.GOLD
+local DIM = { .45, .50, .53 } -- a touch brighter than T.DIM: the menu footer sits on the dark rail
 
 local widgets = {
     -- Left rail.

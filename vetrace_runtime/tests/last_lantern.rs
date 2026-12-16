@@ -141,7 +141,9 @@ fn mafia_walks_in_native_scene_and_emp_expires_without_input() {
     assert!(label(&runtime, "Menu version").contains("WATCH ROOM"), "{}", label(&runtime, "Menu version"));
     assert_eq!(button(&runtime, "Menu nav 1").text, "Play");
     practice(&mut runtime, "Mafia");
-    assert_eq!(label(&runtime, "HUD heading"), "ROLE ASSIGNMENT");
+    assert_eq!(label(&runtime, "HUD heading"), "Mafia");
+    assert_eq!(label(&runtime, "HUD role"), "ROLE ASSIGNMENT   /   MAFIA FACTION");
+    assert_eq!(label(&runtime, "HUD badge"), "MAFIA");
     key(&mut runtime, "Enter");
     advance(&mut runtime,1);
     assert!(label(&runtime, "HUD phase").contains("FREE ROAM"));
@@ -350,7 +352,8 @@ fn second_scene_loads_and_wrong_map_lobby_shows_recovery_instruction() {
     let mut yard = launch_on(Some("assets/scenes/signal_yard.vscene"));
     assert!(label(&yard, "Menu version").contains("SIGNAL YARD"));
     practice(&mut yard, "Tracker");
-    assert!(label(&yard, "HUD role").contains("TRACKER"));
+    assert_eq!(label(&yard, "HUD heading"), "Tracker");
+    assert_eq!(label(&yard, "HUD badge"), "TRACKER");
     key(&mut yard, "Enter");
     advance(&mut yard,1);
     assert!(label(&yard, "HUD phase").contains("FREE ROAM"));
@@ -699,6 +702,7 @@ fn authoring_tools_reproduce_the_committed_assets() {
         }
     };
     for relative in ["tools", "assets/scenes", "assets/shaders", "assets/maps", "assets/scripts/world_layout.lua",
+        "assets/scripts/ui_theme.lua",
         "assets/models/midnight_mall/shopping-mall-interior.glb"] {
         copy(relative);
     }

@@ -3,6 +3,16 @@ local function module(name)
     return Modules.require("assets/scripts/"..name..".lua")
 end
 
+local VMath = Modules.require("vetrace/math.lua")
+
+-- Aim the table camera, turned by `degrees` so the table clears a side panel:
+-- positive for the menu rail on the left, negative for the console on the right.
+local function frame_table(self, degrees)
+    local pos=self.map.camera_position
+    Camera.set_position(table.unpack(pos))
+    Camera.set_target(table.unpack(VMath.yaw_target(pos,self.map.camera_target,degrees)))
+end
+
 local function toggle_performance(self)
     local profile = {
         shadow_map_size = 1024, shadow_cascade_count = 1,
@@ -32,13 +42,7 @@ local function menu(self)
     self.flashlight.clear(self.flash_slots)
     self.lan_ui.shade(self, false)
     Window.set_cursor(true, false)
-    -- Look a little to the left so the table sits right of the menu rail.
-    local pos,target=self.map.camera_position,self.map.camera_target
-    local dx,dz=target[1]-pos[1],target[3]-pos[3]
-    local reach=math.sqrt(dx*dx+dz*dz)
-    local shift=math.tan(math.rad(14))*math.sqrt(dx*dx+dz*dz+(target[2]-pos[2])^2)
-    Camera.set_position(table.unpack(pos))
-    Camera.set_target(target[1]+dz/reach*shift,target[2],target[3]-dx/reach*shift)
+    frame_table(self,self.MENU_YAW)
     Camera.set_fov_degrees(self.map.camera_fov or 49)
     for id,actor in ipairs(self.guests) do
         local pos=self.spawn_points[id]
@@ -140,6 +144,8 @@ return {
     ready = function(self)
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
+        -- Turn the table camera clear of the menu rail and the meeting console.
+        self.MENU_YAW,self.CONSOLE_YAW,self.frame_table=14,-11,frame_table
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
             "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics","world_objects","world_layout","world_view","object_field","banana_traps","perks","ranged","modifiers","progress"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
@@ -197,7 +203,7 @@ return {
             if self.menu_drawn then
                 self.main_menu.draw(self.menu_widgets,nil)
                 self.menu_drawn=false
-                Camera.set_target(table.unpack(self.map.camera_target))
+                frame_table(self,self.CONSOLE_YAW)
             end
             if not self.lan_ui.update(self, dt) then menu(self) end
             return
@@ -207,7 +213,7 @@ return {
         if self.lan then
             self.main_menu.draw(self.menu_widgets,nil)
             self.menu_drawn=false
-            Camera.set_target(table.unpack(self.map.camera_target))
+            frame_table(self,self.CONSOLE_YAW)
         end
     end,
 }
