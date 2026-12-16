@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Field,World,Layout= m("field"),m("world_objects"),m("world_layout")
 local file=assert(io.open("assets/maps/midnight_mall.json","r"))

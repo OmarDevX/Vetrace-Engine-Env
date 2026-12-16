@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Motion=dofile("assets/scripts/lan_motion.lua")
 local Field=dofile("assets/scripts/field.lua").for_map("watch_room")
 local Lan=dofile("assets/scripts/lan_session.lua")

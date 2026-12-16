@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Panel=dofile("assets/scripts/chat_panel.lua")
 local setup=dofile("assets/scripts/lan_ui.lua")
 local keys,text,wheel,click={},"",0,nil

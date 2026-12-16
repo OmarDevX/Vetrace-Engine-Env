@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Round=dofile("assets/scripts/round.lua")
 local function last(max) return max end
 local function seat(round,role)

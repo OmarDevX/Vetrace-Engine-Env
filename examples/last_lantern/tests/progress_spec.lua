@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function load(name) return dofile("assets/scripts/"..name..".lua") end
 local P,Perks,Round=load("progress"),load("perks"),load("round")
 

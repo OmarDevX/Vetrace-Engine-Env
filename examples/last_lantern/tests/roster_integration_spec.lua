@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(n)return dofile("assets/scripts/"..n..".lua") end
 local R,E,F,Match,P=m("round"),m("encounter"),m("field"),m("lan_match"),m("lan_session")
 local spawn={{0,2.9},{-2.35,1.22},{-2.35,-1.22},{0,-2.9},{2.35,-1.22},{2.35,1.22}}

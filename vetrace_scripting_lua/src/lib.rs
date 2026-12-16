@@ -16,7 +16,9 @@ pub mod modding;
 pub mod plugin;
 pub mod resources;
 mod runtime_api;
+pub mod spec;
 pub mod state;
+pub mod stdlib;
 
 pub use backend::{
     LuaScriptingBackend, attach_autoload_script, attach_loaded_script, detach_script,

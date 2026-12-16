@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(name) return dofile("assets/scripts/"..name..".lua") end
 local Perks,Ranged=m("perks"),m("ranged")
 local Field,World,Layout,Lan,M=m("field"),m("world_objects"),m("world_layout"),m("lan_session"),m("lan_match")

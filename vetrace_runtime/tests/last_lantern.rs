@@ -571,6 +571,8 @@ fn perk_loadout_cycles_in_menu_and_shows_on_role_reveal() {
     advance(&mut runtime,1);
     assert!(label(&runtime,"HUD field clock").contains("EMP  12s"), "{}", label(&runtime,"HUD field clock"));
     assert!(label(&runtime,"HUD field status").contains("Q aims a loud shot"), "{}", label(&runtime,"HUD field status"));
+    drop(runtime);
+    let _ = std::fs::remove_dir_all(saves);
 }
 
 #[test]
@@ -621,4 +623,12 @@ fn shop_claims_the_daily_reward_buys_a_perk_and_saves() {
     key(&mut runtime,"B");
     assert_eq!(label(&runtime,"HUD heading"), "Take a seat.");
     let _ = std::fs::remove_dir_all(saves);
+}
+
+#[test]
+fn lua_specs_pass_under_the_engine_spec_runner() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/last_lantern");
+    let results = vetrace_scripting_lua::spec::run_dir(&root, "tests");
+    assert!(results.len() >= 45, "found {} specs", results.len());
+    vetrace_scripting_lua::spec::assert_all_passed(&results);
 }

@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Lan = dofile("assets/scripts/lan_session.lua")
 local now = 0
 local host, clients = nil, {}
@@ -12,7 +13,7 @@ local function flush()
         end
         while #host_packets > 0 do
             local item = table.remove(host_packets, 1)
-            clients[item.addr].receive("host", item.packet)
+            if clients[item.addr] then clients[item.addr].receive("host", item.packet) end
         end
     end
 end
@@ -37,8 +38,11 @@ end
 local first, second = client("peer1", 101), client("peer2", 102)
 flush()
 assert(first.seat == 2 and second.seat == 3 and #joined == 2)
-assert(not host.receive("peer3", { kind = "join", v = Lan.VERSION, attempt = 102, map_id = "watch_room" }))
-assert(not host.receive("peer3", { kind = "join", v = -1, attempt = 103, map_id = "watch_room" }))
+local function join(attempt, version)
+    return { p = Lan.PROTOCOL, v = version or Lan.VERSION, kind = "join", attempt = attempt, compat = { map = "watch_room" } }
+end
+assert(not host.receive("peer3", join(102))) -- Room full (3 seats).
+assert(not host.receive("peer3", join(103, -1)))
 
 local wrong = Lan.join({
     host="host",now=clock,attempt=707,map_id="signal_yard",
@@ -52,7 +56,7 @@ assert(wrong.problem=="watch_room" and not wrong.seat and not host.seat_of("wron
 do
     local newcomer=Lan.join({host="host",now=clock,attempt=812,map_id="watch_room",send=function() end})
     local function reject(id)
-        return newcomer.receive("host",{kind="reject",v=Lan.VERSION,attempt=812,reason="wrong_map",map_id=id})
+        return newcomer.receive("host",{p=Lan.PROTOCOL,v=Lan.VERSION,kind="reject",attempt=812,reason="mismatch",key="map",expected=id})
     end
     assert(reject("../bad") and newcomer.problem==nil)
     assert(reject("future_downloaded_map") and newcomer.problem=="future_downloaded_map")
@@ -80,17 +84,21 @@ assert(second.view.role == "Doctor" and second.view.clue == "Protection is activ
 assert(first.view.players[1].role == nil and first.view.players[2].role == nil)
 assert(first.view.players[1].secret == nil and first.view.private_clues == nil)
 assert(not first.receive("host", snapshot)) -- Stale snapshot.
-assert(not first.receive("not-host", { kind = "snapshot", v = Lan.VERSION }))
+assert(not first.receive("not-host", { p = Lan.PROTOCOL, kind = "state", v = Lan.VERSION }))
 
 assert(first.intent({ action = "vote", target = 1, seat = 3 }))
 local vote = client_packets[1].packet
-vote.actor_id = 3 -- Raw extraneous fields never become actor identity or callback data.
+vote.data.actor_id = 3 -- Raw extraneous fields never become actor identity or callback data.
 assert(not host.receive("peer3", vote)) -- Unknown endpoint.
 assert(not host.receive("peer2", vote)) -- Wrong session generation.
-assert(not host.receive("peer1", { kind = "intent", v = 0, seq = 2, generation = vote.generation }))
+assert(not host.receive("peer1", { p = Lan.PROTOCOL, kind = "message", v = 0, seq = 2, generation = vote.generation, data = { action = "ready" } }))
 assert(not host.receive("peer1", {
-    kind = "intent", v = Lan.VERSION, seq = 20, generation = vote.generation, action = "move",
-    forward = 0/0, strafe = 0, yaw = 0,
+    p = Lan.PROTOCOL, kind = "message", v = Lan.VERSION, seq = 20, generation = vote.generation,
+    data = { action = "move", forward = 0/0, strafe = 0, yaw = 0 },
+}))
+assert(not host.receive("peer1", {
+    p = Lan.PROTOCOL, kind = "message", v = Lan.VERSION, seq = 21, generation = vote.generation,
+    data = { action = "teleport" },
 }))
 flush()
 assert(#delivered == 1 and delivered[1].seat == 2 and delivered[1].data.target == 1)
@@ -108,7 +116,7 @@ state.phase = "ended"
 host.publish(state)
 flush()
 assert(first.view.players[1].role == "Mafia")
-assert(host.receive("peer2", { kind = "join", v = Lan.VERSION, attempt = 103, map_id = "watch_room" }))
+assert(host.receive("peer2", join(103)))
 assert(host.seat_of("peer2") == 3)
 assert(not host.receive("peer2", vote))
 

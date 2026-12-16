@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local function m(n)return dofile("assets/scripts/"..n..".lua") end
 local Match,Lan,Roles,Veil=m("lan_match"),m("lan_session"),m("realm_roles"),m("veil_awakening")
 local p={}

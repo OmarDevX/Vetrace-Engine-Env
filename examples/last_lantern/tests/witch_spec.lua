@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Match=dofile("assets/scripts/lan_match.lua")
 local Field=dofile("assets/scripts/field.lua")
 local Round=dofile("assets/scripts/round.lua")

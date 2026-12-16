@@ -11,7 +11,7 @@ pub(super) fn install_modules_api(lua: &Lua, env: &Table) -> mlua::Result<()> {
     let require = lua.create_function(move |lua, path: String| {
         if !path.to_ascii_lowercase().ends_with(".lua") {
             return Err(mlua::Error::external(
-                "Modules.require only accepts project-local .lua files",
+                "Modules.require only accepts .lua files (project paths or built-in vetrace/ modules)",
             ));
         }
         if let Some(value) = require_cache.get::<Option<Value>>(path.as_str())? {
@@ -26,13 +26,17 @@ pub(super) fn install_modules_api(lua: &Lua, env: &Table) -> mlua::Result<()> {
             )));
         }
 
-        let source = with_context(|engine, _, _, _, _, _| {
+        let source = if path.starts_with(crate::stdlib::PREFIX) {
+            crate::stdlib::source(&path)
+                .map(str::to_owned)
+                .ok_or_else(|| mlua::Error::external(format!("no built-in Lua module '{path}'")))?
+        } else { with_context(|engine, _, _, _, _, _| {
             let context = engine
                 .get_resource::<crate::LuaProjectContext>()
                 .ok_or_else(|| mlua::Error::external("Lua project context is unavailable"))?;
             let resolved = context.resolve_existing(&path).map_err(mlua::Error::external)?;
             std::fs::read_to_string(resolved).map_err(mlua::Error::external)
-        })?;
+        })? };
 
         require_loading.set(path.as_str(), true)?;
         let evaluated = lua

@@ -1,3 +1,4 @@
+dofile("tests/modules.lua")
 local Trails=dofile("assets/scripts/trails.lua")
 local Field=dofile("assets/scripts/field.lua")
 local Lan=dofile("assets/scripts/lan_session.lua")

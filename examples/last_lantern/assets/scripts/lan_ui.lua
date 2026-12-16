@@ -1,4 +1,5 @@
 local LanUI = {}
+local Timers = Modules.require("vetrace/timers.lua")
 local DEG = 180 / math.pi
 local function dir(plus, minus)
     return (Input.key_down(plus) and 1 or 0) - (Input.key_down(minus) and 1 or 0)
@@ -22,8 +23,9 @@ end
 local function open(self, form)
     local protocol = Modules.require("assets/scripts/lan_session.lua")
     local match = Modules.require("assets/scripts/lan_match.lua")
-    local transport = Modules.require("assets/scripts/lan_transport.lua")
-    local lan = { mode = form.mode, time = 0, publish_in = 0, move_in = 0, refresh_in = 0,
+    local lan = { mode = form.mode, time = 0,
+        publish_every = Timers.interval(.1, 0), move_every = Timers.interval(1/30, 0),
+        refresh_every = Timers.interval(.1, 0), loadout_every = Timers.interval(2, 0),
         client_pitch = 0, paused = false, net_error = nil, match = match, protocol = protocol,
         practice = form.practice }
     lan.motion_api=Modules.require("assets/scripts/lan_motion.lua")
@@ -50,8 +52,8 @@ local function open(self, form)
         match.start(lan.game)
         return lan
     end
-    local link, err = transport.open({
-        mode = lan.mode, protocol = protocol, map_id = self.map_id, max_seats=max_seats,
+    local link, err = protocol.open({
+        mode = lan.mode, map_id = self.map_id, max_seats=max_seats,
         address = form.address ~= "" and form.address or nil,
         now = function() return lan.time end,
         on_join = function(id) match.set_human(lan.game, id, "Player " .. id) end,
@@ -214,7 +216,8 @@ local function change_view(self, lan, view, seat)
     end
     LanUI.shade(self, phase == "night")
     lan.motion_api.reset(lan.motion)
-    lan.move_in,lan.move_forward,lan.move_strafe=0,nil,nil
+    Timers.trigger(lan.move_every)
+    lan.move_forward,lan.move_strafe=nil,nil
     lan.field, lan.phase = field, phase
 end
 
@@ -301,15 +304,15 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     local report_press=controls and Input.key_pressed("B")
     local instant=lamp_press or confirm or report_press or activate or object_press or banana_press or (controls and Input.key_pressed("T"))
     local api=lan.motion_api
-    lan.move_in=lan.move_in-dt
+    local move_due=Timers.due(lan.move_every,dt)>0
     local poses, camera=view.players,own
     local net_input={yaw=lan.client_yaw,forward=forward,strafe=strafe,
         lamp=lan.lamp_on==true,pitch=lan.client_pitch}
-    if (can_move or crawling) and (lan.mode=="host" or lan.move_in<=1e-7 or instant
+    if (can_move or crawling) and (lan.mode=="host" or move_due or instant
         or forward~=lan.move_forward or strafe~=lan.move_strafe) then
         if lan.mode=="join" then net_input.move_id=api.command(lan.motion,lan.time-dt) end
         send(lan,seat,"move",nil,net_input)
-        lan.move_in=lan.move_in<=1e-7 and api.next_due(lan.move_in,api.SEND_PERIOD) or api.SEND_PERIOD
+        if not move_due then Timers.restart(lan.move_every,api.SEND_PERIOD) end
         lan.move_forward,lan.move_strafe=forward,strafe
     end
     if lan.mode=="join" then
@@ -540,11 +543,9 @@ function LanUI.update(self, dt)
         local snap = lan.match.snapshot(lan.game)
         snap.motion_time=lan.time
         local period = (snap.phase=="roam" or snap.phase=="night") and lan.motion_api.SNAPSHOT_PERIOD or .10
-        lan.publish_in=lan.publish_in-dt
-        if snap.phase~=lan.phase or lan.publish_in<=1e-7 then
-            lan.link.publish(snap)
-            lan.publish_in=lan.motion_api.next_due(lan.publish_in,period)
-        end
+        lan.publish_every.period=period
+        if snap.phase~=lan.phase then Timers.trigger(lan.publish_every) end
+        if Timers.due(lan.publish_every,dt)>0 then lan.link.publish(snap) end
         seat, view = 1, lan.protocol.project(snap,1)
     else
         view, seat = lan.link.view()
@@ -554,11 +555,7 @@ function LanUI.update(self, dt)
     local phase = view and view.phase or "lobby"
     if lan.mode=="join" and view and lan.loadout and (phase=="lobby" or phase=="ended") then
         -- Datagrams can drop; repeat until the round deals roles.
-        lan.loadout_in=(lan.loadout_in or 0)-dt
-        if lan.loadout_in<=0 then
-            send(lan,seat,"loadout",nil,{loadout=lan.loadout})
-            lan.loadout_in=2
-        end
+        if Timers.due(lan.loadout_every,dt)>0 then send(lan,seat,"loadout",nil,{loadout=lan.loadout}) end
     end
     local changed=phase~=lan.phase or (view~=nil)~=lan.had_view
     if changed then change_view(self,lan,view,seat) end
@@ -573,11 +570,7 @@ function LanUI.update(self, dt)
         local exit=Input.key_pressed("Escape")
         local secondary=UI.button(self.skip).clicked
         if not exit then
-            lan.refresh_in = lan.refresh_in - dt
-            if lan.refresh_in <= 0 then
-                self.hud.lan_table(self,lan,view,seat)
-                lan.refresh_in = .1
-            end
+            if Timers.due(lan.refresh_every,dt)>0 then self.hud.lan_table(self,lan,view,seat) end
             local pages=view and math.max(1,math.ceil(#view.players/6)) or 1
             if pages>1 and (Input.key_pressed("Tab") or Input.key_pressed("A") or Input.key_pressed("D")) then
                 lan.page=((lan.page or 0)+(Input.key_pressed("A") and -1 or 1))%pages

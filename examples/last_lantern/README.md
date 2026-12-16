@@ -116,7 +116,7 @@ You start with one free perk per faction: Steady Pulse, Long Reach and Soft Sole
 
 Progress is saved on your own computer at `.vetrace/user/last_lantern/profile.json` inside the project folder, with your loadout. A damaged or hand-edited save is cleaned up when it loads. Nothing is checked by the host, so on LAN this is honour-system progression. Prices and payouts live in `assets/scripts/progress.lua`.
 
-Engine additions for this: scripts can read the wall clock with `Time.unix()` (seconds since the Unix epoch, UTC), and `RuntimeMode::Test` runtimes save to a fresh temporary folder instead of the project. `VetraceRuntime::builder(..).user_data_dir(path)` chooses the folder explicitly.
+This uses the engine's `Time.unix()` clock and `Storage`; see the [Lua standard library](../../docs/LUA_STDLIB.md).
 
 ## Server modifiers
 
@@ -144,7 +144,7 @@ Shots are loud. Every guest sees **GUNSHOT / near <area>** for 5 seconds and hea
 
 ## Private LAN
 
-1. Use v0.14.0 on every machine and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
+1. Use the same build on every machine (older builds use a different LAN protocol version and simply won't see each other) and launch the same map on all machines for a consistent playtest. A mismatched map is rejected without taking a lobby seat. On the host, press **5**, enter the host computer’s private IPv4 address and port, then press **Enter**. Example: `192.168.1.25:28842`. Leaving the address blank binds to `127.0.0.1:28842`, which only works on that same computer.
 2. On each guest, press **6** and enter the host address displayed in the lobby.
 3. The host can start with two humans and up to the selected room capacity (any size from 6 to 20). The game fills the rest with bots and deals hidden roles. **T** opens public chat at dawn, discussion, nomination and trial. **Enter** sends, **Esc** cancels. During the match the host handles timers, movement, votes and role powers.
 
@@ -161,7 +161,11 @@ cargo run --locked -p vetrace_player --no-default-features --features audio_back
 cargo test --locked -p vetrace_runtime --no-default-features --features gltf --test last_lantern
 ```
 
-Project files are under `examples/last_lantern`, with a native integration test under `vetrace_runtime/tests`. The prototype starts from Vetrace `master` at `9573dd57b89faeebf5b2a7d8acf5f8cd21ae2512`. The v0.7 update adds project-scoped Lua access to the existing GLB importer and animation player; builds without that feature keep the previous simple visuals.
+The native test also runs every Lua spec through the engine's spec runner, so `cargo test` covers them; the `lua` loop above is a quick alternative when a Lua 5.4 interpreter is installed. Project files are under `examples/last_lantern`, with a native integration test under `vetrace_runtime/tests`.
+
+## Built on the engine
+
+Networking, timers and input checks come from the engine's [Lua standard library](../../docs/LUA_STDLIB.md), not from game code. `lan_session.lua` holds only Last Lantern's rules: which intents exist and how they're checked, what each seat may see (`Lan.project`), and the chat-history requests. The engine session handles joining, seats, map checks, heartbeats, timeouts, ordering and delivery; the engine link handles the UDP channel and LAN address checks. Resend and refresh intervals in `lan_ui.lua` use `vetrace/timers.lua`. The prototype starts from Vetrace `master` at `9573dd57b89faeebf5b2a7d8acf5f8cd21ae2512`. The v0.7 update adds project-scoped Lua access to the existing GLB importer and animation player; builds without that feature keep the previous simple visuals.
 
 ## Remaining work
 
