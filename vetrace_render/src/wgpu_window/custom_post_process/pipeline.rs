@@ -17,6 +17,7 @@ pub(super) fn custom_post_process_uniform_for_pass(
     let input_mode = match pass.input {
         PostProcessInput::SceneColor => 0.0,
         PostProcessInput::SceneColorDepth => 1.0,
+        PostProcessInput::SceneColorDepthSurface => 2.0,
     };
     let camera = camera_uniform_for(&frame.camera, width, height);
     CustomPostProcessUniform {

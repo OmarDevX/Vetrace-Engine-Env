@@ -41,6 +41,11 @@ pub(super) fn extract_custom_post_process_passes(
             upsert_custom_post_process_pass(&mut passes, ssr.as_custom_post_process_pass());
         }
     }
+    if let Some(outlines) = engine.get_resource::<ScreenSpaceOutlines>() {
+        if outlines.enabled {
+            upsert_custom_post_process_pass(&mut passes, outlines.as_custom_post_process_pass());
+        }
+    }
     if post_processing.bloom.enabled {
         upsert_custom_post_process_pass(
             &mut passes,

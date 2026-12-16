@@ -44,6 +44,34 @@ Graphics.PRESETS = {
     },
 }
 
+-- Art styles are independent of quality: the same Rendering.set keys, but
+-- for the look rather than the cost. Pass one as apply()'s overrides, alone
+-- or merged with a game's own tuning:
+--   Graphics.apply("high", Graphics.style("anime", { toon_rim = .5 }))
+Graphics.STYLES = {
+    -- Physically based shading, no ink lines.
+    realistic = { toon_shading = 0, outline = false },
+    -- Cel-shaded anime look: two flat light bands with soft edges, a cool
+    -- tinted shadow side, rim light, and coloured ink outlines.
+    anime = {
+        toon_shading = 1, toon_bands = 2, toon_softness = .05, toon_rim = .45,
+        toon_shadow_tint = { .80, .76, .96 },
+        outline = true, outline_thickness = 1.7, outline_darkness = .7, outline_saturation = .4,
+        outline_depth_threshold = .05, outline_normal_threshold = .4,
+        outline_fade_start = 22, outline_fade_end = 55,
+    },
+}
+
+-- A style's settings with `overrides` on top, as a new table.
+function Graphics.style(name, overrides)
+    local out = {}
+    for key, value in pairs(assert(Graphics.STYLES[name], "unknown graphics style: " .. tostring(name))) do
+        out[key] = value
+    end
+    for key, value in pairs(overrides or {}) do out[key] = value end
+    return out
+end
+
 function Graphics.valid(name) return Graphics.PRESETS[name] ~= nil end
 
 -- The preset after `name`, wrapping from the last back to the first.

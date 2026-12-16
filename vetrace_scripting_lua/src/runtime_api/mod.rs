@@ -6,7 +6,7 @@ use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue};
 use vetrace_net::UdpChannel;
 use vetrace_render::{
     AmbientOcclusionMode, AntiAliasingMode, Camera, PostProcessing, PresentModePreference, RenderSettings,
-    ScreenSpaceReflections, ShadowFilterMode, ToneMapper,
+    ScreenSpaceOutlines, ScreenSpaceReflections, ShadowFilterMode, ToneMapper,
 };
 
 use crate::context::{queue_command, with_context, LuaCommand};

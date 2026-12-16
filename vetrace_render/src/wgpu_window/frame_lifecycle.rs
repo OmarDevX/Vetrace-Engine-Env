@@ -73,9 +73,12 @@ impl WgpuRenderer {
                 self.core.config.height,
                 self.core.surface_view_format,
             );
-            self.ensure_surface_buffer_size(self.core.config.width, self.core.config.height);
         } else {
             self.release_ssr_history_if_unused();
+        }
+        if Self::surface_buffer_needed_for_frame(frame) {
+            self.ensure_surface_buffer_size(self.core.config.width, self.core.config.height);
+        } else {
             self.release_surface_buffer_if_unused();
         }
 

@@ -173,8 +173,21 @@ reflect, metals more strongly head-on, and materials rougher than
 `ssr_max_roughness` don't reflect at all. Custom-shader materials count as
 matte. High and Ultra turn reflections on; Ultra marches longer rays and lets
 slightly rougher materials reflect.
-Rust code sets the same fields on the `PostProcessing`, `RenderSettings` and
-`ScreenSpaceReflections` resources.
+Stylized looks use `toon_shading` (0..1 blend from physically based to cel
+shading), `toon_bands` (1..4), `toon_softness`, `toon_rim` and
+`toon_shadow_tint` (`{r, g, b}`), which apply to every default material, and
+screen-space ink outlines: `outline`, `outline_thickness`, `outline_darkness`,
+`outline_saturation`, `outline_depth_threshold`, `outline_normal_threshold`,
+`outline_fade_start` and `outline_fade_end`. Outlines find silhouettes from
+depth and creases from the surface buffer's normals, and draw each line in a
+darker, more saturated shade of the surface under it.
+`Graphics.STYLES` holds art styles (`realistic`, `anime`) built from these
+keys; `Graphics.style(name[, overrides])` returns one to pass as `apply`'s
+overrides, so the art style stays the same across quality presets.
+Rust code sets the same fields on the `PostProcessing`, `RenderSettings`,
+`ScreenSpaceReflections` and `ScreenSpaceOutlines` resources. Custom
+post-process passes can ask for the surface buffer with
+`PostProcessInput::SceneColorDepthSurface` (binding 5).
 
 ```lua
 local Graphics = Modules.require("vetrace/graphics.lua")

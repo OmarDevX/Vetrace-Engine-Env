@@ -42,6 +42,8 @@ struct VetraceCustomParams {
     post_process_params: vec4<f32>,
     reflection_probe_indices: vec4<u32>,
     reflection_probe_params: vec4<f32>,
+    toon_params: vec4<f32>,                // x = toon blend, y = bands, z = edge softness, w = rim
+    toon_shadow_tint: vec4<f32>,           // rgb = shadow-side tint
 };
 
 struct Camera {

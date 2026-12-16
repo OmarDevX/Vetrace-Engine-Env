@@ -8,7 +8,7 @@ use vetrace_core::engine::{ComponentManager, Engine};
 
 use crate::backend::SceneRenderBackend;
 use crate::components::*;
-use crate::resources::{apply_reflection_probe_capture_requests, BakedLightingScene, EnvironmentCubemap, Camera, ReflectionProbeCaptureRequests, RenderAssets, RenderSettings, RenderStats, ScreenSpaceReflections};
+use crate::resources::{apply_reflection_probe_capture_requests, BakedLightingScene, EnvironmentCubemap, Camera, ReflectionProbeCaptureRequests, RenderAssets, RenderSettings, RenderStats, ScreenSpaceOutlines, ScreenSpaceReflections};
 #[cfg(feature = "render_2d")]
 use crate::resources::Camera2D;
 
@@ -198,6 +198,9 @@ impl Plugin for RenderPlugin {
         }
         if !engine.contains_resource::<ScreenSpaceReflections>() {
             engine.insert_resource(ScreenSpaceReflections::default());
+        }
+        if !engine.contains_resource::<ScreenSpaceOutlines>() {
+            engine.insert_resource(ScreenSpaceOutlines::default());
         }
         if !engine.contains_resource::<BakedLightingScene>() {
             engine.insert_resource(BakedLightingScene::default());

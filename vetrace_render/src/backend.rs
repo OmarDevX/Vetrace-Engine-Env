@@ -12,7 +12,7 @@ use crate::baked_lighting::render_baked_lighting_for_object;
 use crate::components::{Atmosphere, Bloom, CubemapHandle, BakedLightmapReceiver, BakedLightProbeReceiver, CustomShaderMaterial, DirectionalLight, EmissiveLightEmitter, Material, MeshHandle, ObjMesh, Outline, PointLight, PostProcessing, PrimitiveShape, ReflectionProbe, ReflectionProbeCaptureMode, ReflectionProbeCustomMaterialCaptureMode, ReflectionProbeInvalidationMode, ReflectionProbeParallaxMode, Renderable, RenderLayers, RenderTextureCamera, ScreenSpaceRect, ShadowMode, Shape, SpotLight, Sprite3D, VolumetricFog, ALL_RENDER_LAYERS};
 #[cfg(feature = "render_2d")]
 use crate::components::{CanvasItem2D, Sprite2D};
-use crate::resources::{BakedLightingScene, Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayInputSnapshot, EguiOverlayKeyEvent, EguiOverlayKeyboardInputSnapshot, EguiOverlayPanel, EnvironmentCubemap, RenderAssets, RenderSettings, RenderStats, ScreenSpaceReflections};
+use crate::resources::{BakedLightingScene, Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayInputSnapshot, EguiOverlayKeyEvent, EguiOverlayKeyboardInputSnapshot, EguiOverlayPanel, EnvironmentCubemap, RenderAssets, RenderSettings, RenderStats, ScreenSpaceOutlines, ScreenSpaceReflections};
 #[cfg(feature = "render_2d")]
 use crate::resources::Camera2D;
 #[cfg(feature = "egui_render")]

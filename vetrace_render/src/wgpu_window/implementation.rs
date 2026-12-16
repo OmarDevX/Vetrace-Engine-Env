@@ -346,6 +346,7 @@ mod active_inline_shader_validation_tests {
             ("screen overlay", OVERLAY_WGSL),
             ("surface buffer", SURFACE_BUFFER_WGSL),
             ("screen-space reflections", include_str!("screen_space_reflections.wgsl")),
+            ("screen-space outlines", include_str!("screen_space_outlines.wgsl")),
         ] {
             validate_shader(label, source);
         }

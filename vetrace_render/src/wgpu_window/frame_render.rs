@@ -81,7 +81,7 @@ impl WgpuRenderer {
 
         self.render_scene_draws(&mut encoder, scene_output, clear, &opaque_draws, &mut transparent_draws, &mut overlay_draws);
         self.render_outline_draws(&mut encoder, scene_output, &outline_draws);
-        if Self::ssr_enabled_for_frame(frame) {
+        if Self::surface_buffer_needed_for_frame(frame) {
             self.render_surface_buffer(&mut encoder, &opaque_draws);
         } else {
             self.post_process.surface_buffer_valid = false;

@@ -51,7 +51,7 @@ pub use resources::{
     AdapterPreference, AmbientOcclusionMode, AntiAliasingMode, BakedLightingDebugMode,
     BakedLightingRuntimeMode, BakedLightingScene, BakedLightmapRegion, BakedProbeGrid, BakedProbeSample,
     Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayPanel,
-    FreeFlightCameraController, ReflectionProbeCaptureRequests, ScreenSpaceReflections, SCREEN_SPACE_REFLECTIONS_PASS_ID,
+    FreeFlightCameraController, ReflectionProbeCaptureRequests, ScreenSpaceOutlines, ScreenSpaceReflections, SCREEN_SPACE_OUTLINES_PASS_ID, SCREEN_SPACE_REFLECTIONS_PASS_ID,
     CubemapAsset, EnvironmentCubemap, MeshAsset, MeshVertex, PostProcessInput, PresentModePreference, RenderAssets,
     RenderSettings, RenderStats, ShadowFilterMode, TextureAsset,
 };
