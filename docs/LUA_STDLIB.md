@@ -7,12 +7,48 @@ project modules:
 ```lua
 local Timers  = Modules.require("vetrace/timers.lua")
 local Check   = Modules.require("vetrace/check.lua")
+local VMath   = Modules.require("vetrace/math.lua")
 local Session = Modules.require("vetrace/net/session.lua")
 local Link    = Modules.require("vetrace/net/link.lua")
 ```
 
 Sources are in `vetrace_scripting_lua/lua/vetrace/`, with specs in
 `vetrace_scripting_lua/lua/tests/` that run in `cargo test`.
+
+## Rust and Lua parity
+
+Games can be written in Rust or Lua, and neither side should be missing a
+feature the other has. Each row below names the Rust API and the Lua API
+that do the same job.
+
+| Feature | Rust | Lua |
+|---|---|---|
+| Countdown, interval, cooldown | `vetrace_core::timers::{Countdown, Interval, Cooldown}` | `Timers.countdown/interval/cooldown` |
+| Scheduled callbacks | `timers::Scheduler` (`after`, `every`, `cancel`, `pause`, `clear`, `update`) | `Timers.scheduler()` |
+| Wall clock | `timers::unix_seconds()` | `Time.unix()` |
+| Per-user files | `vetrace_core::storage::UserStorage` (engine resource) | `Storage.*` (uses the same resource) |
+| Angle and value blending | `vetrace_net::lerp_angle`, `ComponentInterpolationState` | `VMath.lerp_angle`, `VMath.interpolation` |
+| Join with compatibility check | `GameClientDriver` / `GameServerDriver` with `CompatibilityManifest` | `Session.join` / `Session.host` with `compat` |
+| Room full / closed | `set_max_clients`, `set_accepting` → `Rejected(REJECT_FULL / REJECT_CLOSED)` | `max_seats`, `can_join` → problem `"full"` / `"closed"` |
+| Heartbeat and timeouts | `Ping`/`Pong`, `set_heartbeat_interval`, `timeout()`, `timed_out_clients()` | automatic ping/pong, `timeout` option |
+| Stale client rejoins | `Reset` packet → `ClientGameEvent::Reset` | `reset` packet, client rejoins |
+| Per-player views | `flush_snapshot_with(\|client\| states)` | `project(state, seat)` |
+| Events with state | `queue_event` + `flush_snapshot*` | `host.event` + `publish` → `on_event` |
+| Input acknowledgement | `SnapshotFrame::ack_seq` | `client.acked` (compare with the number `client.send` returns) |
+| Client → host messages | `send_message` → `ServerGameEvent::Message` | `client.send` → `validate_message` → `on_message` |
+| Host → client messages | `send_message` / `broadcast_message` → `ClientGameEvent::Message` | `host.send` / `host.broadcast` → `on_message` |
+| Reliable delivery | reliable RPCs (ack, resend, dedupe) | `{ reliable = true }` on any message |
+| Leaving | `leave()` → `DisconnectRequested` | `client.leave()` → `on_leave` |
+
+A few things exist on one side only, on purpose:
+
+- **Rust only:** typed RPC registration and per-entity component
+  replication. These rely on Rust types; in Lua, messages and requests are
+  plain tables.
+- **Lua only:** `vetrace/check.lua`, because Rust gets the same safety from
+  typed serde decoding. Also request/reply with rate limiting, which Rust
+  games build from RPCs, and the plain-Lua spec runner, which Rust covers
+  with `cargo test`.
 
 ## `vetrace/timers.lua`
 
@@ -59,6 +95,21 @@ A host-authoritative lobby that works over any transport: you pass
   so hidden information never leaves the host.
 - **Messages:** `client.send(data)` reaches `on_message(seat, data)` only
   after the game's `validate_message(data, seat)` returns a cleaned copy.
+  The host talks back with `host.send(seat, data)` or `host.broadcast(data)`,
+  which arrive through the client's `on_message(data)`.
+- **Reliable delivery:** pass `{ reliable = true }` to any of those sends.
+  The message is resent every `RESEND` (0.15 s) until acknowledged, and
+  delivered once. `host.unacked(seat)` and `client.unacked()` count what is
+  still in flight.
+- **Events:** `host.event(data)` queues an event for every seat, and it goes
+  out with the next `publish` to the client's `on_event(data)`. Like the
+  state itself, it is not resent if lost.
+- **Input acks:** every state carries the last client sequence number the
+  host processed. `client.send` returns that number for the message it
+  sent, and `client.acked` holds the latest one acknowledged, which is
+  enough for client-side prediction.
+- **Leaving:** `client.leave()` frees the seat at once (the host calls
+  `on_leave`) and stops the client from rejoining.
 - **Requests:** `client.request(data)` gets an answer from
   `on_request(seat, data)` through the client's `on_reply(request, reply)`,
   rate limited per client.
@@ -71,17 +122,30 @@ See the header of `session.lua` for every option.
 It takes the session options plus `mode` (`"host"` or `"join"`), `channel`,
 `address` or `default_address`, and `private_only` (default `true`: loopback
 and private LAN ranges only). The returned link has `update()` (call every
-frame), `publish(state)`, `send(data)`, `request(data)`, `view()`, `seat()`,
-`problem()` and `close()`. `Link.parse_address` is available on its own.
+frame), `publish(state)`, `event(data)`, `message(seat, data[, options])`,
+`broadcast(data[, options])` on the host, `send(data[, options])`,
+`request(data)`, `leave()`, `view()` and `problem()` on a client, plus
+`seat()` and `close()`. `Link.parse_address` is available on its own.
+
+## `vetrace/math.lua`
+
+`clamp`, `lerp`, `lerp_angle` (the shortest way round, in radians),
+`smoothstep`, and `interpolation(from, to, duration)`, whose
+`advance(dt)` returns the eased alpha and whether the blend is complete.
+The Rust versions in `vetrace_net` give the same results.
 
 ## Other engine helpers for scripts
 
-- `Time.unix()`: wall-clock seconds since the Unix epoch, UTC.
+- `Time.unix()`: wall-clock seconds since the Unix epoch, UTC
+  (`vetrace_core::timers::unix_seconds()` in Rust).
 - `Storage.read_json/write_json/read_text/write_text/exists/remove`: files
   under the project's `.vetrace/user/` folder. Runtimes built with
   `RuntimeMode::Test` use a fresh temporary folder instead, deleted when the
   runtime is dropped; `VetraceRuntime::builder(..).user_data_dir(path)`
-  picks one explicitly.
+  picks one explicitly. Rust systems read the same folder through the
+  `vetrace_core::storage::UserStorage` resource (`read_json::<T>`,
+  `write_json`, `read_text`, `write_text`, `exists`, `remove`). Paths that
+  try to leave the folder are refused.
 
 ## Testing game scripts
 

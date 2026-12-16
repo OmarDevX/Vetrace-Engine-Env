@@ -7,6 +7,7 @@
 /// `(require path, source)` for every built-in module.
 pub const MODULES: &[(&str, &str)] = &[
     ("vetrace/check.lua", include_str!("../lua/vetrace/check.lua")),
+    ("vetrace/math.lua", include_str!("../lua/vetrace/math.lua")),
     ("vetrace/timers.lua", include_str!("../lua/vetrace/timers.lua")),
     ("vetrace/net/session.lua", include_str!("../lua/vetrace/net/session.lua")),
     ("vetrace/net/link.lua", include_str!("../lua/vetrace/net/link.lua")),

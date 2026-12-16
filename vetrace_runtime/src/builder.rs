@@ -87,6 +87,7 @@ impl VetraceRuntimeBuilder {
             }
             lua_context = lua_context.with_user_root(dir);
         }
+        engine.insert_resource(vetrace_core::storage::UserStorage::new(lua_context.user_root()));
         engine.insert_resource(lua_context);
         engine.insert_resource(RuntimeCapabilities::compiled());
         engine.insert_resource(RuntimeStatus::new(self.config.mode));

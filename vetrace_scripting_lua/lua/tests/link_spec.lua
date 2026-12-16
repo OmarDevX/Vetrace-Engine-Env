@@ -60,9 +60,11 @@ local host = assert(Link.open(options({ mode = "host", net = host_net,
     validate_request = function(data) return data end })))
 assert(host.address == "127.0.0.1:28842" and host.seat() == 1)
 assert(not Link.open(options({ mode = "host", net = host_net })), "one link per channel")
-local reply
+local reply, heard, events = nil, {}, {}
 local client = assert(Link.open(options({ mode = "join", address = " 127.0.0.1:28842", net = fake_net("127.0.0.1:30002"),
-    on_reply = function(request, answer) reply = answer.echo .. "@" .. answer.seat end })))
+    on_reply = function(request, answer) reply = answer.echo .. "@" .. answer.seat end,
+    on_message = function(data) heard[#heard + 1] = data.say end,
+    on_event = function(data) events[#events + 1] = data.n end })))
 assert(client.address == "127.0.0.1:28842" and client.local_address == "127.0.0.1:30002")
 assert(client.update() and host.update() and client.update())
 assert(client.seat() == 2 and not client.problem())
@@ -72,6 +74,12 @@ assert(client.update() and client.view().mine == "two")
 assert(not client.publish({}) and not host.send({}) and host.view() == nil)
 assert(client.send({ go = 7 }) and host.update() and got[1] == 2 and got[2] == 7)
 assert(client.request({ ask = "q" }) and host.update() and client.update() and reply == "q@2")
+-- Host -> client messages and events.
+assert(host.message(2, { say = "one" }) and host.broadcast({ say = "all" }, { reliable = true }))
+assert(not host.message(3, { say = "nobody" }) and not client.message(2, {}) and not client.event({}))
+assert(host.event({ n = 4 }) and host.publish({ secret = {} }) and client.update())
+assert(table.concat(heard, ",") == "one,all" and events[1] == 4)
+assert(host.update() and host.session.unacked(2) == 0, "client acked the reliable broadcast")
 
 -- A client on the wrong map hears why.
 local wrong = assert(Link.open(options({ mode = "join", channel = "demo2", compat = { map = "mall" },
@@ -84,6 +92,9 @@ local broken = fake_net("127.0.0.1:30004")
 local orphan = assert(Link.open(options({ mode = "join", channel = "demo3", address = "127.0.0.1:39999", net = broken })))
 local ok, err = orphan.update()
 assert(not ok and err:find("No route"))
+
+-- Leaving frees the seat right away.
+assert(not host.leave() and client.leave() and host.update() and host.session.seat_of("127.0.0.1:30002") == nil)
 
 assert(host.close() and host.close())
 assert(not host.update() and not host.is_open() and host.seat() == nil)
