@@ -24,6 +24,16 @@ built-in `vetrace/` modules. It also gets these globals:
 | `Uuid` | `v4()`, `v5(namespace, name)` (deterministic ids), `URL`, `DNS` |
 | `Wav` | `write(path, samples[, { rate =, channels = }])` with samples in -1..1 written as 16-bit PCM; `read(path)` returns samples and `{ rate, channels }` |
 | `Gltf` | `read_glb(path)` returns the glTF JSON and the binary chunk (a Lua string, read with `string.unpack`); `write_glb(path, json, bin)` |
+| `Image` | `info(bytes)` returns width, height and whether the image has an alpha channel; `resize(bytes, max_size[, { format = "png" \| "jpeg", quality = 88 }])` scales the longest side down to `max_size` and returns the new bytes, width and height |
+
+`Modules.require("vetrace/tools/gltf.lua")` builds on `Gltf` and `Image` to
+slim down models: `compact(doc, bin[, replacements])` drops unreferenced
+accessors, buffer views, textures, images and samplers and repacks the
+binary chunk; `prune_textures(doc)`, `drop_morph_targets(doc)`,
+`strip_extension(doc, name)` and `shrink_textures(doc, bin[, { max_size,
+jpeg_quality }])` (images only opaque materials use become JPEG) do one job
+each. Pair it with `vetrace/humanoid.lua`'s `Humanoid.from_vrm(doc)` to read a
+VRM file's bone names.
 
 JSON keeps the difference between `{}` and `[]`, and keeps `null`. Decoded
 objects and arrays remember their kind, `Json.null` stands for `null`, and

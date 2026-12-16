@@ -52,7 +52,7 @@ fn launch_with_saves(dir: &Path) -> VetraceRuntime {
 }
 
 fn guest_actor(engine: &vetrace_core::Engine, id: usize) -> vetrace_core::Actor {
-    let name = if cfg!(feature = "gltf") { format!("Guest rig {id}") } else { format!("Guest {id}") };
+    let name = if cfg!(feature = "gltf") { format!("Guest {id} character") } else { format!("Guest {id}") };
     engine.find_actor_by_name(&name).unwrap()
 }
 
@@ -455,6 +455,19 @@ fn imported_guests_play_authored_skeletal_clips() {
         assert_eq!(animation.active_clip().unwrap().name, "Sit_Chair_Idle");
         assert!(engine.raw_world().entities().any(|e|
             engine.raw_world().get::<Skin>(e).is_some_and(|skin| !skin.joints.is_empty())));
+        // The anime guests borrow KayKit clips through retargeting, and every
+        // drawn piece of their multi-material meshes is skinned.
+        assert!(animation.clips.iter().find(|clip| clip.name == "Idle").unwrap().channels.iter()
+            .all(|channel| engine.raw_world().get::<vetrace_core::Name>(channel.target)
+                .is_some_and(|name| name.0.starts_with("J_Bip_"))));
+        let primitives = engine.raw_world().query::<vetrace_render::Renderable>().into_iter()
+            .filter(|(e, _)| engine.raw_world().get::<vetrace_core::Name>(*e)
+                .is_some_and(|name| name.0.contains("_primitive_")))
+            .filter(|(e, _)| engine.raw_world().get::<vetrace_core::Parent>(*e)
+                .is_some_and(|parent| engine.raw_world().get::<Skin>(parent.0).is_some()))
+            .collect::<Vec<_>>();
+        assert!(!primitives.is_empty());
+        assert!(primitives.iter().all(|(e, _)| engine.raw_world().get::<Skin>(*e).is_some()));
         assert!(engine.find_actor_by_name("Guest 2").unwrap()
             .get_component::<Transform>(engine).unwrap().translation.y < -20.0);
 

@@ -39,6 +39,58 @@ pub(super) fn install(lua: &Lua, env: &Table) -> mlua::Result<()> {
                 Ok(player.play_named(&clip))
             })
         })?)?;
+        // Model.bone_position(model, name) -> x, y, z of a named node inside
+        // the model, relative to the model root (its own transform left out),
+        // or nil when there is no such node.
+        model.set("bone_position", lua.create_function(|_, (model, name): (AnyUserData, String)| {
+            let target = model.borrow::<EntityProxy>()?.target;
+            with_live_actor(target, |engine, actor| {
+                let p = vetrace_animation::bone_position(engine, actor.entity(), &name);
+                Ok((p.map(|p| p.x), p.map(|p| p.y), p.map(|p| p.z)))
+            })
+        })?)?;
+        // Model.retarget(target, source, source_bones, target_bones[, options])
+        // copies the source model's clips onto target. *_bones map humanoid
+        // roles to node names (see vetrace/humanoid.lua). options: clips (list
+        // of clip names), in_place (clip names that keep the hips still),
+        // translation_scale (hips movement scale; default the hip-height ratio)
+        // and offsets ({role = {x, y, z}} extra rotations in degrees, XYZ order,
+        // in the target rig's space, e.g. to lower arms).
+        model.set("retarget", lua.create_function(|_, (target, source, source_bones, target_bones, options):
+            (AnyUserData, AnyUserData, Table, Table, Option<Table>)| {
+            use std::collections::{HashMap, HashSet};
+            let target = target.borrow::<EntityProxy>()?.target;
+            let source = source.borrow::<EntityProxy>()?.target;
+            let roles = |table: Table| table.pairs::<String, String>().collect::<mlua::Result<HashMap<_, _>>>();
+            let (source_bones, target_bones) = (roles(source_bones)?, roles(target_bones)?);
+            let names = |key: &str| -> mlua::Result<Option<HashSet<String>>> {
+                let Some(options) = &options else { return Ok(None) };
+                Ok(options.get::<Option<Vec<String>>>(key)?.map(|names| names.into_iter().collect()))
+            };
+            let clips = names("clips")?;
+            let in_place = names("in_place")?.unwrap_or_default();
+            let translation_scale = match &options {
+                Some(options) => options.get::<Option<f32>>("translation_scale")?,
+                None => None,
+            };
+            let mut offsets = HashMap::new();
+            if let Some(table) = options.as_ref().map(|options| options.get::<Option<Table>>("offsets")).transpose()?.flatten() {
+                for pair in table.pairs::<String, Vec<f32>>() {
+                    let (role, degrees) = pair?;
+                    let [x, y, z] = degrees[..] else {
+                        return Err(mlua::Error::external(format!("Model.retarget offsets.{role} must be {{x, y, z}} degrees")));
+                    };
+                    offsets.insert(role, glam::Quat::from_euler(glam::EulerRot::XYZ, x.to_radians(), y.to_radians(), z.to_radians()));
+                }
+            }
+            with_live_actor(source, |engine, source| {
+                let target = resolve_entity_target(engine, target)
+                    .ok_or_else(|| mlua::Error::external("Model.retarget target is not a live model"))?;
+                vetrace_animation::retarget_player_clips(engine, source.entity(), &source_bones, target, &target_bones,
+                    clips.as_ref(), &in_place, translation_scale, &offsets)
+                    .map_err(mlua::Error::external)
+            })
+        })?)?;
     }
     env.set("Model", model)
 }

@@ -194,6 +194,41 @@ local Graphics = Modules.require("vetrace/graphics.lua")
 Graphics.apply("high", { bloom_threshold = .7 })
 ```
 
+## `vetrace/humanoid.lua`
+
+Bone maps for `Model.retarget`, which plays clips authored for one humanoid
+skeleton on another. A map goes from a humanoid role (the VRM names: `hips`,
+`spine`, `chest`, `upperChest`, `neck`, `head`, `left/rightShoulder`,
+`UpperArm`, `LowerArm`, `Hand`, `UpperLeg`, `LowerLeg`, `Foot`, `Toes`) to the
+node name a rig uses. `Humanoid.KAYKIT`, `Humanoid.VROID` and
+`Humanoid.MIXAMO` cover those conventions; `Humanoid.from_vrm(doc)` reads a
+VRM file's own table in tools.
+
+`Model.retarget(target, source, source_bones, target_bones[, options])`
+copies the source model's clips onto the target and returns how many it
+copied. Each rotation key becomes the same world-space change on the target
+bone, so rigs with different bone axes, rest poses and facings work (facing
+comes from the upper legs); roles one rig lacks keep their rest pose. Both
+models must still be in their rest pose, as right after `Model.load`.
+Options: `clips` (names to copy, default all), `in_place` (clips whose hips
+do not move, for when the game places the body itself), `translation_scale`
+(default the ratio of hip heights) and `offsets` (`{ role = { x, y, z } }`
+degrees, XYZ order, in the target's space, carried down the limb, e.g. to
+lower arms a stocky source holds away from its body). Call it again with
+other options for other clips; clips with the same name are replaced. Rust:
+`vetrace_animation::retarget_player_clips` / `retarget_clip`.
+
+`Model.bone_position(model, name)` returns a named node's position relative
+to the model root (its own transform left out), or nil.
+
+```lua
+local Humanoid = Modules.require("vetrace/humanoid.lua")
+local hero = Model.load("assets/characters/hero.glb", "Hero")
+local clips = Model.load("assets/characters/clips.glb", "Clip source")
+Model.retarget(hero, clips, Humanoid.MIXAMO, Humanoid.VROID, { clips = { "Idle", "Run" } })
+Model.play(hero, "Idle")
+```
+
 ## `vetrace/ui/widgets.lua`
 
 Handles for screen-space widgets that a scene already holds (authored by
