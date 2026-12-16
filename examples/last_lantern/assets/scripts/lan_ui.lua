@@ -37,7 +37,7 @@ local function open(self, form)
             names={[1]=form.practice and "You" or "Host"},variant="full",reference=true,
             meeting=self.meeting,realm=self.realm,vision=self.vision,trails=self.trails,map_id=self.map_id,
             specials=self.specials,special_mods=self.special_mods,practice=form.practice,forced_role=form.role,
-            flow=self.flow,bodies=self.bodies,
+            flow=self.flow,bodies=self.bodies,forensics=self.forensics,
         })
     end
     if form.practice then
@@ -104,18 +104,22 @@ end
 
 local function show_models(self, view, seat, field, dt, poses)
     local joined=poses or view and view.players or {}
-    for id, actor in ipairs(self.guests) do
+    for id, rig in ipairs(self.guests) do
+        local shadow=field and (view.terror or 0)>=3 and id~=seat
+        local actor=shadow and self.guest_models.shadow(self,id,view.terror) or rig
+        if not shadow then self.guest_models.reset_shadow(self,id) end
         local guest, spawn = joined[id], self.spawn_points[id]
         if guest then
             local visible = guest.alive and not (field and id == seat)
                 and (not field or guest.x ~= nil)
             local x,z=(field and guest.x) or spawn.x,(field and guest.z) or spawn.z
-            self.guest_models.pose(self.guest_visuals,id,x,z,visible,field,field and guest.downed,dt)
+            if shadow and actor~=rig then rig:set_translation(x,-45,z)
+            else self.guest_models.pose(self.guest_visuals,id,x,z,visible,field,field and guest.downed,dt) end
             local roll = self.effects.fall(self.fx,id,field and guest.downed,dt)
-            if self.guest_visuals.rigs[id] then roll=0 end
+            if self.guest_visuals.rigs[id] and not shadow then roll=0 end
             actor:set_translation(x,visible and math.abs(roll)*.0016 or -30,z)
             if field and guest.yaw then
-                actor:set_rotation_euler_degrees(0, -guest.yaw * DEG + self.guest_models.facing_offset(self.guest_visuals,id), roll)
+                actor:set_rotation_euler_degrees(0, -guest.yaw * DEG + (not shadow and self.guest_models.facing_offset(self.guest_visuals,id) or 0), roll)
             else
                 self.guest_models.seated(self.guest_visuals,id,actor,self.spawn_rotations[id])
             end
@@ -275,6 +279,17 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     end
     local target=not realm.isolated and not blind and local_target(self,lan,view,seat,range,camera,poses) or nil
     local vision=not realm.isolated and view.vision and view.vision.on
+    local evidence,scan_kind,scan_token
+    if vision and own.alive and not own.downed then
+        evidence=view.vision
+        local pose={x=camera.x,z=camera.z,yaw=lan.client_yaw}
+        scan_token=self.forensics.aim_view("body",evidence.bodies,pose,self.field)
+        if scan_token then scan_kind="body"
+        else
+            scan_token=self.forensics.aim_view("print",evidence.handprints,pose,self.field)
+            if scan_token then scan_kind="print" end
+        end
+    end
     local body=nil
     if view.bodies and own.alive and not own.downed and not blind and not vision and not realm.isolated then
         body=self.bodies.aim_view(view.bodies,1,{{x=camera.x,z=camera.z,yaw=lan.client_yaw}},self.field,2.3)
@@ -283,7 +298,10 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     if not chat_open and lan.practice and view.phase=="roam" and Input.key_pressed("Enter") then send(lan,seat,"practice_next") end
     if own.alive and not own.downed and not realm.isolated and controls and night then
         if view.role=="Detective" and Input.key_pressed("V") then send(lan,seat,"vision") end
-        if view.role=="Detective" and vision and Input.key_pressed("E") then send(lan,seat,"scan_footprint") end
+        if view.role=="Detective" and vision and Input.key_pressed("E") then
+            if scan_kind then send(lan,seat,scan_kind=="body" and "scan_body" or "scan_print",scan_token)
+            else send(lan,seat,"scan_footprint") end
+        end
         if activate then send(lan, seat, "activate") end
         if not blind then
             if view.role=="Doctor" and Input.key_pressed("T") and target then send(lan,seat,"revive",target)
@@ -302,10 +320,11 @@ local function field_input(self, lan, view, seat, dt, chat_open)
 
     local motion = controls and own.alive and not own.downed and (dir("W","S")~=0 or dir("D","A")~=0)
     self.effects.update(self.fx,dt,{phase=view.phase,emp=realm.isolated and 0 or emp,struck=view.strike_used,
-        blocked=view.strike_blocked,downed=own.downed,move=motion})
+        blocked=view.strike_blocked,downed=own.downed,move=motion,
+        terror=not realm.isolated and view.terror or nil,blind=blind})
     show_models(self,view,seat,true,dt,poses)
     self.vision.draw(self.trail_actors,vision and view.vision.prints or nil)
-    self.body_view.draw(self.evidence_markers,view.bodies)
+    self.body_view.draw(self.evidence_markers,evidence and evidence.bodies or view.bodies,evidence and evidence.handprints,evidence~=nil)
     local spectator=nil
     if not own.alive and not view.revenge and not realm.isolated and not blind then
         local candidate=lan.spectator and poses[lan.spectator]
@@ -352,9 +371,12 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     elseif night and view.role == "Detective" then
         local data=view.vision or {}
         local scan=data.scan
-        hint=string.format("%s  /  V night vision (%.1fs)  /  E scans an aimed print (1.25s, %d left)",
-            vision and "Anonymous footsteps visible" or "Watch for movement",data.charge or 0,data.scans_left or 0)
-        if data.windup then hint=hint..string.format("  /  Scanning %.1fs",data.windup)
+        hint=string.format("V night vision (%.1fs)  /  E scan: %d trail, %d forensic left",
+            data.charge or 0,data.scans_left or 0,data.forensics and data.forensics.remaining or self.forensics.LIMIT)
+        if data.corruption then hint=hint.."  /  Veil corruption "..data.corruption.."%" end
+        if data.forensics and data.forensics.pending then hint="Scanning evidence. Keep aiming at the same marker."
+        elseif data.windup then hint=hint..string.format("  /  Scanning trail %.1fs",data.windup)
+        elseif scan_kind then hint="E  Scan "..(scan_kind=="body" and "corpse outline" or "handprint").."  /  "..hint
         elseif scan then hint=hint.."  /  "..scan.name..": "..scan.age.."s old, "..scan.direction end
     elseif night and view.role == "Tracker" then hint = "E marks a nearby guest. At dawn learn if they used a power."
     elseif night then hint = "Stay alert until dawn." end
@@ -396,12 +418,21 @@ local function field_input(self, lan, view, seat, dt, chat_open)
     if realm_line=="" and not target and not realm.isolated and own.alive and not own.downed and not blind then
         realm_line=view.emp_active and "FLASHLIGHT OFFLINE (EMP)" or (lan.lamp_on and "F   FLASHLIGHT ON" or "F   FLASHLIGHT")
     end
+    local forensic=view.vision and view.vision.forensics and view.vision.forensics.latest
+    if forensic then
+        realm_line=forensic.kind=="body"
+            and string.format("PRIVATE AUTOPSY  /  #%d %s  /  %s",forensic.order,forensic.victim,forensic.cause)
+            or string.format("PRIVATE HANDPRINT  /  %s  /  %ds old",forensic.visitor,forensic.age)
+    end
     local report_text=(lan.report_toast or 0)>lan.time and "REPORT FILED. It will be announced at dawn."
         or (body and "B  REPORT BODY" or nil)
     self.stage = view.phase=="roam" and "lan_roam" or "lan_night"
     self.hud.update_field(self,view.remaining,realm.isolated and 0 or emp,blind or view.revenge,hint,
         report_text or (realm_line~="" and realm_line or (target and view.players[target].name or "")),
         view.role,self.fx,view.revenge and "JESTER REVENGE" or nil,vision,view.show_night_clock)
+    if view.terror and view.terror>=3 and not blind and not view.revenge then
+        self.hud.terror(self,view.terror,lan.time)
+    end
     self.hud.lan_clock(self,view)
     return true
 end

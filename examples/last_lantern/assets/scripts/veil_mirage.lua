@@ -1,4 +1,4 @@
--- Runtime-neutral original Mirage rules. Only view() output is client-safe.
+-- Runtime-neutral Mirage rules. Only view/perception output is client-safe.
 local Veil = {
     MAX_ENERGY = 100, COST = 30, RECHARGE = 6, COOLDOWN = 4,
     MAX_FEAR = 100, FEAR_PER_CAST = 35, DECAY = 3, GRACE = 12,
@@ -112,6 +112,47 @@ function Veil.view(state, viewer_id)
         decoy = decoy and { x = decoy.x, z = decoy.z } or nil,
         suppressed = Veil.suppressed(state, viewer_id),
     }
+end
+
+-- Victim-only display aliases: pair seats from a stable rotation independent of
+-- the current tier and of hidden roles. Keep seat/action IDs untouched. If one
+-- partner becomes unavailable, restore that pair rather than reshuffling others.
+function Veil.perception(state, players, viewer)
+    local effect,player=state.targets[viewer],players[viewer]
+    if not effect or not player or not player.alive then return nil end
+    local tier=stage(effect.fear,state.audited)
+    if tier<1 then return nil end
+    local seed=(effect.cue or 0)*131+viewer*17
+    if tier==1 then return {tier=tier,seed=seed} end
+    local aliases,other={},{}
+    for id,p in ipairs(players) do
+        aliases[id]=p.name or ""
+        if id~=viewer then other[#other+1]=id end
+    end
+    for i=0,#other-2,2 do
+        local a=other[1+(seed+i)%#other]
+        local b=other[1+(seed+i+1)%#other]
+        if players[a].alive and players[b].alive and aliases[a]~="" and aliases[b]~="" then
+            aliases[a],aliases[b]=aliases[b],aliases[a]
+        end
+    end
+    return {tier=tier,aliases=aliases,seed=seed}
+end
+
+-- Display-only ASCII transformation. Punctuation, whitespace, numbers and
+-- UTF-8 bytes are unchanged; the host chooses a stable sequence for each row.
+function Veil.scramble(text,tier,sequence)
+    if type(text)~="string" or type(tier)~="number" or tier<1 then return text end
+    if type(sequence)~="number" or sequence~=sequence or math.abs(sequence)==math.huge then sequence=0 end
+    local n=math.floor(sequence)%65521
+    local threshold=tier>=4 and 100 or (tier>=3 and 70 or (tier>=2 and 40 or 13))
+    return (text:gsub("[A-Za-z]",function(c)
+        n=(n*25173+13849)%65521
+        if n%100>=threshold then return c end
+        local ascii=string.byte(c)
+        local base=ascii<91 and 65 or 97
+        return string.char(base+(ascii-base+1+math.floor(n/100)%25)%26)
+    end))
 end
 
 return Veil

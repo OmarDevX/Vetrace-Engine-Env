@@ -25,7 +25,7 @@ function Match.new(opts)
         field=opts.field, encounter=opts.encounter, rules=opts.rules,
         seats=opts.spawn_points, trial_mode=opts.trial_mode==true, variant=opts.variant, reference=opts.reference, vision_api=opts.vision, trails_api=opts.trails, meeting_api=opts.meeting, realm_api=opts.realm, special_api=opts.specials, special_mods=opts.special_mods, map_id=opts.map_id, practice=opts.practice, forced_role=opts.forced_role, names={}, rng=opts.rng or math.random, moves={},
         remaining=0, private_clues={}, positions=opts.field.spawn(opts.spawn_points),
-        flow=opts.flow,bodies_api=opts.bodies,audited=opts.flow~=nil and opts.bodies~=nil,
+        flow=opts.flow,bodies_api=opts.bodies,forensics_api=opts.forensics,audited=opts.flow~=nil and opts.bodies~=nil,
         round={phase="lobby",day=1,players={},summary="Waiting for the host to start."},
     }
     for id, n in pairs(opts.names or {}) do g.names[id]=n end
@@ -64,6 +64,8 @@ function Match.start(g)
     g.mafia_chat,g.mafia_chat_at={},{}
     g.time=0
     g.bodies=g.audited and g.bodies_api.new() or nil
+    g.forensics=g.bodies and g.forensics_api and g.forensics_api.new() or nil
+    g.message_serial=0
     g.evidence,g.skips,g.report_feedback=nil,{},{}
     if g.audited and g.practice then
         phase(g,"reveal",0,"Role assigned. Read your objective before entering the map.")
@@ -316,6 +318,24 @@ local function isolated(g,id)
     return g.realm and g.realm_api.isolated(g.realm,id)==true
 end
 
+local function forensic_context(g,players)
+    local active,vision=players or {},{}
+    if not players then
+        for id,p in ipairs(g.round.players) do
+            active[id]={role=p.role,alive=p.alive and not isolated(g,id) and (not g.night or g.night.downed~=id)}
+        end
+    end
+    for id,v in pairs(g.vision or {}) do vision[id]=v.on end
+    return {phase=g.round.phase,day=g.round.day,now=g.time,players=active,positions=g.positions,
+        field=g.field,vision=vision,bodies=g.bodies}
+end
+
+local function forensic_touch(g,id,touched)
+    if g.forensics and g.night and touched then
+        g.forensics_api.touch(g.forensics,g.round.day,g.time,g.round.players,id,touched,"object")
+    end
+end
+
 local function physical_strike(g,id,target,reachable)
     local ok=g.encounter.strike(g.night,id,target,reachable)
     if ok and g.special and g.night.downed then
@@ -392,12 +412,14 @@ local function move(g,dt)
             g.vision_api.tick(v,dt)
             g.trails_api.tick_scan(g.trail_state,id,dt,v.on,g.positions,active,g.field)
         end
+        if g.forensics then g.forensics_api.tick(g.forensics,forensic_context(g,active)) end
     end
     if g.night and g.special and g.night.elapsed>=5 then
         for id,p in ipairs(active) do
             if p.alive and not g.names[id] and not isolated(g,id) and (p.role=="Poisoner" or p.role=="Saboteur" or p.role=="Janitor") then
                 if math.floor(g.night.elapsed*2) ~= math.floor((g.night.elapsed-dt)*2) then
-                    g.special_api.intent(g.special,active,g.positions,id,"night",{action="hazard"},false)
+                    local ok,_,touched=g.special_api.intent(g.special,active,g.positions,id,"night",{action="hazard"},false)
+                    if ok then forensic_touch(g,id,touched) end
                     g.round.corruption=g.special.corruption
                 end
             end
@@ -550,8 +572,15 @@ function Match.intent(g,id,msg)
         return true
     elseif action=="vision" and p=="night" and g.vision and g.vision[id] then
         return g.vision_api.toggle(g.vision[id])
-    elseif action=="scan_footprint" and p=="night" and g.vision and g.vision[id] and g.vision[id].on then
-        return g.trails_api.begin_scan(g.trail_state,id,g.positions,g.field)
+    elseif (action=="scan_footprint" or action=="scan_body" or action=="scan_print")
+        and p=="night" and g.vision and g.vision[id] and g.vision[id].on then
+        if g.special and g.special_api.suppressed(g.special,id) then return false end
+        local evidence=g.forensics and g.forensics_api.private_view(g.forensics,g.round.day,id)
+        if evidence and evidence.pending then return false end
+        if action=="scan_footprint" then return g.trails_api.begin_scan(g.trail_state,id,g.positions,g.field) end
+        if not g.forensics or g.trail_state.pending[id] then return false end
+        return g.forensics_api.begin(g.forensics,forensic_context(g),id,
+            action=="scan_body" and "body" or "print",msg.target)
     elseif action=="activate" and p=="night" then
         return g.encounter.activate(g.night,id)
     end
@@ -569,7 +598,8 @@ function Match.intent(g,id,msg)
         local text=raw:match("^%s*(.-)%s*$")
         if text=="" or (last[id] and g.time-last[id]<2) then return false end
         last[id]=g.time
-        messages[#messages+1]={name=actor.name,text=text}
+        g.message_serial=(g.message_serial or 0)+1
+        messages[#messages+1]={name=actor.name,text=text,sender=id,serial=g.message_serial}
         if #messages>48 then table.remove(messages,1) end
         return true
     end
@@ -582,7 +612,8 @@ function Match.intent(g,id,msg)
         local reach=target and not isolated(g,target_id) and g.field.reachable(g.positions,id,target_id,Match.CARD_RANGE)
             and g.field.aim(g.positions,g.round.players,id,Match.CARD_RANGE)==target_id
         g.special_api.sync(g.special,g.round.players)
-        local ok,out=g.special_api.intent(g.special,g.round.players,g.positions,id,p=="discussion" and "vote" or p,msg,reach,p)
+        local ok,out,touched=g.special_api.intent(g.special,g.round.players,g.positions,id,p=="discussion" and "vote" or p,msg,reach,p)
+        if ok and action=="hazard" then forensic_touch(g,id,touched) end
         g.round.corruption=g.special.corruption
         if ok and action=="guess" then
             local victim=out.correct and g.special_api.intercept(g.special,g.round.players,out.victim) or out.victim
@@ -606,7 +637,10 @@ function Match.intent(g,id,msg)
         local aim=g.field.aim(g.positions,g.round.players,id,Match.RANGE)==target_id
         local ok=g.encounter.revive(g.night,id,target_id,
             aim and g.field.reachable(g.positions,id,target_id,Match.RANGE))
-        if ok then g.activity[id]=true end
+        if ok then
+            g.activity[id]=true
+            if g.special and g.special.mirage then g.special.mods.mirage.cleanse(g.special.mirage,target_id) end
+        end
         return ok
     end
     if g.night and g.night.downed==target_id then return false end
@@ -678,26 +712,67 @@ local function channel(g,id,key)
     end
 end
 
-local function chat_slice(rows,offset,id,limit)
+local function perception(g,id)
+    if not g.special or not g.special.mirage or not g.special_api or g.round.phase=="ended" or g.round.phase=="lobby" or isolated(g,id) then return nil end
+    return g.special_api.perception(g.special,g.round.players,id)
+end
+
+local function perceived_here(g,id,viewer)
+    if not g.special or not g.special.mirage or not g.special_api or g.round.phase=="ended" then return nil end
+    -- Canonical chat stays intact. Other viewers may hear a haunted sender
+    -- stumble, but the sender never sees that outward distortion themselves.
+    return function(row,name,body)
+        local serial=row.serial or 0
+        if row.sender and row.sender~=id then
+            local sender=perception(g,row.sender)
+            if viewer and viewer.aliases then name=viewer.aliases[row.sender] or name end
+            local tier=viewer and viewer.tier or 0
+            if tier==1 and (serial+viewer.seed)%3~=0 then tier=0 end
+            if sender and sender.tier>=2 and serial%3==0 then tier=math.max(2,tier) end
+            if tier>0 then body=g.special_api.scramble(g.special,body,tier,serial+(viewer and viewer.seed or 0)) end
+        end
+        return name,body
+    end
+end
+
+local function nearby_markers(field,point,rows,cap)
+    local filtered={}
+    if cap<=0 then return filtered end
+    for _,row in ipairs(rows or {}) do
+        if field.reachable({point,row},1,2,8) then
+            filtered[#filtered+1]=row
+            if #filtered>=cap then break end
+        end
+    end
+    return filtered
+end
+
+local function chat_slice(rows,offset,id,limit,decorate)
     offset=math.max(0,math.min(#rows>0 and #rows-1 or 0,math.floor(offset)))
     local out={}
     for i=math.max(1,#rows-offset-limit+1),#rows-offset do
         local row=rows[i]
-        out[#out+1]={name=row.name or (row.sender==id and "You" or "Other guest"),text=row.text}
+        local name,text=row.name or (row.sender==id and "You" or "Other guest"),row.text
+        if decorate then name,text=decorate(row,name,text) end
+        out[#out+1]={name=name,text=text}
     end
     return out,offset
 end
 
-local function chat_epoch(g,key)
-    return tostring(g.chat_epoch or 0)..(key=="realm" and (":"..tostring(g.round.day)) or "")
+local function chat_epoch(g,key,lens)
+    return tostring(g.chat_epoch or 0)
+        ..(key=="realm" and (":"..tostring(g.round.day)) or "")
+        ..(key=="here" and lens and (":"..lens.tier..":"..lens.seed) or "")
 end
 
 function Match.chat_page(g,id,key,offset)
     if not finite(offset) then return nil end
     local rows=channel(g,id,key)
     if not rows then return nil end
-    local selected,skipped=chat_slice(rows,offset,id,6)
-    return {rows=selected,offset=skipped,total=#rows,epoch=chat_epoch(g,key)}
+    local lens=key=="here" and perception(g,id) or nil
+    local decorate=key=="here" and perceived_here(g,id,lens) or nil
+    local selected,skipped=chat_slice(rows,offset,id,6,decorate)
+    return {rows=selected,offset=skipped,total=#rows,epoch=chat_epoch(g,key,lens)}
 end
 
 function Match.snapshot(g)
@@ -715,7 +790,7 @@ function Match.snapshot(g)
         night_clocks={},
         bodies=g.bodies and round.phase=="night" and g.bodies_api.public_field(g.bodies,round.day) or nil,
         max_time=g.night and g.night.duration or nil,
-        realm_views={},isolated={},revenge={},vision_views={},special_views={},
+        realm_views={},isolated={},revenge={},vision_views={},special_views={},perceptions={},here_views={},
         special_field=g.night and g.special and g.special_api.field_view(g.special) or nil,
         corruption=round.phase~="night" and round.corruption or nil,
         judgement=g.meeting and g.meeting.phase=="judge" and g.meeting.tied or nil,
@@ -726,11 +801,17 @@ function Match.snapshot(g)
             mafia_members[#mafia_members+1]={id=id,name=p.name,role=p.role,alive=p.alive}
         end
     end
+    local prints=g.forensics and g.night and g.forensics_api.markers(g.forensics,round.day,g.time)
     for id,p in ipairs(round.players) do
+        local lens=perception(g,id)
+        out.perceptions[id]=lens
+        if g.special and g.special.mirage and next(g.special.mirage.targets) and #g.chat>0 then
+            out.here_views[id]=chat_slice(g.chat,0,id,3,perceived_here(g,id,lens))
+        end
         out.chat_channels[id]={}
         for _,key in ipairs({"here","mafia","veil","realm"}) do
             local rows,write=channel(g,id,key)
-            if rows then out.chat_channels[id][key]={write=write==true,epoch=chat_epoch(g,key)} end
+            if rows then out.chat_channels[id][key]={write=write==true,epoch=chat_epoch(g,key,lens)} end
         end
         if g.trial then
             out.trial_views[id]={eligible=trial_eligible(g,id)==true,vote=g.trial.votes[id]}
@@ -762,8 +843,19 @@ function Match.snapshot(g)
         if g.night and g.vision and g.vision[id] then
             local vision=g.vision[id]
             local result,remaining,windup=g.trails_api.scan_view(g.trail_state,id)
-            out.vision_views[id]={on=vision.on, charge=vision.charge, scan=result, scans_left=remaining, windup=windup,
-                prints=vision.on and g.trails_api.view(g.trail_state,id,g.positions,10) or nil}
+            local can_see=p.alive and g.night.downed~=id and not isolated(g,id)
+            out.vision_views[id]={on=vision.on and can_see, charge=vision.charge, scan=can_see and result or nil,
+                scans_left=remaining,windup=can_see and windup or nil,
+                prints=vision.on and can_see and g.trails_api.view(g.trail_state,id,g.positions,10) or nil}
+            local sight=out.vision_views[id]
+            if g.forensics and can_see then
+                sight.forensics=g.forensics_api.private_view(g.forensics,round.day,id)
+                sight.corruption=g.special and g.special.corruption or nil
+                if vision.on then
+                    sight.bodies=nearby_markers(g.field,pos,out.bodies,6)
+                    sight.handprints=nearby_markers(g.field,pos,prints,6-#sight.bodies)
+                end
+            end
         end
         if g.realm then
             out.realm_views[id]=g.realm_api.view(g.realm,id)

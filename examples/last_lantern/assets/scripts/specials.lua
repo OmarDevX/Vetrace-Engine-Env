@@ -61,7 +61,11 @@ function Specials.intent(s,players,positions,id,phase,msg,reach,original_phase)
     if msg.action=="hazard" and role=="Poisoner" then
         local ok,cloud,cost=s.mods.field.cloud(s.field,phase,players,positions,id,s.veil and s.veil.charges[id])
         if ok and s.veil and (cost or 0)>0 then s.mods.veil.spend(s.veil,id,cost) end
-        return ok,cloud
+        local touched
+        if ok then
+            for _,item in ipairs(s.field.clouds) do if item.id==cloud then touched=item; break end end
+        end
+        return ok,cloud,touched
     elseif msg.action=="hazard" and (role=="Saboteur" or role=="Janitor") then
         local props=s.mods.field.snapshot(s.field)
         local spot,ds=Specials.nearby(props.spots,positions[id],role=="Janitor")
@@ -69,11 +73,14 @@ function Specials.intent(s,players,positions,id,phase,msg,reach,original_phase)
             if not spot then return false end
             local ok,gain=s.mods.field.lock(s.field,phase,players,positions,id,spot.id,s.corruption)
             if ok then Specials.adjust(s,gain) end
-            return ok
+            return ok,nil,spot
         end
         local cloud,dc=Specials.nearby(props.clouds,positions[id])
-        if cloud and dc<=ds then return s.mods.field.clean(s.field,phase,players,positions,id,"cloud",cloud.id) end
-        if spot then return s.mods.field.clean(s.field,phase,players,positions,id,"spot",spot.id) end
+        local touched,kind=cloud and dc<=ds and cloud or spot,cloud and dc<=ds and "cloud" or "spot"
+        if touched then
+            local ok=s.mods.field.clean(s.field,phase,players,positions,id,kind,touched.id)
+            return ok,nil,touched
+        end
         return false
     elseif msg.action=="card" and role=="Mirage" and reach then
         local ok,delta=s.mods.mirage.cast(s.mirage,id,msg.target,players,positions,s.rng)
@@ -102,6 +109,14 @@ function Specials.finish_night(s,players,day)
         s.credited_night=day
         Specials.adjust(s,s.mods.mirage.corruption(s.mirage,players))
     end
+end
+
+function Specials.perception(s,players,id)
+    return s.mods.mirage.perception(s.mirage,players,id)
+end
+
+function Specials.scramble(s,text,tier,seed)
+    return s.mods.mirage.scramble(text,tier,seed)
 end
 
 function Specials.speed(s,id)

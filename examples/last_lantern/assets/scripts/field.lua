@@ -150,7 +150,7 @@ local function build(Field, patrol)
         if not from or not players[id] or not players[id].alive or range < 0 then return nil end
         local s, c, best, distance = math.sin(from.yaw), math.cos(from.yaw), nil, range*range
         for i, to in ipairs(positions) do
-            if i ~= id and players[i] and players[i].alive and players[i].role~="Mafia" and players[i].role~="Witch" then
+            if i ~= id and players[i] and players[i].alive then
                 local dx, dz = to.x-from.x, to.z-from.z
                 local d = dx*dx+dz*dz
                 if d > 0 and d <= distance and (not best or d < distance)
@@ -199,7 +199,7 @@ local function build(Field, patrol)
                 if chase then
                     local best
                     for i, other in ipairs(positions) do
-                        if i ~= id and players[i] and players[i].alive then
+                        if i ~= id and players[i] and players[i].alive and players[i].role~="Mafia" and players[i].role~="Witch" then
                             local dx, dz = other.x-pos.x, other.z-pos.z
                             local d = dx*dx+dz*dz
                             if not best or d < best then goal, best = other, d end

@@ -3,7 +3,7 @@ local Effects = {}
 
 function Effects.new(sound)
     return {sound=sound, phase=nil, emp=false, pulse=0, color={.20,.48,.61},
-        step_elapsed=0, gait=0, next_step=.34, roll={}}
+        step_elapsed=0, gait=0, next_step=.34, breath_in=nil, roll={}}
 end
 
 local function cue(state, key, color, strength)
@@ -31,6 +31,17 @@ function Effects.update(state, dt, view)
         else cue(state,"strike",{.55,.17,.11},.18) end
     elseif view.downed and not state.downed then
         cue(state,"strike",{.55,.17,.11},.18)
+    end
+    -- Night ambience is purely local: no cue for a non-afflicted, blinded or downed player.
+    if view.phase == "night" and not view.blind and not view.downed and (view.terror or 0) >= 3 then
+        if state.phase ~= view.phase then state.breath_in = nil end
+        state.breath_in = (state.breath_in or .24)-dt
+        if state.breath_in <= 0 then
+            state.sound.play("mirage_breath")
+            state.breath_in = state.breath_in+3.05
+        end
+    else
+        state.breath_in = nil
     end
     state.phase, state.emp, state.struck, state.downed = view.phase, emp, view.struck, view.downed
     if view.move then

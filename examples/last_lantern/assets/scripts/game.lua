@@ -37,6 +37,7 @@ local function menu(self)
     Camera.set_fov_degrees(self.map.camera_fov or 49)
     for id,actor in ipairs(self.guests) do
         local pos=self.spawn_points[id]
+        self.guest_models.reset_shadow(self,id)
         self.guest_visuals.visible[id]=id<=#self.rules.guests
         actor:set_translation(pos.x,self.guest_visuals.visible[id] and 0 or -45,pos.z)
         self.guest_models.seated(self.guest_visuals,id,actor,self.spawn_rotations[id])
@@ -55,7 +56,7 @@ return {
         -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
         Rendering.set("shadow_filter","pcf")
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
-            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel"}) do
+            "effects","hud","lan_ui","vision","trails","bodies","flow","body_view","detention_view","flashlight","chat_panel","forensics"}) do
             local files={rules="round",meeting="meeting_roles",realm="realm_roles",
                 bodies="body_reports",flow="flow_rules"}
             self[name]=module(files[name] or name)
@@ -81,6 +82,7 @@ return {
             self.spawn_points[index] = {x = x, z = z}
             self.spawn_rotations[index] = {actor:rotation()}
         end
+        self.guest_proxies={table.unpack(self.guests)}
         self.guest_models=module("guest_models")
         self.guest_visuals=self.guest_models.load(self)
         for id,rig in pairs(self.guest_visuals.rigs) do self.guests[id]=rig end

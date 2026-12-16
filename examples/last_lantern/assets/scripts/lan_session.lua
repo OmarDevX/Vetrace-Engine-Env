@@ -1,8 +1,8 @@
 -- Transport-agnostic session protocol for trusted private LAN play.
 -- Wire packets are object-shaped tables suitable for Vetrace Net.send.
-local Lan = { VERSION = 9, HEARTBEAT = 1, TIMEOUT = 6 }
+local Lan = { VERSION = 10, HEARTBEAT = 1, TIMEOUT = 6 }
 local actions = { move=true, activate=true, strike=true, revive=true, vote=true, card=true, hex=true,
-    ready=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, hazard=true, guess=true, report_body=true, skip_vote=true }
+    ready=true, convict=true, acquit=true, chat=true, mafia_chat=true, faction_chat=true, meeting=true, judge=true, realm_chat=true, revenge=true, vision=true, scan_footprint=true, scan_body=true, scan_print=true, hazard=true, guess=true, report_body=true, skip_vote=true }
 
 local function finite(n)
     return type(n) == "number" and n == n and math.abs(n) < math.huge
@@ -35,6 +35,9 @@ function Lan.project(state, seat)
     }
     local me = state.players[seat]
     out.role = me and me.role
+    local lens=state.perceptions and state.perceptions[seat]
+    out.terror=lens and lens.tier or nil
+    if lens and lens.aliases and state.phase=="trial" then out.summary="The accused is on trial. Hear their defense, then decide." end
     out.chat_channels = state.chat_channels and state.chat_channels[seat]
     out.trial_mode, out.trial_target, out.trial_result=state.trial_mode,state.trial_target,state.trial_result
     local trial=state.trial_views and state.trial_views[seat]
@@ -95,7 +98,7 @@ function Lan.project(state, seat)
         if out.strike_used then out.strike_blocked = state.strike_blocked == true end
     end
     if state.phase=="dawn" or state.phase=="discussion" or state.phase=="vote" or state.phase=="trial" then
-        for _, entry in ipairs(state.chat or {}) do
+        for _, entry in ipairs((state.here_views and state.here_views[seat]) or state.chat or {}) do
             out.chat[#out.chat+1] = {name = entry.name, text = entry.text}
         end
     end
@@ -104,7 +107,7 @@ function Lan.project(state, seat)
         if (out.revenge or (out.vision and out.vision.on)) and state.phase=="night" then hide_positions=true end
         local show=id==seat or (not hide_positions and not other_detained and not (out.realm and out.realm.isolated))
         out.players[id] = {
-            name = player.name, alive = player.alive,
+            name = lens and lens.aliases and lens.aliases[id] or player.name, alive = player.alive,
             role = state.phase == "ended" and player.role or nil,
             connected = player.connected,
             downed = show and player.downed or nil,
@@ -132,8 +135,8 @@ local function normalized(p, seats)
         end
         data.forward, data.strafe, data.yaw, data.move_id = p.forward, p.strafe, p.yaw, p.move_id
     elseif p.action=="strike" or p.action=="revive" or p.action=="vote" or p.action=="card"
-        or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" or p.action=="hex" then
-        if not integer(p.target, p.action=="judge" and 0 or 1, p.action=="report_body" and 2147483646 or seats) then return nil end
+        or p.action=="meeting" or p.action=="judge" or p.action=="revenge" or p.action=="report_body" or p.action=="scan_body" or p.action=="scan_print" or p.action=="hex" then
+        if not integer(p.target, p.action=="judge" and 0 or 1, (p.action=="report_body" or p.action=="scan_body" or p.action=="scan_print") and 2147483646 or seats) then return nil end
         data.target = p.target
     elseif p.action=="guess" then
         if not integer(p.target,1,seats) or type(p.role)~="string" or #p.role>16

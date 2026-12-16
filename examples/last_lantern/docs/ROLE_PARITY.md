@@ -29,7 +29,7 @@ This table records what ships in Last Lantern v0.4. “Playable” means a role 
 
 The [post-Veil video guide](https://www.youtube.com/watch?v=S-oqhJuiyU8) supplies chapter bookmarks, not current-version verification. The December role wiki and gameplay captures informed this pass; exact live Roblox implementation is still unverified.
 
-- [Detective](https://wiki.toplinestudios.gg/wiki/Detective): timed, aim-validated private footprint scans through EMP reveal name, age and a compass bearing. Handprints and forensic body scans are not yet implemented.
+- [Detective](https://wiki.toplinestudios.gg/wiki/Detective): timed, aim-validated private footprint scans through EMP reveal name, age and a compass bearing. At v0.6 handprints and forensic body scans were not implemented; see v0.13 below.
 - [Detainer](https://wiki.toplinestudios.gg/wiki/Detainer): detainees get an original walkable cell in both maps, anonymous two-person chat, and no interactions with the outside field until dawn.
 - [Judge](https://wiki.toplinestudios.gg/wiki/Judge): private live votes and skips, without changing vote totals. Feedback is a HUD readout rather than in-world lines.
 - [Veil](https://wiki.toplinestudios.gg/wiki/Veil_Faction): shared awakening after two deaths; private roster and text chat; [Harbinger](https://wiki.toplinestudios.gg/wiki/Harbinger) discussion guesses and death-earned charges, plus [Poisoner](https://wiki.toplinestudios.gg/wiki/Poisoner) planting/detonation and cumulative exposure. Six-seat dealing, Mirage perception effects, perks, and some role interactions remain approximations.
@@ -46,3 +46,9 @@ The [post-Veil video guide](https://www.youtube.com/watch?v=S-oqhJuiyU8) supplie
 - Every role can be dealt by the native match controller and reached through an offline role menu. The role integration tests exercise selection and initial round progression for the full catalog; branch-level Lua tests cover individual role authorities. This is not 16 separate reproduced Roblox playthroughs.
 - v0.11 adds 6/12/20 seats, larger role decks with multiple Mafia, faction chat, and an optional verdict stage inspired by [Blood Demands a Trial](https://wiki.toplinestudios.gg/wiki/Modifiers#Blood_Demands_a_Trial). Exact role distributions, larger-room balance, live Roblox lobby modes, source timing/cooldowns, platform controls, live role order and protection interactions, ranged combat, Detective print scanning, and exact Veil win rules still need evidence and implementation review. Tracker is an original extra and is not counted as one of the 16 Roblox roles.
 - Role abilities have been implemented independently from descriptions and observable gameplay concepts. No Roblox scripting, UI implementation or game assets are included.
+
+
+## v0.13 role pass
+
+- Detective: nearby cyan corpse evidence can be read privately even during EMP. A body scan reads the recorded victim, cause and order; successful interactions with current Veil props leave violet handprints with age and visitor. This is a subset of the reference's doors, lockers and closets. The reworked roster's map-wide interactive objects are still missing.
+- Mirage: per-viewer aliases, Here chat distortion, private breathing, silhouettes and the existing slowing/corruption at progressive Terror stages. Canonical identities, faction channels, and submitted seat targets stay unmodified. Role-specific interactions, exact timings, and the live game's Terror meter presentation remain unverified.

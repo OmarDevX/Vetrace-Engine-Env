@@ -64,7 +64,7 @@ function Hud.ready(self)
     self.props_actors={}
     for i=1,6 do self.props_actors[i]=Hud.actor("Veil prop "..i) end
     self.illusion_actor=Hud.actor("Veil illusion")
-    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.12.0"
+    Hud.component(Hud.actor("HUD brand"),LABEL).text = "LAST LANTERN   /   " .. string.upper(self.map.label) .. "   /   V0.13.0"
 end
 
 function Hud.props(self,field,illusion)
@@ -229,6 +229,15 @@ function Hud.update_field(self, seconds, emp, blind, hint, target, role, effect,
     write(self, "crosshair", blind and "" or ((target and target ~= "") and "×" or "+"))
 end
 
+function Hud.terror(self,tier,time)
+    local tint=self.tint_panel
+    local wave=.5+.5*math.sin(time*2.1)
+    tint.background.x,tint.background.y,tint.background.z=.08,.025,.12
+    tint.alpha=math.max(tint.alpha,(tier==4 and .32 or .18)+.07*wave)
+    -- Tell update_field it needs to restore the ordinary feedback color.
+    self.last_tint_color=nil
+end
+
 function Hud.address(self, mode, address, problem)
     Hud.field(self, false)
     write(self, "phase", "PRIVATE LAN   /   SETUP")
@@ -280,7 +289,7 @@ function Hud.lan_table(self, lan, view, seat)
         if lan.map_problem then
             hint = "Host is on " .. lan.map_problem .. ". Reopen that map before joining."
         elseif lan.mode=="join" and not view then
-            hint = "Waiting for the LAN host. Everyone needs v0.12.0."
+            hint = "Waiting for the LAN host. Everyone needs v0.13.0."
         end
         if view then headline=headline.."   /   "..(view.trial_mode and "TRIALS" or "STANDARD") end
         enabled = count >= (lan.practice and 1 or 2) and lan.mode == "host"
