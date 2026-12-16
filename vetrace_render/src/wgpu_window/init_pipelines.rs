@@ -24,6 +24,7 @@ pub(super) struct InitialPipelines {
     pub(super) outline_mask_pipeline: wgpu::RenderPipeline,
     pub(super) outline_overlay_pipeline: wgpu::RenderPipeline,
     pub(super) overlay_pipeline: wgpu::RenderPipeline,
+    pub(super) surface_buffer_pipelines: SurfaceBufferPipelines,
 }
 
 pub(super) fn create_initial_pipelines(
@@ -179,5 +180,6 @@ pub(super) fn create_initial_pipelines(
             &layouts.camera_layout,
         ),
         overlay_pipeline: create_overlay_pipeline(device, surface_info),
+        surface_buffer_pipelines: create_surface_buffer_pipelines(device, &layouts.material_layout, &layouts.camera_layout),
     }
 }

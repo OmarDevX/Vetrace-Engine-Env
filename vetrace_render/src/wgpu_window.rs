@@ -165,6 +165,8 @@ struct PostProcessRendererState {
     post_process_target_b: Option<GpuTextureResource>,
     ssr_history: Option<GpuTextureResource>,
     ssr_history_valid: bool,
+    surface_buffer: Option<GpuTextureResource>,
+    surface_buffer_valid: bool,
     previous_post_process_view_proj: Mat4,
     custom_post_process_pipelines: HashMap<String, wgpu::RenderPipeline>,
 }
@@ -203,6 +205,7 @@ struct RenderPipelineState {
     capture_sky_pipeline: wgpu::RenderPipeline,
     outline_mask_pipeline: wgpu::RenderPipeline,
     outline_overlay_pipeline: wgpu::RenderPipeline,
+    surface_buffer_pipelines: implementation::surface_buffer::SurfaceBufferPipelines,
     overlay_pipeline: wgpu::RenderPipeline,
     custom_modules: HashMap<String, wgpu::ShaderModule>,
     custom_pipelines: HashMap<String, wgpu::RenderPipeline>,

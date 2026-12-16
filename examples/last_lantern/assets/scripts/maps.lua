@@ -6,8 +6,6 @@ return {
         camera_position = {-18, 4.3, 10.3}, camera_target = {-3, 1.35, -2.4},
         night_light = .42, night_lantern = 6, day_light = 1.6, day_lantern = 16,
         night_fog = { color = { .06, .07, .10 }, density = .028 },
-        -- Polished mall tiles: stronger floor reflections on presets that use them.
-        graphics = { ssr_intensity = .85 },
     },
     watch_room = {
         label = "Watch Room", scene = "assets/scenes/watch_room.vscene",

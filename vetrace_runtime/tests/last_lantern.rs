@@ -529,7 +529,7 @@ fn graphics_presets_cycle_from_the_menu_and_f9_and_are_saved() {
     use vetrace_render::{AmbientOcclusionMode, AntiAliasingMode, PostProcessing, RenderSettings, ScreenSpaceReflections, ShadowFilterMode};
     fn ssr(runtime: &VetraceRuntime) -> (bool, u32, f32) {
         let ssr = runtime.engine().get_resource::<ScreenSpaceReflections>().unwrap();
-        (ssr.enabled, ssr.max_steps, ssr.surface_up_min)
+        (ssr.enabled, ssr.max_steps, ssr.max_roughness)
     }
     fn get(runtime: &VetraceRuntime) -> (u32, u32, f32, bool, bool, bool, f32) {
         let s = runtime.engine().get_resource::<RenderSettings>().unwrap();
@@ -544,17 +544,12 @@ fn graphics_presets_cycle_from_the_menu_and_f9_and_are_saved() {
     assert_eq!(button(&runtime, "Menu graphics").text, "Graphics: High");
     assert_eq!((high.0, high.1, high.3, high.4, high.5), (2048, 3, true, true, true), "High is the default");
     let reflections = ssr(&runtime);
-    assert!(reflections.0 && reflections.2 > 0.5, "High reflects floors only: {reflections:?}");
-    let intensity = runtime.engine().get_resource::<ScreenSpaceReflections>().unwrap().intensity;
-    assert!((intensity - 0.45).abs() < 0.001, "the Watch Room uses the preset: {intensity}");
-    let mall = launch_on(None);
-    let polished = mall.engine().get_resource::<ScreenSpaceReflections>().unwrap().intensity;
-    assert!((polished - 0.85).abs() < 0.001, "the mall's polished floor is tuned brighter: {polished}");
-    drop(mall);
+    assert!(reflections.0 && (reflections.2 - 0.6).abs() < 0.001, "High reflects polished materials: {reflections:?}");
     press(&mut runtime, "Menu graphics");
     assert_eq!(button(&runtime, "Menu graphics").text, "Graphics: Ultra");
     assert_eq!(get(&runtime).0, 4096);
-    assert!(ssr(&runtime).1 > reflections.1, "Ultra marches longer reflection rays");
+    let ultra = ssr(&runtime);
+    assert!(ultra.1 > reflections.1 && ultra.2 > reflections.2, "Ultra marches longer rays over rougher materials: {ultra:?}");
     assert!(matches!(runtime.engine().get_resource::<RenderSettings>().unwrap().shadow_filter_mode, ShadowFilterMode::Pcss));
     key(&mut runtime, "F9");
     let low = get(&runtime);

@@ -8,7 +8,9 @@
 -- A preset is a plain table of Rendering.set keys, from "low" (cheapest:
 -- one shadow cascade, no anti-aliasing, AO, bloom or reflections) to "ultra"
 -- (large contact-hardening shadow maps, more AO samples, longer reflection
--- rays). High and Ultra turn on screen-space reflections on floors. Games can read or copy
+-- rays). High and Ultra turn on screen-space reflections: how much a surface
+-- reflects comes from its material's roughness and metallic, and Ultra also
+-- lets slightly rougher materials reflect. Games can read or copy
 -- Graphics.PRESETS to build their own, or pass overrides to apply().
 local Graphics = { ORDER = { "low", "medium", "high", "ultra" } }
 
@@ -29,16 +31,16 @@ Graphics.PRESETS = {
         shadow_pcf_quality = 3, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
         ssao_intensity = 1.1, ssao_radius = 7, ssao_samples = 8,
         bloom = true, bloom_threshold = .75, bloom_intensity = .45, bloom_radius = 8,
-        ssr = true, ssr_intensity = .45, ssr_max_distance = 10, ssr_max_steps = 40, ssr_temporal = true,
-        ssr_floor_only = true,
+        ssr = true, ssr_intensity = 1.0, ssr_max_distance = 10, ssr_max_steps = 40, ssr_temporal = true,
+        ssr_max_roughness = .6,
     },
     ultra = {
         shadow_map_size = 4096, shadow_cascade_count = 3, shadow_max_distance = 80, shadow_filter = "pcss",
         shadow_pcf_quality = 3, anti_aliasing = "fxaa", ambient_occlusion = "ssao",
         ssao_intensity = 1.2, ssao_radius = 8, ssao_samples = 12,
         bloom = true, bloom_threshold = .72, bloom_intensity = .5, bloom_radius = 10,
-        ssr = true, ssr_intensity = .55, ssr_max_distance = 16, ssr_max_steps = 72, ssr_temporal = true,
-        ssr_floor_only = true,
+        ssr = true, ssr_intensity = 1.15, ssr_max_distance = 16, ssr_max_steps = 72, ssr_temporal = true,
+        ssr_max_roughness = .72,
     },
 }
 
