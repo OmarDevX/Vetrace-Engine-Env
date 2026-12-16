@@ -501,6 +501,13 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         let post=runtime.engine().get_resource::<PostProcessing>().unwrap();
         assert!(matches!(post.gi_mode, GlobalIlluminationMode::Ambient), "{map}");
 
+        fn fog(runtime: &VetraceRuntime) -> (bool, f32) {
+            let engine=runtime.engine();
+            let fog=engine.find_actor_by_name("Night fog").unwrap()
+                .get_component::<vetrace_render::VolumetricFog>(engine).unwrap();
+            (fog.enabled, fog.density)
+        }
+        assert!(!fog(&runtime).0, "{map}: no fog by day");
         let day=intensity(&runtime);
         practice(&mut runtime,"Mafia");
         key(&mut runtime,"Enter");
@@ -509,6 +516,8 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
         advance(&mut runtime, 1);
         assert!(label(&runtime,"HUD phase").contains("LIGHTS OUT"), "{map}");
         assert!(intensity(&runtime)<day * 0.5, "{map} should dim at night");
+        let (foggy, density)=fog(&runtime);
+        assert!(foggy && density>0.01, "{map}: night fog is on");
         let render=runtime.engine().get_resource::<RenderSettings>().unwrap();
         let night_ambient = if is_mall { 0.29 } else { 0.30 };
         assert!((render.ambient_fallback_scale-night_ambient).abs()<0.001, "{map}");
@@ -516,27 +525,37 @@ fn shared_rendering_profile_preserves_day_night_contrast_on_all_arenas() {
 }
 
 #[test]
-fn f9_performance_profile_reduces_shadow_budget_and_restores_quality() {
-    use vetrace_render::{AntiAliasingMode, RenderSettings};
-    let mut runtime = launch();
-    let get = |runtime: &VetraceRuntime| {
+fn graphics_presets_cycle_from_the_menu_and_f9_and_are_saved() {
+    use vetrace_render::{AmbientOcclusionMode, AntiAliasingMode, PostProcessing, RenderSettings, ShadowFilterMode};
+    fn get(runtime: &VetraceRuntime) -> (u32, u32, f32, bool, bool, bool, f32) {
         let s = runtime.engine().get_resource::<RenderSettings>().unwrap();
+        let post = runtime.engine().get_resource::<PostProcessing>().unwrap();
         (s.shadow_map_size, s.shadow_cascade_count, s.shadow_max_distance,
-         s.anti_aliasing_mode, s.ambient_fallback_scale)
-    };
-    let original = get(&runtime);
-    assert!(original.0 > 1024 && original.1 > 1);
-    key(&mut runtime, "F9");
-    let reduced = get(&runtime);
-    assert_eq!((reduced.0, reduced.1, reduced.2), (1024, 1, 27.0));
-    assert!(matches!(reduced.3, AntiAliasingMode::Off));
-    assert_eq!(original.4, reduced.4, "performance mode should preserve ambient lighting");
-    assert_eq!(button(&runtime, "Menu graphics").text, "Performance mode");
+         matches!(s.anti_aliasing_mode, AntiAliasingMode::Fxaa),
+         matches!(s.ambient_occlusion_mode, AmbientOcclusionMode::Ssao), post.bloom.enabled, s.ambient_fallback_scale)
+    }
+    let saves = save_folder(r#"{"credits":0}"#);
+    let mut runtime = launch_with_saves(&saves);
+    let high = get(&runtime);
+    assert_eq!(button(&runtime, "Menu graphics").text, "Graphics: High");
+    assert_eq!((high.0, high.1, high.3, high.4, high.5), (2048, 3, true, true, true), "High is the default");
     press(&mut runtime, "Menu graphics");
-    let restored = get(&runtime);
-    assert_eq!((original.0, original.1, original.2), (restored.0, restored.1, restored.2));
-    assert!(matches!(restored.3, AntiAliasingMode::Fxaa));
-    assert_eq!(original.4, restored.4);
+    assert_eq!(button(&runtime, "Menu graphics").text, "Graphics: Ultra");
+    assert_eq!(get(&runtime).0, 4096);
+    assert!(matches!(runtime.engine().get_resource::<RenderSettings>().unwrap().shadow_filter_mode, ShadowFilterMode::Pcss));
+    key(&mut runtime, "F9");
+    let low = get(&runtime);
+    assert_eq!((low.0, low.1, low.2, low.3, low.4, low.5), (1024, 1, 27.0, false, false, false));
+    assert_eq!(high.6, low.6, "presets keep the map's ambient lighting");
+    assert_eq!(button(&runtime, "Menu graphics").text, "Graphics: Low");
+    drop(runtime);
+    let saved = std::fs::read_to_string(saves.join("last_lantern/settings.json")).unwrap();
+    assert!(saved.contains("\"low\""), "{saved}");
+    let again = launch_with_saves(&saves);
+    assert_eq!(button(&again, "Menu graphics").text, "Graphics: Low", "the preset survives a restart");
+    assert_eq!(get(&again).0, 1024);
+    drop(again);
+    let _ = std::fs::remove_dir_all(saves);
 }
 
 #[test]

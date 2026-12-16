@@ -1,5 +1,5 @@
-// Generic compact single-pass bloom. Bright neighborhoods are
-// gathered in several rings and added back to the already tone-mapped scene.
+// Generic compact single-pass bloom. Bright neighbourhoods are gathered on a
+// rotated spiral and added back to the already tone-mapped scene.
 struct CustomPostProcessUniform {
     p0: vec4<f32>, // threshold, intensity, radius pixels, enabled
     p1: vec4<f32>,
@@ -50,6 +50,12 @@ fn bright_sample(uv: vec2<f32>, threshold: f32) -> vec3<f32> {
     return color * amount;
 }
 
+// Interleaved gradient noise: a cheap per-pixel angle that hides the
+// pattern of a fixed tap set.
+fn pixel_noise(position: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715))));
+}
+
 @fragment
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let center = textureSample(scene_color, scene_sampler, input.uv);
@@ -61,25 +67,22 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let radius = max(post.p0.z, 0.5);
     let texel = 1.0 / max(vec2<f32>(textureDimensions(scene_color)), vec2<f32>(1.0));
 
-    var glow = bright_sample(input.uv, threshold) * 0.16;
-    var weight = 0.16;
-    // Naga/WGPU 0.20 requires fixed-size local arrays to be indexed by a
-    // compile-time constant. Keep the ring loop dynamic, but explicitly
-    // unroll the eight sample directions so the shader validates on Vulkan.
-    for (var ring: i32 = 1; ring <= 3; ring = ring + 1) {
-        let ring_scale = radius * f32(ring) * 1.75;
-        let ring_weight = 1.0 / (1.0 + f32(ring) * 1.25);
-        let sample_offset = texel * ring_scale;
-
-        glow += bright_sample(input.uv + vec2<f32>( 1.0,    0.0) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>(-1.0,    0.0) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>( 0.0,    1.0) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>( 0.0,   -1.0) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>( 0.707,  0.707) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>(-0.707,  0.707) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>( 0.707, -0.707) * sample_offset, threshold) * ring_weight;
-        glow += bright_sample(input.uv + vec2<f32>(-0.707, -0.707) * sample_offset, threshold) * ring_weight;
-        weight += ring_weight * 8.0;
+    // Gather bright neighbours on a Vogel (golden-angle) spiral reaching
+    // about five radii, rotated per pixel and weighted by a Gaussian, so the
+    // glow falls off smoothly instead of leaving copies of bright shapes.
+    let reach = radius * 5.0;
+    let sigma = reach * 0.45;
+    let spin = pixel_noise(input.position.xy) * 6.2831853;
+    var glow = bright_sample(input.uv, threshold);
+    var weight = 1.0;
+    for (var i: i32 = 0; i < 24; i = i + 1) {
+        let t = (f32(i) + 0.5) / 24.0;
+        let r = sqrt(t) * reach;
+        let angle = f32(i) * 2.3999632 + spin;
+        let offset = vec2<f32>(cos(angle), sin(angle)) * r * texel;
+        let w = exp(-(r * r) / (2.0 * sigma * sigma));
+        glow += bright_sample(input.uv + offset, threshold) * w;
+        weight += w;
     }
     glow /= max(weight, 1.0e-5);
     return vec4<f32>(center.rgb + glow * intensity, center.a);

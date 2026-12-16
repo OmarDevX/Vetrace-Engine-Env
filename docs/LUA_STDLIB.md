@@ -142,6 +142,29 @@ about the vertical axis, keeping its distance and height; positive moves the
 old subject right on screen, which frames a scene beside a side panel (Rust
 code does the same with glam's `Quat::from_rotation_y`).
 
+## `vetrace/graphics.lua`
+
+Graphics quality presets built from `Rendering.set` keys. `Graphics.ORDER`
+is `low`, `medium`, `high`, `ultra`; `Graphics.PRESETS[name]` is a plain
+table of settings and `Graphics.LABELS[name]` its display name.
+`Graphics.apply(name[, overrides])` applies one, with a game's own tuning on
+top, and returns the keys the renderer refused (they are skipped, not fatal).
+`Graphics.next(name)` cycles, wrapping to `low`, and `Graphics.valid(name)`
+checks a saved value.
+
+`Rendering.get`/`set` take the post-processing keys `bloom`,
+`bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure` and
+`tone_mapper` (`off`, `aces`, `neutral`, `reinhard`), and the render keys
+`ssao_intensity`, `ssao_radius`, `ssao_samples` and `shadow_pcf_quality`,
+beside the existing shadow, anti-aliasing and ambient-occlusion keys.
+Rust code sets the same fields on the `PostProcessing` and `RenderSettings`
+resources.
+
+```lua
+local Graphics = Modules.require("vetrace/graphics.lua")
+Graphics.apply("high", { bloom_threshold = .7 })
+```
+
 ## `vetrace/ui/widgets.lua`
 
 Handles for screen-space widgets that a scene already holds (authored by

@@ -5,8 +5,8 @@ use mlua::{Lua, Table, Value};
 use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue};
 use vetrace_net::UdpChannel;
 use vetrace_render::{
-    AmbientOcclusionMode, AntiAliasingMode, Camera, PresentModePreference, RenderSettings,
-    ShadowFilterMode,
+    AmbientOcclusionMode, AntiAliasingMode, Camera, PostProcessing, PresentModePreference, RenderSettings,
+    ShadowFilterMode, ToneMapper,
 };
 
 use crate::context::{queue_command, with_context, LuaCommand};
