@@ -116,7 +116,21 @@ local function first_person(self, lan, own)
         own.z-math.cos(lan.client_yaw)*c)
 end
 
+-- Night fog: the map's colour and density after dark, off by day.
+local function fog(self, night)
+    local actor = Scene.find_by_name("Night fog")
+    local data = actor and actor:get_component("vetrace.render.volumetric_fog")
+    local spec = self.map.night_fog
+    if not data then return end
+    data.enabled = night and spec ~= nil
+    if night and spec then
+        data.color.x, data.color.y, data.color.z = table.unpack(spec.color)
+        data.density = spec.density
+    end
+end
+
 function LanUI.shade(self, night)
+    fog(self, night)
     if self.baked_mall then
         -- The atlas is a lit-mall reference: reduce it at night. Keep runtime
         -- directionals for character shadows and nearby pools for navigation.

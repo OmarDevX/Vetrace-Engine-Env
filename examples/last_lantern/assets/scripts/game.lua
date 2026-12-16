@@ -13,27 +13,25 @@ local function frame_table(self, degrees)
     Camera.set_target(table.unpack(VMath.yaw_target(pos,self.map.camera_target,degrees)))
 end
 
-local function toggle_performance(self)
-    local profile = {
-        shadow_map_size = 1024, shadow_cascade_count = 1,
-        shadow_max_distance = 27, anti_aliasing = "off",
-    }
-    if self.graphics_baseline then
-        for key,value in pairs(self.graphics_baseline) do Rendering.set(key,value) end
-        self.graphics_baseline=nil
-    else
-        self.graphics_baseline={}
-        for key,value in pairs(profile) do
-            local previous=Rendering.get(key)
-            -- Legacy players lack the cascade hint; the other savings still apply.
-            if previous~=nil then
-                self.graphics_baseline[key]=previous
-                Rendering.set(key,value)
-            end
-        end
-    end
-    Debug.log(self.graphics_baseline and "Last Lantern: performance mode on."
-        or "Last Lantern: quality mode restored.")
+local Graphics = Modules.require("vetrace/graphics.lua")
+local SETTINGS_PATH = "last_lantern/settings.json"
+
+-- Apply a graphics preset with this map's tuning on top, and remember it.
+local function save_settings(self)
+    local ok = pcall(Storage.write_json, SETTINGS_PATH, { graphics = self.graphics, muted = self.muted == true })
+    if not ok then Debug.log("Last Lantern: couldn't save the settings.") end
+end
+
+local function set_graphics(self, name, save)
+    self.graphics = Graphics.valid(name) and name or "high"
+    Graphics.apply(self.graphics, self.map.graphics)
+    if save then save_settings(self) end
+    Debug.log("Last Lantern: graphics " .. Graphics.LABELS[self.graphics] .. ".")
+end
+
+local function load_settings()
+    local ok, raw = pcall(Storage.read_json, SETTINGS_PATH)
+    return ok and type(raw) == "table" and raw or {}
 end
 
 local function menu(self)
@@ -77,7 +75,7 @@ local function menu_context(self)
     return {rules=self.rules,perks=self.perks,progress=self.progress,profile=self.profile,loadout=self.loadout,
         modifiers=self.modifiers,modifier_set=self.modifier_set,room_size=self.room_size,trial_mode=self.trial_mode,
         today=self.today,map_label=self.map.label,version=self.hud.VERSION,muted=self.muted,
-        graphics_baseline=self.graphics_baseline}
+        graphics_label=Graphics.LABELS[self.graphics]}
 end
 
 -- Carry out an effect the menu returned.
@@ -112,8 +110,8 @@ local function menu_effect(self, effect)
         m.notice=amount and ("Daily reward: +"..amount.." credits. Come back tomorrow for more.")
             or (self.today and "Today's reward is already claimed." or "Daily rewards need the engine clock.")
         if amount then save_profile(self) end
-    elseif kind=="sound" then self.muted=self.sound.toggle()
-    elseif kind=="graphics" then toggle_performance(self) end
+    elseif kind=="sound" then self.muted=self.sound.toggle(); save_settings(self)
+    elseif kind=="graphics" then set_graphics(self,Graphics.next(self.graphics),true) end
 end
 
 local function menu_update(self)
@@ -142,8 +140,6 @@ end
 
 return {
     ready = function(self)
-        -- Keep the medium map/cascade budget, but avoid the noisier wide PCSS profile.
-        Rendering.set("shadow_filter","pcf")
         -- Turn the table camera clear of the menu rail and the meeting console.
         self.MENU_YAW,self.CONSOLE_YAW,self.frame_table=14,-11,frame_table
         for _,name in ipairs({"rules","meeting","realm","specials","encounter","maps","sound",
@@ -164,6 +160,9 @@ return {
             end
         end
         self.map = assert(self.maps[self.map_id])
+        local settings=load_settings()
+        self.muted=self.sound.set_muted(settings.muted==true)
+        set_graphics(self,settings.graphics or "high",false)
         self.furnished_gallery, self.baked_mall = module("map_dressing").mount(self.map_id)
         self.field = assert(module("field").for_map(self.map_id))
         self.fx = self.effects.new(self.sound)
@@ -197,8 +196,8 @@ return {
 
     update = function(self, dt)
         local chat_open=self.lan and self.lan.chat_ui and self.lan.chat_ui.open
-        if not chat_open and Input.key_pressed("M") then self.muted=self.sound.toggle() end
-        if not chat_open and Input.key_pressed("F9") then toggle_performance(self) end
+        if not chat_open and Input.key_pressed("M") then self.muted=self.sound.toggle(); save_settings(self) end
+        if not chat_open and Input.key_pressed("F9") then set_graphics(self,Graphics.next(self.graphics),true) end
         if self.lan then
             if self.menu_drawn then
                 self.main_menu.draw(self.menu_widgets,nil)

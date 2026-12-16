@@ -214,7 +214,7 @@ function SCREENS.join(m, ctx, card) lan(m, ctx, card, false) end
 function Menu.view(m, ctx)
     local view = { nav = {}, status = status_line(ctx), profile = profile_line(ctx),
         sound = ctx.muted and "Sound: off" or "Sound: on",
-        graphics = ctx.graphics_baseline and "Performance mode" or "Quality mode",
+        graphics = "Graphics: " .. (ctx.graphics_label or "High"),
         version = "MAP  " .. string.upper(ctx.map_label or "") .. "   /   V" .. (ctx.version or "") }
     for i, item in ipairs(NAV) do
         view.nav[i] = { text = item.text, selected = m.screen == item.id, focused = m.screen == "home" and m.focus == i,

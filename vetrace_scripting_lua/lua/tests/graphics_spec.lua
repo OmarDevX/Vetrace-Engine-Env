@@ -1,0 +1,24 @@
+local Graphics = Modules.require("vetrace/graphics.lua")
+
+-- A fake Rendering API that records what it was given and refuses one key.
+local seen = {}
+local fake = { set = function(key, value)
+    if key == "shadow_pcf_quality" then error("unknown render setting") end
+    seen[key] = value
+end }
+
+assert(Graphics.next("low") == "medium" and Graphics.next("ultra") == "low" and Graphics.next("nope") == "low")
+assert(Graphics.valid("high") and not Graphics.valid("extreme"))
+for _, name in ipairs(Graphics.ORDER) do
+    assert(Graphics.PRESETS[name] and Graphics.LABELS[name], name)
+end
+
+local skipped = Graphics.apply("high", { bloom_threshold = .6 }, fake)
+assert(#skipped == 1 and skipped[1] == "shadow_pcf_quality", "unknown keys are skipped, not fatal")
+assert(seen.ambient_occlusion == "ssao" and seen.bloom == true and seen.bloom_threshold == .6)
+assert(Graphics.PRESETS.high.bloom_threshold == .75, "overrides don't change the preset")
+
+Graphics.apply("low", nil, fake)
+assert(seen.bloom == false and seen.anti_aliasing == "off" and seen.shadow_cascade_count == 1)
+assert(not pcall(Graphics.settings, "extreme"))
+print("graphics ok")

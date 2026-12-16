@@ -91,6 +91,8 @@ protocol remains compatible with v0.10.2.
 
 - **Main menu:** a new title screen. A rail on the left holds the title and the menu; sub-screens open in a card on the right, with the table scene behind them. Practice shows every role as a faction-coloured button with its brief, the loadout and shop are perk grids, and match rules and LAN setup have their own screens. The old single console and its letter shortcuts are gone.
 - **Match HUD:** a matching in-match look. A phase chip at the top left shows the phase and the clock, and a badge at the top right shows your role in its faction colour. On the map, hints and your target sit in a slim bar at the bottom. At the table, a console on the right holds the role reveal (the role name in its faction colour), the seat list, the reports and the actions, and the camera turns so the table stays in view beside it. Long hints wrap with the engine's new `vetrace.ui.text_wrap` label marker.
+- **Graphics presets:** Low, Medium, High (the default) and Ultra, cycled with the menu's Graphics button or F9 and saved in `settings.json` with the mute setting. High adds ambient occlusion and bloom; Ultra adds 4096 shadow maps and contact-hardening shadows; Low drops to one shadow cascade with no anti-aliasing, AO or bloom. They come from the engine's `vetrace/graphics.lua`, which replaces the old performance toggle.
+- **Night atmosphere:** each map turns on its own night fog after dark (the "Night fog" actor from `tools/add_atmosphere.lua`, tuned in `maps.lua`), and lamps, lanterns and flashlights glow with the engine's reworked bloom.
 
 - **Detective:** footprints are tinted by age: bright cyan when brand-new, paler when recent, dim blue when old. A finished trail scan turns that print red for you and starts a private **10-second pointer** in the hint line to the owner's current position ("Mara is ahead-left, 7m"). It ends early if they die. Three trail scans a night, as before.
 - **Closets:** every arena has two walk-in closets as well as its doors and lockers. A closet hides one guest, like a locker; the Saboteur can lock it from outside and the Janitor can open it again.
@@ -179,7 +181,7 @@ Generated content is rebuilt by Lua scripts in `tools/`, run headless by the eng
 
 | Command | Rebuilds |
 |---|---|
-| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel, the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`) and the main menu and match HUD widgets. Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel, the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`) and the night fog, and the main menu and match HUD widgets. Each step is also its own script. |
 | `vetrace-tool run examples/last_lantern tools/build_midnight_mall_collision.lua` | `assets/maps/midnight_mall.json` (obstacles from the mall GLB, plus patrol routes, zones and seats) |
 | `vetrace-tool run examples/last_lantern tools/generate_audio.lua [out_dir] [cue...]` | The ten procedural sound cues in `assets/audio` |
 | `vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout` | `assets/characters/guest-N.glb` from the KayKit pack |
