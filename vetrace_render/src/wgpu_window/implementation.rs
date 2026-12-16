@@ -222,7 +222,7 @@ mod egui_overlay_detached_controller;
 use egui_overlay_detached_controller::*;
 #[cfg(all(feature = "egui_render", feature = "wgpu_window"))]
 #[path = "egui_overlay/detached_window.rs"]
-mod egui_overlay_detached_window;
+pub(super) mod egui_overlay_detached_window;
 #[cfg(all(feature = "egui_render", feature = "wgpu_window"))]
 #[allow(unused_imports)]
 use egui_overlay_detached_window::*;

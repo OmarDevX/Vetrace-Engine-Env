@@ -2,7 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 #[cfg(all(feature = "egui_render", feature = "profiler"))]
-pub(super) struct DetachedProfilerWindow {
+pub(in crate::wgpu_window) struct DetachedProfilerWindow {
     pub(super) window: Arc<Window>,
     pub(super) surface: wgpu::Surface<'static>,
     pub(super) config: wgpu::SurfaceConfiguration,
