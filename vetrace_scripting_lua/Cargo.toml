@@ -18,6 +18,7 @@ mlua = { version = "0.11.0-beta.3", features = ["lua54", "vendored"] }
 serde = { workspace = true }
 glam = { workspace = true }
 uuid = { workspace = true }
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg"] }
 
 [[bin]]
 name = "vetrace-tool"

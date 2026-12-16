@@ -16,7 +16,7 @@ cursor_grab = false
 cursor_visible = true
 
 [runtime]
-main_scene = "assets/scenes/midnight_mall.vscene"
+main_scene = "assets/scenes/lantern_town.vscene"
 autoload_scripts = ["assets/scripts/game.lua"]
 
 [features]

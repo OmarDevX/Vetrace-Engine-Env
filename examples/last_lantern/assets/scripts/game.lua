@@ -14,6 +14,7 @@ local function frame_table(self, degrees)
 end
 
 local Graphics = Modules.require("vetrace/graphics.lua")
+local ART_STYLE = "anime"
 local SETTINGS_PATH = "last_lantern/settings.json"
 
 -- Apply a graphics preset with this map's tuning on top, and remember it.
@@ -24,7 +25,8 @@ end
 
 local function set_graphics(self, name, save)
     self.graphics = Graphics.valid(name) and name or "high"
-    Graphics.apply(self.graphics, self.map.graphics)
+    -- Every preset uses the anime art style; a map may tune it.
+    Graphics.apply(self.graphics, Graphics.style(ART_STYLE, self.map.graphics))
     if save then save_settings(self) end
     Debug.log("Last Lantern: graphics " .. Graphics.LABELS[self.graphics] .. ".")
 end

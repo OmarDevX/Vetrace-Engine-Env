@@ -24,6 +24,26 @@ built-in `vetrace/` modules. It also gets these globals:
 | `Uuid` | `v4()`, `v5(namespace, name)` (deterministic ids), `URL`, `DNS` |
 | `Wav` | `write(path, samples[, { rate =, channels = }])` with samples in -1..1 written as 16-bit PCM; `read(path)` returns samples and `{ rate, channels }` |
 | `Gltf` | `read_glb(path)` returns the glTF JSON and the binary chunk (a Lua string, read with `string.unpack`); `write_glb(path, json, bin)` |
+| `Image` | `info(bytes)` returns width, height and whether the image has an alpha channel; `resize(bytes, max_size[, { format = "png" \| "jpeg", quality = 88 }])` scales the longest side down to `max_size` and returns the new bytes, width and height |
+
+`Modules.require("vetrace/tools/gltf.lua")` builds on `Gltf` and `Image` to
+slim down models: `compact(doc, bin[, replacements])` drops unreferenced
+accessors, buffer views, textures, images and samplers and repacks the
+binary chunk; `prune_textures(doc)`, `drop_morph_targets(doc)`,
+`strip_extension(doc, name)` and `shrink_textures(doc, bin[, { max_size,
+jpeg_quality }])` (images only opaque materials use become JPEG) do one job
+each. Pair it with `vetrace/humanoid.lua`'s `Humanoid.from_vrm(doc)` to read a
+VRM file's bone names.
+
+`Modules.require("vetrace/tools/level_kit.lua")` assembles a level from a
+modular kit with one GLB per piece. `LevelKit.new({ folder, scale })` reads
+`<folder>/<name>.glb` on demand, bakes node transforms and embeds
+external textures. `kit:place(name, { x, y, z, yaw, scale })` returns the
+placed piece's world bounds `{min_x, min_y, min_z, max_x, max_y, max_z}`,
+ready for collision layouts. `kit:write(path, { chunk, name })` merges every
+placed piece into one mesh per material per square chunk (default 32 m), so
+thousands of pieces draw in a handful of calls and still cull and shadow by
+chunk.
 
 JSON keeps the difference between `{}` and `[]`, and keeps `null`. Decoded
 objects and arrays remember their kind, `Json.null` stands for `null`, and

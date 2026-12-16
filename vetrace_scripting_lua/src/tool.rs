@@ -289,6 +289,37 @@ fn install_tool(lua: &Lua, root: &Path, args: &[String]) -> mlua::Result<()> {
         std::fs::write(&path, join_glb(&json, &bin.as_bytes())).map_err(external)
     })?)?;
     globals.set("Gltf", gltf)?;
+
+    // Image: resize and re-encode texture bytes (for compacting model files).
+    let image = lua.create_table()?;
+    image.set("info", lua.create_function(|_, bytes: mlua::String| {
+        let decoded = image::load_from_memory(&bytes.as_bytes()).map_err(external)?;
+        Ok((decoded.width(), decoded.height(), decoded.color().has_alpha()))
+    })?)?;
+    image.set("resize", lua.create_function(|lua, (bytes, max_size, options): (mlua::String, u32, Option<Table>)| {
+        let (format, quality) = match &options {
+            Some(options) => (options.get::<Option<String>>("format")?, options.get::<Option<u8>>("quality")?),
+            None => (None, None),
+        };
+        let decoded = image::load_from_memory(&bytes.as_bytes()).map_err(external)?;
+        let max_size = max_size.max(1);
+        let resized = if decoded.width() > max_size || decoded.height() > max_size {
+            decoded.resize(max_size, max_size, image::imageops::FilterType::Lanczos3)
+        } else {
+            decoded
+        };
+        let mut out = std::io::Cursor::new(Vec::new());
+        match format.as_deref().unwrap_or("png") {
+            "png" => resized.write_to(&mut out, image::ImageFormat::Png).map_err(external)?,
+            "jpeg" | "jpg" => {
+                let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.unwrap_or(88).clamp(1, 100));
+                resized.to_rgb8().write_with_encoder(encoder).map_err(external)?;
+            }
+            other => return Err(external(format!("Image.resize: unknown format {other}; use png or jpeg"))),
+        }
+        Ok((lua.create_string(out.into_inner())?, resized.width(), resized.height()))
+    })?)?;
+    globals.set("Image", image)?;
     Ok(())
 }
 

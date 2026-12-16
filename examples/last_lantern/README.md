@@ -4,13 +4,13 @@ A native Vetrace social-deduction game inspired by the first-person night phase 
 
 ## Play
 
-The Linux x86_64 bundle opens **Midnight Mall** with `sh play.sh`. Use `sh play.sh --watch` for Watch Room or `sh play.sh --yard` for the outdoor Signal Yard. The playable ground-floor concourse is about 80 × 28 m (Watch Room is 18 × 18 m). Upper floors are scenery. The mall requires the bundled glTF-enabled player or a build with the gltf feature. From a Vetrace checkout:
+The game opens on **Lantern Town**, an outdoor storybook town about 80 × 80 m: a fountain square with market stalls and lanterns, four streets, back lanes and 32 timber houses. Midnight Mall, Watch Room and Signal Yard remain available. The Linux x86_64 bundle's `sh play.sh --watch` and `sh play.sh --yard` still pick Watch Room and Signal Yard. Lantern Town and the mall need the bundled glTF-enabled player or a build with the gltf feature. From a Vetrace checkout:
 
 ```sh
 cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- --realtime examples/last_lantern
 ```
 
-To switch maps directly from the checkout, add `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.
+To switch maps directly from the checkout, add `--main-scene assets/scenes/midnight_mall.vscene`, `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.
 
 - The main menu lists **Play** (a random role with bots), **Practice a role**, **Host LAN game**, **Join LAN game**, **Loadout**, **Perk shop** and **Match rules**. Click an entry, or use **↑ / ↓** (or **W / S**) and **Enter**; **Esc** goes back. **Practice a role** shows every role, coloured by faction, with a short brief. **Match rules** sets the room size (6 to 20), Trials or Standard, and the modifiers. The rail's footer shows the current rules and your credits, and toggles sound and performance mode.
 - **WASD** moves. **Mouse** or **arrows** look. **Esc** releases the pointer; click to recapture it. **M** toggles sound effects.
@@ -26,6 +26,8 @@ To switch maps directly from the checkout, add `--main-scene assets/scenes/watch
 ## Art and animation
 
 Watch Room keeps its familiar routes and detention cell, and now has a furnished interior using imported 3D models. All three maps have six distinct guest looks with skeletal idle, walk, seated, and downed poses. Expanded rooms use fourteen additional lightweight characters in a standing gallery. Looks are assigned by seat, not by secret role. The player still uses the first-person camera during movement. See the [furniture credits](assets/models/watch_room/SOURCE.md) and [character credits](assets/characters/README.md) for sources and licenses.
+
+Lantern Town is assembled from [**Fantasy Town Kit 2.0** by **Kenney**](assets/models/lantern_town/SOURCE.md) (CC0) with the engine's `vetrace/tools/level_kit.lua`, which merges the placed kit pieces into a few chunked meshes. Guests start a step outward from their chairs and walk the streets; houses block movement and sight, while the fountain, stalls, lantern posts, trees and carts block movement only.
 
 Midnight Mall imports [**Shopping Mall Interior** by **vinish.dev**](assets/models/midnight_mall/SOURCE.md) (CC BY 4.0). The ground-floor play space, collision, guest placement, and objectives are Last Lantern adaptations.
 
@@ -91,7 +93,9 @@ protocol remains compatible with v0.10.2.
 
 - **Main menu:** a new title screen. A rail on the left holds the title and the menu; sub-screens open in a card on the right, with the table scene behind them. Practice shows every role as a faction-coloured button with its brief, the loadout and shop are perk grids, and match rules and LAN setup have their own screens. The old single console and its letter shortcuts are gone.
 - **Match HUD:** a matching in-match look. A phase chip at the top left shows the phase and the clock, and a badge at the top right shows your role in its faction colour. On the map, hints and your target sit in a slim bar at the bottom. At the table, a console on the right holds the role reveal (the role name in its faction colour), the seat list, the reports and the actions, and the camera turns so the table stays in view beside it. Long hints wrap with the engine's new `vetrace.ui.text_wrap` label marker.
-- **Graphics presets:** Low, Medium, High (the default) and Ultra, cycled with the menu's Graphics button or F9 and saved in `settings.json` with the mute setting. High adds ambient occlusion, bloom and screen-space reflections; Ultra adds 4096 shadow maps, contact-hardening shadows and longer reflection rays; Low drops to one shadow cascade with no anti-aliasing, AO, bloom or reflections. Reflections follow each material's roughness, so the mall's polished tiles, fountain water and escalator steel reflect while walls, fabric and the Watch Room's slate stay matte. They come from the engine's `vetrace/graphics.lua`, which replaces the old performance toggle.
+- **Graphics presets:** Low, Medium, High (the default) and Ultra, cycled with the menu's Graphics button or F9 and saved in `settings.json` with the mute setting. High adds ambient occlusion, bloom and screen-space reflections; Ultra adds 4096 shadow maps, contact-hardening shadows and longer reflection rays; Low drops to one shadow cascade with no anti-aliasing, AO, bloom or reflections. Character shadows stay visible on every preset, including on the baked mall, where `baked_shadow_strength` lets them darken the lightmap. Reflections follow each material's roughness, so the mall's polished tiles, fountain water and escalator steel reflect while walls, fabric and the Watch Room's slate stay matte. They come from the engine's `vetrace/graphics.lua`, which replaces the old performance toggle.
+- **Anime characters:** the guests are CC0 VRoid Studio sample characters. They play the KayKit walk, idle, sit and fall clips through the engine's humanoid retargeting (`Model.retarget`, `vetrace/humanoid.lua`); see `assets/characters/README.md`.
+- **Anime art style:** every preset renders with the engine's `anime` style (`Graphics.style` in `vetrace/graphics.lua`): cel-shaded light bands, a cool tinted shadow side, rim light and coloured ink outlines.
 - **Night atmosphere:** each map turns on its own night fog after dark (the "Night fog" actor from `tools/add_atmosphere.lua`, tuned in `maps.lua`), and lamps, lanterns and flashlights glow with the engine's reworked bloom.
 
 - **Detective:** footprints are tinted by age: bright cyan when brand-new, paler when recent, dim blue when old. A finished trail scan turns that print red for you and starts a private **10-second pointer** in the hint line to the owner's current position ("Mara is ahead-left, 7m"). It ends early if they die. Three trail scans a night, as before.
@@ -181,10 +185,12 @@ Generated content is rebuilt by Lua scripts in `tools/`, run headless by the eng
 
 | Command | Rebuilds |
 |---|---|
-| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall scene from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel, the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`) and the night fog, and the main menu and match HUD widgets. Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/rebuild_scenes.lua` | All tool-made scene actors, in the right order: the Midnight Mall and Lantern Town scenes from the Watch Room, then lighting, flashlight slots, banana peels, the chat panel, the door, locker and closet nodes (placed by `assets/scripts/world_layout.lua`) and the night fog, and the main menu and match HUD widgets. Each step is also its own script. |
+| `vetrace-tool run examples/last_lantern tools/build_lantern_town.lua "<kit>/Models/GLB format"` | `assets/models/lantern_town/lantern_town.glb` and `assets/maps/lantern_town.json` (seats, paving, patrol, obstacles, lanterns and zones) from a downloaded copy of Kenney's Fantasy Town Kit. The town scene itself is rebuilt by `rebuild_scenes.lua`. |
 | `vetrace-tool run examples/last_lantern tools/build_midnight_mall_collision.lua` | `assets/maps/midnight_mall.json` (obstacles from the mall GLB, plus patrol routes, zones and seats) |
 | `vetrace-tool run examples/last_lantern tools/generate_audio.lua [out_dir] [cue...]` | The ten procedural sound cues in `assets/audio` |
 | `vetrace-tool run examples/last_lantern tools/build_guest_models.lua /path/to/kaykit-checkout` | `assets/characters/guest-N.glb` from the KayKit pack |
+| `vetrace-tool run examples/last_lantern tools/build_anime_guests.lua /path/to/vrm-folder` | `assets/characters/anime-N.glb` from the VRoid sample characters |
 
 Every tool edits in place, so running one on up-to-date assets changes nothing. The two scripts in `tools/blender/` are the exception: Blender can only be scripted in Python, so the mall lightmap bake and the Watch Room furniture GLB still need Blender (and, for the bake, Python with NumPy, SciPy, Pillow and xatlas). Normal play needs neither.
 

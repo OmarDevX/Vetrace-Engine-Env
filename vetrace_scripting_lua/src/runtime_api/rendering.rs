@@ -12,6 +12,10 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                 let ssr = engine.get_resource::<ScreenSpaceReflections>().cloned().unwrap_or_default();
                 return Ok(ssr_setting_to_lua(&ssr, &key));
             }
+            if OUTLINE_KEYS.contains(&key.as_str()) {
+                let outlines = engine.get_resource::<ScreenSpaceOutlines>().cloned().unwrap_or_default();
+                return Ok(outline_setting_to_lua(&outlines, &key));
+            }
             let settings = engine.get_resource::<RenderSettings>().cloned().unwrap_or_default();
             render_setting_to_lua(lua, &settings, &key)
         })
@@ -33,6 +37,14 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                 let ssr = engine.get_resource_mut::<ScreenSpaceReflections>()
                     .ok_or_else(|| mlua::Error::external("screen-space reflections are unavailable"))?;
                 return set_ssr_setting(ssr, &key, value);
+            }
+            if OUTLINE_KEYS.contains(&key.as_str()) {
+                if engine.get_resource::<ScreenSpaceOutlines>().is_none() {
+                    engine.insert_resource(ScreenSpaceOutlines::default());
+                }
+                let outlines = engine.get_resource_mut::<ScreenSpaceOutlines>()
+                    .ok_or_else(|| mlua::Error::external("screen-space outlines are unavailable"))?;
+                return set_outline_setting(outlines, &key, value);
             }
             let settings = engine
                 .get_resource_mut::<RenderSettings>()
@@ -84,6 +96,56 @@ pub(super) fn set_post_setting(post: &mut PostProcessing, key: &str, value: Valu
         other => return Err(mlua::Error::external(format!("unknown post-processing setting '{other}'"))),
     }
     Ok(())
+}
+
+/// Keys that live on the `ScreenSpaceOutlines` resource.
+pub(super) const OUTLINE_KEYS: &[&str] = &[
+    "outline", "outline_thickness", "outline_darkness", "outline_saturation",
+    "outline_depth_threshold", "outline_normal_threshold", "outline_fade_start", "outline_fade_end",
+];
+
+pub(super) fn outline_setting_to_lua(outlines: &ScreenSpaceOutlines, key: &str) -> Value {
+    match key {
+        "outline" => Value::Boolean(outlines.enabled),
+        "outline_thickness" => Value::Number(outlines.thickness.into()),
+        "outline_darkness" => Value::Number(outlines.darkness.into()),
+        "outline_saturation" => Value::Number(outlines.saturation.into()),
+        "outline_depth_threshold" => Value::Number(outlines.depth_threshold.into()),
+        "outline_normal_threshold" => Value::Number(outlines.normal_threshold.into()),
+        "outline_fade_start" => Value::Number(outlines.fade_start.into()),
+        "outline_fade_end" => Value::Number(outlines.fade_end.into()),
+        _ => Value::Nil,
+    }
+}
+
+pub(super) fn set_outline_setting(outlines: &mut ScreenSpaceOutlines, key: &str, value: Value) -> mlua::Result<()> {
+    match key {
+        "outline" => outlines.enabled = expect_bool(value, key)?,
+        "outline_thickness" => outlines.thickness = expect_number(value, key)?.clamp(0.25, 6.0),
+        "outline_darkness" => outlines.darkness = expect_number(value, key)?.clamp(0.0, 1.0),
+        "outline_saturation" => outlines.saturation = expect_number(value, key)?.clamp(0.0, 2.0),
+        "outline_depth_threshold" => outlines.depth_threshold = expect_number(value, key)?.clamp(0.001, 1.0),
+        "outline_normal_threshold" => outlines.normal_threshold = expect_number(value, key)?.clamp(0.01, 2.0),
+        "outline_fade_start" => outlines.fade_start = expect_number(value, key)?.max(0.0),
+        "outline_fade_end" => outlines.fade_end = expect_number(value, key)?.max(0.1),
+        other => return Err(mlua::Error::external(format!("unknown outline setting '{other}'"))),
+    }
+    Ok(())
+}
+
+/// A colour as a Lua table: `{ r, g, b }` (array) or `{ r = .., g = .., b = .. }`.
+fn expect_color(value: Value, name: &str) -> mlua::Result<glam::Vec3> {
+    let Value::Table(table) = value else {
+        return Err(mlua::Error::external(format!("{name} expects a colour table {{r, g, b}}")));
+    };
+    let channel = |index: i64, key: &str| -> mlua::Result<f32> {
+        let value: Option<f32> = table.get(key)?;
+        match value {
+            Some(value) => Ok(value),
+            None => table.get::<f32>(index),
+        }
+    };
+    Ok(glam::Vec3::new(channel(1, "r")?, channel(2, "g")?, channel(3, "b")?))
 }
 
 /// Keys that live on the `ScreenSpaceReflections` resource.
@@ -140,6 +202,22 @@ pub(super) fn render_setting_to_lua(lua: &Lua, settings: &RenderSettings, key: &
         "ssao_samples" => Value::Integer(settings.ssao_sample_count.into()),
         "shadow_pcf_quality" => Value::Integer(settings.shadow_pcf_quality.into()),
         "shadow_map_size" => Value::Integer(settings.shadow_map_size.into()),
+        "shadow_max_vertices" => Value::Integer(settings.shadow_max_vertices.into()),
+        "shadow_bias" => Value::Number(settings.shadow_bias.into()),
+        "baked_shadow_strength" => Value::Number(settings.baked_shadow_strength.into()),
+        "toon_shading" => Value::Number(settings.toon_shading.into()),
+        "toon_bands" => Value::Integer(settings.toon_bands.into()),
+        "toon_softness" => Value::Number(settings.toon_softness.into()),
+        "toon_rim" => Value::Number(settings.toon_rim.into()),
+        "toon_shadow_tint" => {
+            let tint = lua.create_table()?;
+            tint.set("r", settings.toon_shadow_tint.x)?;
+            tint.set("g", settings.toon_shadow_tint.y)?;
+            tint.set("b", settings.toon_shadow_tint.z)?;
+            Value::Table(tint)
+        }
+        "shadow_slope_bias" => Value::Number(settings.shadow_slope_bias.into()),
+        "shadow_normal_bias" => Value::Number(settings.shadow_normal_bias.into()),
         "shadow_cascade_count" => Value::Integer(settings.shadow_cascade_count.into()),
         "shadow_max_distance" => Value::Number(settings.shadow_max_distance.into()),
         "shadow_soft_radius" => Value::Number(settings.shadow_soft_radius.into()),
@@ -198,6 +276,17 @@ pub(super) fn set_render_setting(settings: &mut RenderSettings, key: &str, value
             settings.ambient_fallback_scale = scale.clamp(0.0, 1.0);
         }
         "shadow_map_size" => settings.shadow_map_size = expect_number(value, key)?.round().clamp(128.0, 8192.0) as u32,
+        // Shadow-pass vertex budget; whole meshes that don't fit are skipped.
+        "shadow_max_vertices" => settings.shadow_max_vertices = expect_number(value, key)?.round().clamp(0.0, 16_000_000.0) as u32,
+        "shadow_bias" => settings.shadow_bias = expect_number(value, key)?.clamp(0.0, 0.05),
+        "baked_shadow_strength" => settings.baked_shadow_strength = expect_number(value, key)?.clamp(0.0, 1.0),
+        "toon_shading" => settings.toon_shading = expect_number(value, key)?.clamp(0.0, 1.0),
+        "toon_bands" => settings.toon_bands = expect_number(value, key)?.round().clamp(1.0, 4.0) as u32,
+        "toon_softness" => settings.toon_softness = expect_number(value, key)?.clamp(0.0, 0.5),
+        "toon_rim" => settings.toon_rim = expect_number(value, key)?.clamp(0.0, 4.0),
+        "toon_shadow_tint" => settings.toon_shadow_tint = expect_color(value, key)?.clamp(glam::Vec3::ZERO, glam::Vec3::splat(2.0)),
+        "shadow_slope_bias" => settings.shadow_slope_bias = expect_number(value, key)?.clamp(0.0, 10.0),
+        "shadow_normal_bias" => settings.shadow_normal_bias = expect_number(value, key)?.clamp(0.0, 1.0),
         "ssao_intensity" => settings.ssao_intensity = expect_number(value, key)?.clamp(0.0, 4.0),
         "ssao_radius" => settings.ssao_radius_pixels = expect_number(value, key)?.clamp(1.0, 64.0),
         "ssao_samples" => settings.ssao_sample_count = expect_number(value, key)?.round().clamp(4.0, 12.0) as u32,
@@ -268,5 +357,28 @@ mod tests {
         set_render_setting(&mut settings, "ssao_samples", Value::Integer(40)).unwrap();
         set_render_setting(&mut settings, "shadow_pcf_quality", Value::Integer(0)).unwrap();
         assert_eq!((settings.ssao_sample_count, settings.shadow_pcf_quality), (12, 1));
+        set_render_setting(&mut settings, "shadow_max_vertices", Value::Number(250_000.4)).unwrap();
+        assert_eq!(settings.shadow_max_vertices, 250_000);
+        set_render_setting(&mut settings, "baked_shadow_strength", Value::Number(3.0)).unwrap();
+        set_render_setting(&mut settings, "shadow_bias", Value::Number(0.0004)).unwrap();
+        assert_eq!((settings.baked_shadow_strength, settings.shadow_bias), (1.0, 0.0004));
+        set_render_setting(&mut settings, "toon_bands", Value::Integer(9)).unwrap();
+        assert_eq!(settings.toon_bands, 4);
+    }
+
+    #[test]
+    fn toon_tint_and_outline_keys_round_trip() {
+        let lua = Lua::new();
+        let mut settings = RenderSettings::default();
+        let tint: Table = lua.load("return { .9, .8, .6, r = .7 }").eval().unwrap();
+        set_render_setting(&mut settings, "toon_shadow_tint", Value::Table(tint)).unwrap();
+        assert_eq!(settings.toon_shadow_tint, glam::Vec3::new(0.7, 0.8, 0.6), "named channels win");
+        assert!(set_render_setting(&mut settings, "toon_shadow_tint", Value::Number(1.0)).is_err());
+        let mut outlines = ScreenSpaceOutlines::default();
+        set_outline_setting(&mut outlines, "outline", Value::Boolean(true)).unwrap();
+        set_outline_setting(&mut outlines, "outline_thickness", Value::Number(20.0)).unwrap();
+        assert!(outlines.enabled && outlines.thickness == 6.0);
+        assert!(set_outline_setting(&mut outlines, "outline_colour", Value::Boolean(true)).is_err());
+        assert!(OUTLINE_KEYS.iter().all(|key| !matches!(outline_setting_to_lua(&outlines, key), Value::Nil)));
     }
 }

@@ -151,6 +151,27 @@ pub struct RenderSettings {
     /// shadow pass per frame. This is a safety cap for heavy GLB scenes; zero
     /// disables shadow rendering without disabling lighting.
     pub shadow_max_vertices: u32,
+    /// How strongly the key directional light's realtime shadow also darkens
+    /// baked lighting (lightmaps and UV2 surface atlases), 0..=1. Baked light
+    /// already contains the static scene's sun, so without this a moving
+    /// character's shadow can only remove the small realtime share and reads
+    /// as missing on baked levels. 0 keeps baked light untouched.
+    pub baked_shadow_strength: f32,
+    /// Stylized (toon / cel) lighting for default materials, 0..=1. 0 is the
+    /// physically based look; 1 is fully cel-shaded: light falls into
+    /// `toon_bands` flat bands with soft `toon_softness` edges, highlights
+    /// become crisp spots, and the unlit side keeps its colour tinted by
+    /// `toon_shadow_tint` instead of going grey. Applies to every default
+    /// material, so imported models need no changes.
+    pub toon_shading: f32,
+    /// Number of lit bands above the shadow side (1..=4).
+    pub toon_bands: u32,
+    /// Width of each band edge (0 = hard step, 0.5 = very soft).
+    pub toon_softness: f32,
+    /// Multiplier for the colour of the side facing away from the key light.
+    pub toon_shadow_tint: glam::Vec3,
+    /// Rim light along silhouettes, coloured by the key light (0 = off).
+    pub toon_rim: f32,
     /// Maximum camera-relative distance for objects to cast directional shadows.
     /// Values <= 0 disable this cull. This keeps free-flight inspections from
     /// re-shadowing an entire huge imported scene every frame.
@@ -251,6 +272,12 @@ impl Default for RenderSettings {
             anti_aliasing_mode: AntiAliasingMode::default(),
             shadow_map_size: 1024,
             shadow_max_vertices: 120_000,
+            baked_shadow_strength: 0.0,
+            toon_shading: 0.0,
+            toon_bands: 2,
+            toon_softness: 0.06,
+            toon_shadow_tint: glam::Vec3::new(0.78, 0.74, 0.92),
+            toon_rim: 0.35,
             shadow_max_distance: 100.0,
             shadow_soft_radius: 2.0,
             shadow_bias: 0.0015,

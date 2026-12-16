@@ -3650,6 +3650,7 @@ name = "vetrace_scripting_lua"
 version = "0.1.0"
 dependencies = [
  "glam 0.24.2",
+ "image",
  "mlua",
  "serde",
  "serde_json",

@@ -8,6 +8,14 @@ pub enum PostProcessInput {
     /// Bind scene color plus sampled scene depth. This uses the same bind layout
     /// as `SceneColor`; shaders can simply ignore depth when they do not need it.
     SceneColorDepth,
+    /// Scene color and depth plus the renderer's surface buffer at binding 5
+    /// (octahedral world normal, roughness, metallic). Requesting it makes the
+    /// renderer draw that buffer for the frame; `info.w` is 1 once it is valid.
+    SceneColorDepthSurface,
+}
+
+impl PostProcessInput {
+    pub fn needs_surface_buffer(self) -> bool { matches!(self, Self::SceneColorDepthSurface) }
 }
 
 impl Default for PostProcessInput {
@@ -24,6 +32,7 @@ impl Default for PostProcessInput {
 /// - binding 2: `texture_depth_2d` scene depth
 /// - binding 3: `CustomPostProcessUniform` uniform buffer
 /// - binding 4: optional temporal-history `texture_2d<f32>`; generic passes may ignore it
+/// - binding 5: surface buffer `texture_2d<f32>` (see `PostProcessInput::SceneColorDepthSurface`)
 ///
 /// This stays engine-side as a specific render feature. Games own the policy:
 /// which passes exist, what they are called, how they are exposed in menus/CLI,
@@ -152,7 +161,74 @@ impl ScreenSpaceReflections {
             ],
             order: self.order,
             enabled: self.enabled,
-            input: PostProcessInput::SceneColorDepth,
+            input: PostProcessInput::SceneColorDepthSurface,
+            ..CustomPostProcessPass::default()
+        }
+    }
+}
+
+pub const SCREEN_SPACE_OUTLINES_PASS_ID: &str = "vetrace_screen_space_outlines";
+
+/// Reusable screen-space ink outlines for stylized (toon/anime) looks.
+///
+/// Edges come from depth discontinuities (silhouettes) and from the surface
+/// buffer's normals (creases, where one object meets another). Each edge is
+/// drawn in a darkened, saturated version of the colour underneath, so
+/// outlines stay coloured like hand-inked line art instead of flat black.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenSpaceOutlines {
+    pub enabled: bool,
+    /// Line width in pixels at 720p; scales with the output height.
+    pub thickness: f32,
+    /// 0 = invisible, 1 = black. How much darker the line is than its surface.
+    pub darkness: f32,
+    /// Extra saturation for the line colour (0 = plain darkening).
+    pub saturation: f32,
+    /// Relative depth jump (fraction of view distance) that counts as an edge.
+    pub depth_threshold: f32,
+    /// Normal change (1 - cos angle) that counts as a crease.
+    pub normal_threshold: f32,
+    /// Lines fade out between these view distances (metres).
+    pub fade_start: f32,
+    pub fade_end: f32,
+    pub order: i32,
+}
+
+impl Default for ScreenSpaceOutlines {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            thickness: 1.25,
+            darkness: 0.62,
+            saturation: 0.35,
+            depth_threshold: 0.06,
+            normal_threshold: 0.35,
+            fade_start: 25.0,
+            fade_end: 60.0,
+            order: 15,
+        }
+    }
+}
+
+impl ScreenSpaceOutlines {
+    pub fn as_custom_post_process_pass(&self) -> CustomPostProcessPass {
+        CustomPostProcessPass {
+            pass_id: SCREEN_SPACE_OUTLINES_PASS_ID.to_string(),
+            wgsl_source: Some(include_str!("../wgpu_window/screen_space_outlines.wgsl").to_string()),
+            params: vec![
+                self.thickness.clamp(0.25, 6.0),
+                self.darkness.clamp(0.0, 1.0),
+                self.saturation.clamp(0.0, 2.0),
+                if self.enabled { 1.0 } else { 0.0 },
+                self.depth_threshold.clamp(0.001, 1.0),
+                self.normal_threshold.clamp(0.01, 2.0),
+                self.fade_start.max(0.0),
+                self.fade_end.max(self.fade_start + 0.1),
+            ],
+            order: self.order,
+            enabled: self.enabled,
+            input: PostProcessInput::SceneColorDepthSurface,
             ..CustomPostProcessPass::default()
         }
     }
@@ -173,10 +249,22 @@ mod tests {
         let pass = settings.as_custom_post_process_pass();
         assert_eq!(pass.pass_id, SCREEN_SPACE_REFLECTIONS_PASS_ID);
         assert!(pass.enabled);
-        assert_eq!(pass.input, PostProcessInput::SceneColorDepth);
+        assert_eq!(pass.input, PostProcessInput::SceneColorDepthSurface);
+        assert!(pass.input.needs_surface_buffer());
         assert_eq!(pass.params.len(), 17);
         assert_eq!(pass.params[4], 96.0);
         assert_eq!(pass.params[16], 1.0);
         assert!(pass.wgsl_source.as_deref().is_some_and(|source| source.contains("depth_continuity")));
+    }
+
+    #[test]
+    fn outlines_build_a_surface_reading_pass() {
+        let outlines = ScreenSpaceOutlines { enabled: true, thickness: 40.0, ..ScreenSpaceOutlines::default() };
+        let pass = outlines.as_custom_post_process_pass();
+        assert_eq!(pass.pass_id, SCREEN_SPACE_OUTLINES_PASS_ID);
+        assert!(pass.enabled && pass.input.needs_surface_buffer());
+        assert_eq!(pass.params[0], 6.0, "thickness is clamped");
+        assert!(pass.params[7] > pass.params[6]);
+        assert!(pass.wgsl_source.as_deref().is_some_and(|source| source.contains("fs_main")));
     }
 }

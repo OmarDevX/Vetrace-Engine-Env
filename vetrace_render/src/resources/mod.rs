@@ -31,6 +31,6 @@ pub use egui::{
 pub use egui::{EguiTool, EguiToolContext, EguiToolLayer, EguiToolRegistry};
 pub use reflection_control::ReflectionProbeCaptureRequests;
 pub(crate) use reflection_control::apply_reflection_probe_capture_requests;
-pub use post_process::{CustomPostProcessPass, CustomPostProcessStack, PostProcessInput, ScreenSpaceReflections, SCREEN_SPACE_REFLECTIONS_PASS_ID};
+pub use post_process::{CustomPostProcessPass, CustomPostProcessStack, PostProcessInput, ScreenSpaceOutlines, ScreenSpaceReflections, SCREEN_SPACE_OUTLINES_PASS_ID, SCREEN_SPACE_REFLECTIONS_PASS_ID};
 pub use settings::{AdapterPreference, AmbientOcclusionMode, AntiAliasingMode, PresentModePreference, RenderSettings, ShadowFilterMode};
 pub use stats::RenderStats;

@@ -29,7 +29,7 @@ struct VetraceCustomParams {
     fog_params: vec4<f32>,                 // x = enabled, y = anisotropy, z = sky distance, w = reserved
     baked_lightmap_transform: vec4<f32>,
     baked_gi_params: vec4<f32>,
-    baked_gi_extra: vec4<f32>,
+    baked_gi_extra: vec4<f32>,             // x = debug mode, y = runtime mode, z = baked shadow strength
     baked_probe_sh0: vec4<f32>,
     baked_probe_sh1: vec4<f32>,
     baked_probe_sh2: vec4<f32>,
@@ -42,6 +42,8 @@ struct VetraceCustomParams {
     post_process_params: vec4<f32>,
     reflection_probe_indices: vec4<u32>,
     reflection_probe_params: vec4<f32>,
+    toon_params: vec4<f32>,                // x = toon blend, y = bands, z = edge softness, w = rim
+    toon_shadow_tint: vec4<f32>,           // rgb = shadow-side tint
 };
 
 struct Camera {

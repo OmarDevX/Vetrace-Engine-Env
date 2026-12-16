@@ -12,6 +12,15 @@ pub(crate) fn import_skins(
     buffers: &[gltf::buffer::Data],
     node_entities: &HashMap<usize, Entity>,
 ) {
+    // A mesh with several primitives renders through one child entity per
+    // primitive (entities that are not glTF nodes); they need the skin too.
+    let node_set: std::collections::HashSet<Entity> = node_entities.values().copied().collect();
+    let mut primitive_children: HashMap<Entity, Vec<Entity>> = HashMap::new();
+    for (child, parent) in engine.raw_world().query::<vetrace_core::Parent>() {
+        if !node_set.contains(&child) && engine.raw_world().get::<Renderable>(child).is_some() {
+            primitive_children.entry(parent.0).or_default().push(child);
+        }
+    }
     for node in document.nodes() {
         let Some(skin) = node.skin() else { continue; };
         let Some(&entity) = node_entities.get(&node.index()) else { continue; };
@@ -28,7 +37,11 @@ pub(crate) fn import_skins(
             .map(|matrices| matrices.map(|m| glam::Mat4::from_cols_array_2d(&m)).collect())
             .unwrap_or_else(|| vec![glam::Mat4::IDENTITY; joints.len()]);
         let skeleton_root = skin.skeleton().and_then(|skeleton| node_entities.get(&skeleton.index()).copied());
-        engine.raw_world_mut().insert(entity, Skin { joints, inverse_bind_matrices, skeleton_root });
+        let skin = Skin { joints, inverse_bind_matrices, skeleton_root };
+        for &child in primitive_children.get(&entity).map(Vec::as_slice).unwrap_or(&[]) {
+            engine.raw_world_mut().insert(child, skin.clone());
+        }
+        engine.raw_world_mut().insert(entity, skin);
     }
 }
 

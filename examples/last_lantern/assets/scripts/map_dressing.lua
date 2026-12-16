@@ -1,8 +1,18 @@
--- Project-local assets: Watch Room furnishing and the complete Midnight Mall.
+-- Project-local assets: Watch Room furnishing, the complete Midnight Mall and
+-- any map whose maps.lua entry names a level model.
 local Dressing = {}
 local MODEL_PATH = "assets/models/watch_room/watch_room_furniture.glb"
 
 function Dressing.mount(map_id)
+    local map = Modules.require("assets/scripts/maps.lua")[map_id]
+    if map and map.model then
+        if not Model or not Model.available then
+            error(map.label .. " requires the gltf player feature. Launch Watch Room with --watch instead.")
+        end
+        local ok,root=pcall(Model.load,map.model,map.label .. " level")
+        if not ok or not root then error(map.label .. " could not mount its level: " .. tostring(root)) end
+        return root
+    end
     if map_id == "midnight_mall" then
         if not Model or not Model.available then
             error("Midnight Mall requires the gltf player feature. Launch Watch Room with --watch instead.")

@@ -2,20 +2,65 @@
 -- Non-glTF players can fall back to the original scene guests.
 local Guests={}
 
+local Humanoid=Modules.require("vetrace/humanoid.lua")
+local CLIPS={"Idle","Walking_A","Sit_Chair_Idle","Death_A_Pose"}
+-- Anime guests (VRoid, facing -Z like the scene guests) borrow the KayKit
+-- clips through engine retargeting. KayKit rigs face +Z.
+local ANIME_SCALE=1.45
+-- KayKit's sit clip lifts chibi hips onto the chair; anime legs are longer,
+-- so they sit in place and the rig is moved onto the seat instead.
+local SEAT_HIPS,SEAT_BACK=.8,.365
+
+-- KayKit holds its arms away from a stocky body; lower them for slim ones
+-- while standing (degrees about the anime rig's forward axis).
+local STANDING_ARMS={leftUpperArm={0,0,35},rightUpperArm={0,0,-35}}
+
+local function retarget(rig,clips)
+    local copied=Model.retarget(rig,clips,Humanoid.KAYKIT,Humanoid.VROID,
+        {clips={"Idle","Walking_A"},offsets=STANDING_ARMS})
+    copied=copied+Model.retarget(rig,clips,Humanoid.KAYKIT,Humanoid.VROID,
+        {clips={"Sit_Chair_Idle"},in_place={"Sit_Chair_Idle"}})
+    return copied+Model.retarget(rig,clips,Humanoid.KAYKIT,Humanoid.VROID,{clips={"Death_A_Pose"}})
+end
+
+local function load_rig(path,name)
+    local ok,rig=pcall(Model.load,path,name)
+    if ok and rig then return rig end
+    return nil,rig
+end
+
 function Guests.load(self)
-    local visual={rigs={},last={},visible={},shadow={}}
+    local visual={rigs={},kind={},seat_drop={},last={},visible={},shadow={}}
     if not Model or not Model.available then return visual end
+    local clips
     for id=1,#self.rules.guests do
         local proxy=self.guests[id]
-        local ok,rig=pcall(Model.load,"assets/characters/guest-"..id..".glb","Guest rig "..id)
-        if ok and rig then
+        local rig,err=load_rig("assets/characters/anime-"..id..".glb","Guest "..id.." character")
+        if rig then
+            if not clips then
+                clips=assert(load_rig("assets/characters/guest-1.glb","Guest animation clips"))
+                clips:set_translation(0,-60,0)
+            end
+            local ok,copied=pcall(retarget,rig,clips)
+            local _,hips=Model.bone_position(rig,Humanoid.VROID.hips)
+            if not ok or copied<#CLIPS or not hips then rig=nil; err=copied
+            else visual.seat_drop[id]=hips*ANIME_SCALE-SEAT_HIPS end
+        end
+        if rig then
+            visual.kind[id]="anime"
+            rig:set_scale(ANIME_SCALE,ANIME_SCALE,ANIME_SCALE)
+        else
+            rig,err=load_rig("assets/characters/guest-"..id..".glb","Guest rig "..id)
+            visual.kind[id]="kaykit"
+            if rig then rig:set_scale(.92,.92,.92) end
+        end
+        if rig then
             visual.rigs[id]=rig
             local x,_,z=proxy:translation()
             proxy:set_translation(x,-45,z)
-            rig:set_scale(.92,.92,.92)
             Model.play(rig,"Sit_Chair_Idle")
         else
-            Debug.log("Last Lantern: using simple character fallback for guest "..id..": "..tostring(rig))
+            Debug.log("Last Lantern: using simple character fallback for guest "..id..": "..tostring(err))
         end
     end
     return visual
@@ -65,12 +110,20 @@ function Guests.reset_shadow(self,id)
 end
 
 function Guests.seated(visual,id,actor,q)
-    if visual.rigs[id] then actor:set_rotation_quat(-q[3],q[4],q[1],-q[2])
+    if visual.kind[id]=="kaykit" then actor:set_rotation_quat(-q[3],q[4],q[1],-q[2])
     else actor:set_rotation_quat(table.unpack(q)) end
+    local drop=actor==visual.rigs[id] and visual.seat_drop[id]
+    if drop then
+        -- Seat back is local +Z turned by q (x, y, z, w).
+        local x,y,z,w=table.unpack(q)
+        local bx,bz=2*(x*z+w*y),1-2*(x*x+y*y)
+        local px,py,pz=actor:translation()
+        actor:set_translation(px+bx*SEAT_BACK,py-drop,pz+bz*SEAT_BACK)
+    end
 end
 
 function Guests.facing_offset(visual,id)
-    return visual.rigs[id] and 180 or 0
+    return visual.kind[id]=="kaykit" and 180 or 0
 end
 
 function Guests.pose(visual,id,x,z,visible,field,downed,dt)

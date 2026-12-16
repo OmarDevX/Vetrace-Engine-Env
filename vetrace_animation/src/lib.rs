@@ -1,6 +1,7 @@
 //! Optional animation component/plugin crate for Vetrace.
 
 pub mod components;
+pub mod retarget;
 pub mod runtime;
 
 use std::any::Any;
@@ -52,3 +53,4 @@ impl Plugin for AnimationPlugin {
 }
 
 pub use components::*;
+pub use retarget::{bone_position, retarget_clip, retarget_player_clips, HumanoidRig, RestBone, RetargetOptions};

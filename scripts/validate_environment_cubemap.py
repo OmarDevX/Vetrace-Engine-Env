@@ -133,11 +133,16 @@ def main() -> int:
     require(scene_pass, "pass.set_bind_group(2, &self.environment.environment_bind_group, &[]);", "scene pass")
     require(scene_pass, "pass.set_bind_group(1, &self.environment.environment_bind_group, &[]);", "sky pass")
 
-    rust_tail = fields(custom_rust, "CustomShaderUniform")[-2:]
-    wgsl_tail = fields(material_bindings, "VetraceCustomParams")[-2:]
-    expected_tail = ["reflection_probe_indices", "reflection_probe_params"]
-    if rust_tail != expected_tail or wgsl_tail != expected_tail:
-        fail(f"custom uniform probe tail mismatch: Rust={rust_tail}, WGSL={wgsl_tail}")
+    # The Rust uniform and its WGSL mirror must list the same fields in the
+    # same order, with the reflection-probe pair kept together.
+    rust_fields = fields(custom_rust, "CustomShaderUniform")
+    wgsl_fields = fields(material_bindings, "VetraceCustomParams")
+    if rust_fields != wgsl_fields:
+        fail(f"custom uniform field mismatch: Rust={rust_fields[-6:]}, WGSL={wgsl_fields[-6:]}")
+    probe_pair = ["reflection_probe_indices", "reflection_probe_params"]
+    probe_at = rust_fields.index(probe_pair[0]) if probe_pair[0] in rust_fields else -1
+    if probe_at < 0 or rust_fields[probe_at:probe_at + 2] != probe_pair:
+        fail(f"custom uniform probe fields missing or split: {rust_fields[-6:]}")
 
     require(camera_rust, "inverse_view_proj: [[f32; 4]; 4]", "camera ABI")
     require(sky, "inverse_view_proj: mat4x4<f32>", "sky camera ABI")

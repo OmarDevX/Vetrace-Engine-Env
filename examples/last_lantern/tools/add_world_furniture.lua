@@ -8,6 +8,7 @@ local Edit = Modules.require("vetrace/tools/scene.lua")
 local PALETTES = {
     watch_room = { { .22, .102, .047 }, { .39, .20, .081 }, { .53, .33, .13 }, { .15, .25, .23 } },
     signal_yard = { { .14, .215, .245 }, { .20, .35, .38 }, { .60, .53, .28 }, { .20, .31, .35 } },
+    lantern_town = { { .30, .19, .11 }, { .52, .33, .18 }, { .66, .48, .24 }, { .24, .38, .30 } },
     midnight_mall = { { .27, .25, .226 }, { .41, .32, .24 }, { .59, .44, .27 }, { .22, .34, .36 } },
 }
 local HIDE = -10000
@@ -120,7 +121,7 @@ local function make(scope, object, palette)
     return group(scope, prefix, { HIDE, HIDE, HIDE }, { BUILD[object.kind](scope, part, palette) })
 end
 
-for _, scope in ipairs({ "watch_room", "signal_yard", "midnight_mall" }) do
+for _, scope in ipairs({ "watch_room", "signal_yard", "midnight_mall", "lantern_town" }) do
     local path = "assets/scenes/" .. scope .. ".vscene"
     local doc = Scene.load(path)
     local nodes = {}

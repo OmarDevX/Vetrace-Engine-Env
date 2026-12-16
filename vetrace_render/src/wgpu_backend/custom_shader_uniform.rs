@@ -88,6 +88,11 @@ pub struct CustomShaderUniform {
     pub reflection_probe_indices: [u32; 4],
     /// x = selected probe count, yzw reserved.
     pub reflection_probe_params: [f32; 4],
+    /// Stylized lighting: x = toon blend 0..1, y = band count, z = band edge
+    /// softness, w = rim light strength.
+    pub toon_params: [f32; 4],
+    /// rgb = shadow-side tint for toon lighting, w reserved.
+    pub toon_shadow_tint: [f32; 4],
 }
 
 impl CustomShaderUniform {
@@ -140,7 +145,15 @@ impl CustomShaderUniform {
             post_process_params: [1.0, 2.2, 1.0, 0.0],
             reflection_probe_indices: [u32::MAX; 4],
             reflection_probe_params: [0.0; 4],
+            toon_params: [0.0, 2.0, 0.06, 0.0],
+            toon_shadow_tint: [1.0, 1.0, 1.0, 0.0],
         }
+    }
+
+    pub fn set_toon(&mut self, blend: f32, bands: u32, softness: f32, rim: f32, shadow_tint: Vec3) {
+        self.toon_params = [blend.clamp(0.0, 1.0), bands.clamp(1, 4) as f32, softness.clamp(0.0, 0.5), rim.max(0.0)];
+        let tint = shadow_tint.clamp(Vec3::ZERO, Vec3::splat(2.0));
+        self.toon_shadow_tint = [tint.x, tint.y, tint.z, 0.0];
     }
 
     pub fn set_model(&mut self, model: Mat4) {

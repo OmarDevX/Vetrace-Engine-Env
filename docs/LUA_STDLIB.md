@@ -155,8 +155,15 @@ checks a saved value.
 `Rendering.get`/`set` take the post-processing keys `bloom`,
 `bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure` and
 `tone_mapper` (`off`, `aces`, `neutral`, `reinhard`), and the render keys
-`ssao_intensity`, `ssao_radius`, `ssao_samples` and `shadow_pcf_quality`,
-beside the existing shadow, anti-aliasing and ambient-occlusion keys.
+`ssao_intensity`, `ssao_radius`, `ssao_samples`, `shadow_pcf_quality`,
+`shadow_max_vertices` (the shadow pass's caster budget: animated characters
+and primitives go first, then the nearest meshes, and a mesh that doesn't fit
+is skipped whole), `shadow_bias`, `shadow_slope_bias`, `shadow_normal_bias`
+and `baked_shadow_strength` (0..1: how much realtime key-light shadows also
+darken baked lightmaps and UV2 atlases, so moving characters still cast
+visible shadows on baked levels), beside the existing shadow,
+anti-aliasing and ambient-occlusion keys. Each preset raises
+`shadow_max_vertices` along with its shadow distance.
 Screen-space reflections use `ssr`, `ssr_intensity` (0..2),
 `ssr_max_distance`, `ssr_max_steps` (4..96), `ssr_temporal` and
 `ssr_max_roughness`. How much each pixel reflects comes from its own
@@ -166,12 +173,60 @@ reflect, metals more strongly head-on, and materials rougher than
 `ssr_max_roughness` don't reflect at all. Custom-shader materials count as
 matte. High and Ultra turn reflections on; Ultra marches longer rays and lets
 slightly rougher materials reflect.
-Rust code sets the same fields on the `PostProcessing`, `RenderSettings` and
-`ScreenSpaceReflections` resources.
+Stylized looks use `toon_shading` (0..1 blend from physically based to cel
+shading), `toon_bands` (1..4), `toon_softness`, `toon_rim` and
+`toon_shadow_tint` (`{r, g, b}`), which apply to every default material, and
+screen-space ink outlines: `outline`, `outline_thickness`, `outline_darkness`,
+`outline_saturation`, `outline_depth_threshold`, `outline_normal_threshold`,
+`outline_fade_start` and `outline_fade_end`. Outlines find silhouettes from
+depth and creases from the surface buffer's normals, and draw each line in a
+darker, more saturated shade of the surface under it.
+`Graphics.STYLES` holds art styles (`realistic`, `anime`) built from these
+keys; `Graphics.style(name[, overrides])` returns one to pass as `apply`'s
+overrides, so the art style stays the same across quality presets.
+Rust code sets the same fields on the `PostProcessing`, `RenderSettings`,
+`ScreenSpaceReflections` and `ScreenSpaceOutlines` resources. Custom
+post-process passes can ask for the surface buffer with
+`PostProcessInput::SceneColorDepthSurface` (binding 5).
 
 ```lua
 local Graphics = Modules.require("vetrace/graphics.lua")
 Graphics.apply("high", { bloom_threshold = .7 })
+```
+
+## `vetrace/humanoid.lua`
+
+Bone maps for `Model.retarget`, which plays clips authored for one humanoid
+skeleton on another. A map goes from a humanoid role (the VRM names: `hips`,
+`spine`, `chest`, `upperChest`, `neck`, `head`, `left/rightShoulder`,
+`UpperArm`, `LowerArm`, `Hand`, `UpperLeg`, `LowerLeg`, `Foot`, `Toes`) to the
+node name a rig uses. `Humanoid.KAYKIT`, `Humanoid.VROID` and
+`Humanoid.MIXAMO` cover those conventions; `Humanoid.from_vrm(doc)` reads a
+VRM file's own table in tools.
+
+`Model.retarget(target, source, source_bones, target_bones[, options])`
+copies the source model's clips onto the target and returns how many it
+copied. Each rotation key becomes the same world-space change on the target
+bone, so rigs with different bone axes, rest poses and facings work (facing
+comes from the upper legs); roles one rig lacks keep their rest pose. Both
+models must still be in their rest pose, as right after `Model.load`.
+Options: `clips` (names to copy, default all), `in_place` (clips whose hips
+do not move, for when the game places the body itself), `translation_scale`
+(default the ratio of hip heights) and `offsets` (`{ role = { x, y, z } }`
+degrees, XYZ order, in the target's space, carried down the limb, e.g. to
+lower arms a stocky source holds away from its body). Call it again with
+other options for other clips; clips with the same name are replaced. Rust:
+`vetrace_animation::retarget_player_clips` / `retarget_clip`.
+
+`Model.bone_position(model, name)` returns a named node's position relative
+to the model root (its own transform left out), or nil.
+
+```lua
+local Humanoid = Modules.require("vetrace/humanoid.lua")
+local hero = Model.load("assets/characters/hero.glb", "Hero")
+local clips = Model.load("assets/characters/clips.glb", "Clip source")
+Model.retarget(hero, clips, Humanoid.MIXAMO, Humanoid.VROID, { clips = { "Idle", "Run" } })
+Model.play(hero, "Idle")
 ```
 
 ## `vetrace/ui/widgets.lua`

@@ -53,6 +53,10 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
         frame.post_processing.gamma,
         frame.post_processing.tone_mapper.shader_value(),
     );
+    if custom.is_none() {
+        let s = &frame.settings;
+        uniform.set_toon(s.toon_shading, s.toon_bands, s.toon_softness, s.toon_rim, s.toon_shadow_tint);
+    }
     uniform
 }
 

@@ -132,6 +132,44 @@ fn evaluate_pbr_light(
     return (diffuse + specular) * radiance * ndotl;
 }
 
+// ---- Stylized (toon) lighting -------------------------------------------
+fn toon_blend() -> f32 { return clamp(vetrace_custom.toon_params.x, 0.0, 1.0); }
+
+// Flat light bands: thresholds at 0, 1/B, 2/B ... with soft edges, so the
+// terminator sits where the light grazes the surface.
+fn toon_ramp(x: f32) -> f32 {
+    let bands = i32(clamp(vetrace_custom.toon_params.y, 1.0, 4.0));
+    let soft = max(clamp(vetrace_custom.toon_params.z, 0.0, 0.5), 0.002);
+    var lit = 0.0;
+    for (var k: i32 = 0; k < 4; k = k + 1) {
+        if (k >= bands) { break; }
+        let threshold = f32(k) / f32(bands);
+        lit = lit + smoothstep(threshold - soft, threshold + soft, x);
+    }
+    return lit / f32(bands);
+}
+
+// One light's contribution: physically based, cel-shaded, or a blend.
+// `radiance` is unshadowed; `shadow` is this light's shadow visibility.
+fn evaluate_light(
+    n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, radiance: vec3<f32>, shadow: f32,
+    base_color: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>,
+) -> vec3<f32> {
+    let pbr = evaluate_pbr_light(n, v, l, radiance * shadow, base_color, metallic, roughness, f0);
+    let blend = toon_blend();
+    if (blend <= 0.0) { return pbr; }
+    let ndotl = dot(n, l);
+    let lit = toon_ramp(max(ndotl, 0.0) * shadow);
+    let soft = max(clamp(vetrace_custom.toon_params.z, 0.0, 0.5), 0.002);
+    let diffuse = (1.0 - metallic) * base_color / PI * radiance * lit;
+    let h = normalize(v + l);
+    let smoothness = 1.0 - roughness;
+    let shininess = clamp(2.0 / max(roughness * roughness * roughness * roughness, 0.0005) - 2.0, 4.0, 512.0);
+    let spot = smoothstep(0.5 - soft, 0.5 + soft, pow(max(dot(n, h), 0.0), shininess));
+    let specular = mix(vec3<f32>(0.04), f0 * 4.0, metallic) * radiance * spot * lit * smoothness * smoothness;
+    return mix(pbr, diffuse + specular, blend);
+}
+
 @fragment
 fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let health = clamp(vetrace_custom.time_health.y, 0.0, 1.0);
@@ -195,6 +233,13 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         return vec4(apply_tonemap(baked_probe_irradiance(n)), 1.0);
     }
 
+    // The key light's realtime shadow, shared by its direct term and by the
+    // baked-light darkening below.
+    var key_shadow = 1.0;
+    if (vetrace_custom.light_counts.x >= 1.0) {
+        key_shadow = sample_directional_shadow(input.world_position, n);
+    }
+
     var direct = vec3<f32>(0.0);
     for (var i: i32 = 0; i < 4; i = i + 1) {
         if (f32(i) >= vetrace_custom.light_counts.x) {
@@ -209,10 +254,10 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         // disabled ShadowInfo. Do not sample stale main-camera cascades.
         var shadow = 1.0;
         if (i == 0) {
-            shadow = sample_directional_shadow(input.world_position, n);
+            shadow = key_shadow;
         }
-        let radiance = color * max(light.w, 0.0) * shadow;
-        direct = direct + evaluate_pbr_light(n, v, l, radiance, base_color, metallic, roughness, f0);
+        let radiance = color * max(light.w, 0.0);
+        direct = direct + evaluate_light(n, v, l, radiance, shadow, base_color, metallic, roughness, f0);
     }
 
     for (var i: i32 = 0; i < 8; i = i + 1) {
@@ -227,7 +272,7 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         let l = to_light / distance;
         let attenuation = range_attenuation(distance, color_range.w) / distance2;
         let radiance = max(color_range.rgb, vec3<f32>(0.0)) * max(light.w, 0.0) * attenuation;
-        direct = direct + evaluate_pbr_light(n, v, l, radiance, base_color, metallic, roughness, f0);
+        direct = direct + evaluate_light(n, v, l, radiance, 1.0, base_color, metallic, roughness, f0);
     }
 
     for (var i: i32 = 0; i < 4; i = i + 1) {
@@ -249,7 +294,7 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         let cone = clamp((theta - outer) / max(inner - outer, 0.001), 0.0, 1.0);
         let attenuation = range_attenuation(distance, dir_range.w) * cone * cone / distance2;
         let radiance = max(color_inner.rgb, vec3<f32>(0.0)) * max(light.w, 0.0) * attenuation;
-        direct = direct + evaluate_pbr_light(n, v, l, radiance, base_color, metallic, roughness, f0);
+        direct = direct + evaluate_light(n, v, l, radiance, 1.0, base_color, metallic, roughness, f0);
     }
 
     // Baked lightmaps replace the static object's diffuse lighting. Directional
@@ -270,8 +315,12 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     // flat ambient, not in addition to it. Dynamic key shadows/lights stay live.
     let atlas_diffuse = base_color * surface_bake.rgb * surface_bake.rgb * vetrace_custom.params[0].w;
     let authored_diffuse = select(dynamic_diffuse, atlas_diffuse, has_surface_bake);
+    // Baked light already holds the static sun, so realtime key shadows from
+    // moving objects darken it too (scaled by the baked shadow strength).
+    let is_baked = has_surface_bake || vetrace_custom.baked_gi_params.x >= 0.5;
+    let baked_shadow = select(1.0, mix(1.0, key_shadow, clamp(vetrace_custom.baked_gi_extra.z, 0.0, 1.0)), is_baked);
     let ambient_diffuse = select(authored_diffuse, baked_diffuse, vetrace_custom.baked_gi_params.x >= 0.5)
-        * (1.0 - metallic) * mix(occlusion, 0.55 + 0.45 * occlusion, select(0.0, 1.0, has_surface_bake));
+        * (1.0 - metallic) * mix(occlusion, 0.55 + 0.45 * occlusion, select(0.0, 1.0, has_surface_bake)) * baked_shadow;
 
     let probe_specular_floor = max(max(probe_irradiance.r, probe_irradiance.g), probe_irradiance.b) * 0.12;
     let fallback_specular = select(ambient, 0.0, has_baked_probes);
@@ -282,7 +331,23 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     // AO only weakly affects realtime light. It grounds contact areas without
     // stamping full baked shadows across moving characters or local emitters.
     let contact = select(1.0, mix(0.78, 1.0, occlusion), has_surface_bake);
-    let lit_color = ambient_diffuse + ambient_specular + direct * contact + emissive;
+    // Toon: the side away from the key light keeps its colour, tinted
+    // (cool by default) rather than flattened to grey; silhouettes catch a
+    // rim of key light.
+    var stylized_diffuse = ambient_diffuse;
+    var rim_light = vec3<f32>(0.0);
+    let blend = toon_blend();
+    if (blend > 0.0 && vetrace_custom.light_counts.x >= 1.0) {
+        let key = vetrace_custom.directional_lights[0];
+        let key_l = normalize(-key.xyz);
+        let key_color = max(vetrace_custom.directional_colors[0].rgb, vec3<f32>(0.0)) * max(key.w, 0.0);
+        let key_lit = toon_ramp(max(dot(n, key_l), 0.0) * key_shadow);
+        let tint = mix(vec3<f32>(1.0), vetrace_custom.toon_shadow_tint.rgb, blend * (1.0 - key_lit));
+        stylized_diffuse = ambient_diffuse * tint;
+        let rim = smoothstep(0.62, 0.74, 1.0 - ndotv) * max(vetrace_custom.toon_params.w, 0.0);
+        rim_light = base_color * key_color * rim * blend * (0.25 + 0.75 * key_lit);
+    }
+    let lit_color = stylized_diffuse + ambient_specular + direct * contact + emissive + rim_light;
     // Fog is a camera/view effect. Baking it into reflection captures would
     // compound fog when the reflection is later rendered through the main view.
     var color = lit_color;

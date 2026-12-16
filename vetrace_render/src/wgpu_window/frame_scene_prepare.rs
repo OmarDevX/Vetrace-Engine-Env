@@ -84,6 +84,7 @@ impl WgpuRenderer {
                 static_lighting_only,
                 preserve_local_lights,
             );
+            uniform.baked_gi_extra[2] = frame.settings.baked_shadow_strength.clamp(0.0, 1.0);
             let (reflection_probe_indices, reflection_probe_count) =
                 self.selected_reflection_probe_indices(frame, &pending, scene_frame);
             uniform.set_reflection_probes(reflection_probe_indices, reflection_probe_count);

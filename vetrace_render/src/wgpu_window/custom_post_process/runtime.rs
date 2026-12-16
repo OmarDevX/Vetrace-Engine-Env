@@ -13,6 +13,11 @@ impl WgpuRenderer {
         })
     }
 
+    /// Any enabled pass that reads the surface buffer (normals, roughness).
+    pub(super) fn surface_buffer_needed_for_frame(frame: &RenderFrame) -> bool {
+        frame.custom_post_process_passes.iter().any(|pass| pass.enabled && pass.input.needs_surface_buffer())
+    }
+
     pub(super) fn ssr_needs_final_resolve(frame: &RenderFrame) -> bool {
         !Self::fxaa_enabled_for_frame(frame)
             && frame
