@@ -8,6 +8,7 @@ impl WgpuRenderer {
         frame: &'a RenderFrame,
         assets: Option<&'a RenderAssets>,
     ) -> Vec<PendingDraw<'a>> {
+        self.pose_skinned_geometry(&frame.objects, assets);
         self.prepare_pending_draws_for_view(
             frame,
             assets,

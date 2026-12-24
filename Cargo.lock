@@ -3840,6 +3840,7 @@ dependencies = [
  "image",
  "naga",
  "pollster 0.3.0",
+ "rayon",
  "sdl2",
  "serde",
  "serde_json",

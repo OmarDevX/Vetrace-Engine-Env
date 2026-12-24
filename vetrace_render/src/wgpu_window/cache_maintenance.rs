@@ -30,10 +30,20 @@ struct CachedCpuGeometry {
     last_used_frame: u64,
 }
 
+/// An entity, its mesh and the revision that changes with its pose.
+type PoseKey = (u64, Option<u64>, u64);
+
+fn pose_key(object: &RenderObject) -> PoseKey {
+    (object.entity.0, object.mesh.map(|mesh| mesh.0), object.geometry_revision)
+}
+
 #[derive(Default)]
 pub(in crate::wgpu_window) struct CpuGeometryCache {
     entries: HashMap<CpuGeometryKey, CachedCpuGeometry>,
     bytes: usize,
+    /// The latest frame's posed meshes. They are not frozen: a new pose has a
+    /// new key, and what the latest frame did not ask for is dropped.
+    posed: HashMap<PoseKey, PreparedCpuGeometry>,
 }
 
 impl CpuGeometryCache {
@@ -74,10 +84,58 @@ impl CpuGeometryCache {
 }
 
 
+fn build_cpu_geometry(object: &RenderObject, assets: Option<&RenderAssets>) -> Option<PreparedCpuGeometry> {
+    let geometry = {
+        profile_scope!("geometry.build");
+        object_geometry(object, assets, None)?
+    };
+    profile_scope!("geometry.bounds");
+    let local_bounds = vertex_bounds(&geometry.vertices);
+    let signature = geometry_buffer_signature(object, &geometry, None);
+    let key = geometry_cache_key(object, None);
+    Some(PreparedCpuGeometry { key, signature, geometry: Arc::new(geometry), local_bounds })
+}
+
 impl WgpuRenderer {
+    /// Poses every skinned mesh of the frame on all CPU cores, keeping those
+    /// whose pose has not changed. Everything that draws them afterwards, in
+    /// any view and in a scene extension, takes them from here.
+    pub(super) fn pose_skinned_geometry(&mut self, objects: &[RenderObject], assets: Option<&RenderAssets>) {
+        use rayon::prelude::*;
+        profile_scope!("geometry.pose");
+        let mut previous = std::mem::take(&mut self.scene.cpu_geometry_cache.posed);
+        let posed = &mut self.scene.cpu_geometry_cache.posed;
+        let mut changed = Vec::new();
+        for object in objects {
+            // Without its mesh asset an object only has a stand-in shape.
+            let loaded = object.mesh.is_some_and(|mesh| {
+                assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
+            });
+            if object.skin.is_none() || !loaded {
+                continue;
+            }
+            match previous.remove(&pose_key(object)) {
+                Some(kept) => {
+                    posed.insert(pose_key(object), kept);
+                }
+                None => changed.push(object),
+            }
+        }
+        let built: Vec<_> = changed
+            .par_iter()
+            .filter_map(|object| Some((pose_key(object), build_cpu_geometry(object, assets)?)))
+            .collect();
+        posed.extend(built);
+    }
+
     pub(super) fn prepare_cpu_geometry(
         &mut self, object: &RenderObject, assets: Option<&RenderAssets>,
     ) -> Option<PreparedCpuGeometry> {
+        if object.skin.is_some() {
+            if let Some(posed) = self.scene.cpu_geometry_cache.posed.get(&pose_key(object)) {
+                return Some(posed.clone());
+            }
+        }
         let key = geometry_cache_key(object, None);
         // Skin poses are dynamic. Never freeze them or retain historical CPU
         // copies. A not-yet-loaded mesh may temporarily generate a primitive,
@@ -90,14 +148,7 @@ impl WgpuRenderer {
             shape: shape_signature(object.shape.as_ref()), scale: outline_scale_signature(object, None),
         });
         self.scene.cpu_geometry_cache.prepare(identity, self.scene.scene_cache_frame, || {
-            let geometry = {
-                profile_scope!("geometry.build");
-                object_geometry(object, assets, None)?
-            };
-            profile_scope!("geometry.bounds");
-            let local_bounds = vertex_bounds(&geometry.vertices);
-            let signature = geometry_buffer_signature(object, &geometry, None);
-            Some(PreparedCpuGeometry { key, signature, geometry: Arc::new(geometry), local_bounds })
+            build_cpu_geometry(object, assets)
         })
     }
 
