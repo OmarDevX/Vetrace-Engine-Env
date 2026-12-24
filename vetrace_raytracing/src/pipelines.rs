@@ -10,6 +10,8 @@ pub(crate) struct Pipelines {
     pub trace: wgpu::ComputePipeline,
     /// [`Self::trace`] that also writes the split signals.
     pub trace_split: wgpu::ComputePipeline,
+    /// [`Self::trace_split`] with what only the denoiser uses.
+    pub trace_denoised: wgpu::ComputePipeline,
     scene_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
@@ -41,23 +43,28 @@ impl Pipelines {
             bind_group_layouts: &[Some(&scene_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let pipeline = |split: bool| {
+        let pipeline = |split: bool, denoising: bool| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("vetrace_raytracing path trace"),
                 layout: Some(&layout),
                 module: &shader,
                 entry_point: Some("trace_main"),
                 compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("SPLIT_SIGNALS", if split { 1.0 } else { 0.0 })],
+                    constants: &[
+                        ("SPLIT_SIGNALS", f64::from(u8::from(split))),
+                        ("DENOISING", f64::from(u8::from(denoising))),
+                    ],
                     ..Default::default()
                 },
                 cache: None,
             })
         };
-        let (trace, trace_split) = (pipeline(false), pipeline(true));
+        let (trace, trace_split) = (pipeline(false, false), pipeline(true, false));
+        let trace_denoised = pipeline(true, true);
         Self {
             trace,
             trace_split,
+            trace_denoised,
             scene_layout,
             texture_layout,
             resolve_layout: resolve_layout(device),

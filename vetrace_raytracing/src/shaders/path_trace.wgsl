@@ -9,6 +9,10 @@ enable wgpu_binding_array;
 // Whether to write `signals`. A pipeline constant, so that reference renders do
 // not pay for the bookkeeping inside the path loop.
 override SPLIT_SIGNALS: bool = false;
+// Set for denoised frames, which follow glass and mirrors, trace both sides of
+// glass and note what moved. A constant, so that the other modes' pipelines
+// carry none of it: branching at run time slowed them down.
+override DENOISING: bool = false;
 
 const PI: f32 = 3.14159265359;
 const T_MAX: f32 = 1.0e9;
@@ -341,7 +345,7 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
 var<private> met_mover: bool;
 
 fn note_mover(instance: u32) {
-    if (SPLIT_SIGNALS && motion[instance].moved != 0u) { met_mover = true; }
+    if (DENOISING && motion[instance].moved != 0u) { met_mover = true; }
 }
 
 // Fraction of light that gets through. Glass tints instead of blocking: true
@@ -839,7 +843,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     for (var bounce = 0u; bounce <= globals.max_bounces; bounce++) {
         var hit: Hit;
         if (bounce == 0u) { hit = trace_camera(ray); } else { hit = trace(ray.origin, ray.direction, MASK_ALL); }
-        if (SPLIT_SIGNALS && bounce == 1u && hit.kind != KIND_NONE && motion[hit.instance].moved != 0u) { mover = 1.0; }
+        if (DENOISING && bounce == 1u && hit.kind != KIND_NONE && motion[hit.instance].moved != 0u) { mover = 1.0; }
         if (SPLIT_SIGNALS && bounce == 1u) { specular_distance = select(hit.t, 1.0e4, hit.kind == KIND_NONE); }
         if (hit.kind == KIND_NONE) {
             let sky = clamp_radiance(throughput * sky_radiance(ray.direction, bounce == 0u), bounce);
@@ -988,7 +992,7 @@ struct Guide {
 fn follow_guide(first: Hit, direction: vec3<f32>) -> Guide {
     var guide = Guide(first, load_surface(first, direction, 0.0), first.t, vec3<f32>(1.0), direction, false);
     // Only a denoised frame needs to know.
-    for (var i = 0u; i < 6u && globals.fixed_jitter != 0u; i++) {
+    for (var i = 0u; i < 6u && DENOISING; i++) {
         let surface = guide.surface;
         let d = guide.direction;
         var next = d;
@@ -1110,7 +1114,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     // as the diffuse signal, divided by the albedo seen.
     var through = false;
     var seen_albedo = vec3<f32>(1.0);
-    if (SPLIT_SIGNALS) {
+    if (DENOISING) {
         let texel = gbuffer[index];
         through = (texel.object_id & ID_THROUGH) != 0u;
         let encoded = unpack4x8unorm(texel.albedo_roughness).rgb;
@@ -1124,10 +1128,9 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
         var radiance = vec3<f32>(0.0);
         var distance = -1.0;
         // Glass is followed both ways, instead of picking one at random, when
-        // there is a denoiser to keep them apart. Only denoised frames set
-        // `fixed_jitter`.
-        for (var half = SPLIT_REFLECT; half <= SPLIT_TRANSMIT; half++) {
-            let path = path_radiance(ray, select(SPLIT_NONE, half, SPLIT_SIGNALS && globals.fixed_jitter != 0u));
+        // there is a denoiser to keep them apart.
+        for (var half = SPLIT_REFLECT; half <= select(SPLIT_REFLECT, SPLIT_TRANSMIT, DENOISING); half++) {
+            let path = path_radiance(ray, select(SPLIT_NONE, half, DENOISING));
             distance = path.first_distance;
             // A single NaN would stay in the running average forever.
             if (all(path.radiance >= vec3<f32>(0.0)) && all(path.radiance < vec3<f32>(1.0e8))) {

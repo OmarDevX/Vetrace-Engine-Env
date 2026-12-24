@@ -616,7 +616,11 @@ impl PathTracer {
                 label: Some("vetrace_raytracing path trace"),
                 timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(0)),
             });
-            pass.set_pipeline(if self.split_signals { &self.pipelines.trace_split } else { &self.pipelines.trace });
+            pass.set_pipeline(match (self.split_signals, self.denoising) {
+                (false, _) => &self.pipelines.trace,
+                (true, false) => &self.pipelines.trace_split,
+                (true, true) => &self.pipelines.trace_denoised,
+            });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
             if self.samples_this_frame > 0 {
