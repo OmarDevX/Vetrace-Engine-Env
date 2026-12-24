@@ -25,7 +25,7 @@ cargo run --release -p vetrace_raytracing --example path_traced_room
 ```
 
 Fly with WASD and the mouse. R switches between path tracing and the normal
-renderer, V between the three view modes, and M starts a moving object. An overlay
+renderer, V between the view modes, and M starts a moving object. An overlay
 shows the frame rate and the GPU time of each pass. The top of
 `examples/path_traced_room.rs` lists the remaining keys and flags.
 
@@ -46,7 +46,8 @@ Change the `RaytracingSettings` resource at any time.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Off returns to the normal renderer |
-| `mode` | `Reference` | `Reference` accumulates until something changes, `Denoised` filters one sample a frame and stays usable in motion, `Raw` shows one sample with no history |
+| `mode` | `Reference` | `Reference` accumulates until something changes, `Denoised` filters one sample a frame and stays usable in motion, `Raw` shows one sample with no history, `Dlss` is described [below](#dlss-ray-reconstruction) |
+| `dlss_view` | `Output` | In `Dlss` mode, shows one of DLSS's input textures instead |
 | `samples_per_frame` | 1 | Paths per pixel each frame |
 | `max_samples` | 4096 | Stop refining here, 0 never stops |
 | `max_bounces` | 6 | Bounces after the first hit |
@@ -57,7 +58,7 @@ Change the `RaytracingSettings` resource at any time.
 | `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
 
 `RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
-the GPU time of the trace, resolve and denoiser passes. With the `profiler`
+the GPU time of the trace, resolve, denoiser and DLSS passes. With the `profiler`
 feature the plugin also reports its CPU work and those passes to
 `vetrace_profiler`.
 
@@ -109,6 +110,61 @@ renders what reference and denoised mode show while nothing moves, during motion
 and camera movement, as a light switches off, and as the ball passes behind the
 glass, each next to a converged reference. It prints the mean difference, the
 difference between block averages (stains), the flicker and the glass sparkle.
+
+## DLSS Ray Reconstruction
+
+`RaytracingMode::Dlss` traces at two thirds of the output size and lets NVIDIA's
+DLSS Ray Reconstruction denoise and upscale the result (its "quality" ratio,
+1280x720 for 1920x1080). It is optional, behind the `dlss` feature, which is off
+by default.
+
+To build it you need the [DLSS SDK](https://github.com/NVIDIA/DLSS) (tested with
+310.9.1), the Vulkan headers, and clang for the bindings. `DLSS_SDK` points at the
+SDK and `VULKAN_SDK` at the directory whose `include` holds the headers:
+
+```bash
+DLSS_SDK=$HOME/sdk/DLSS VULKAN_SDK=/usr cargo run --release \
+    -p vetrace_raytracing --features dlss --example path_traced_room -- --dlss
+```
+
+`DLSS_SDK` is also read **when the program runs**: NVIDIA's library is loaded from
+`$DLSS_SDK/lib/Linux_x86_64/rel` (`Windows_x86_64` on Windows). Shipping it with
+a game is subject to the SDK's license. Only Linux has been tested.
+
+Without a supported GPU and driver (an NVIDIA RTX card on Vulkan), or without the
+library, the mode draws as `Denoised` and prints why. `RaytracingStats::dlss`
+says which case applies.
+
+**Update check.** The first time the mode is used in a run, the `dlss_wgpu` crate
+starts a background thread that asks NVIDIA's library to look for newer DLSS
+models for Super Resolution and Ray Reconstruction (`NVSDK_NGX_UpdateFeature`),
+which contacts NVIDIA's servers. The crate has no switch for it. A program that
+never selects the mode does not start it.
+
+The `dlss-stub` feature builds with `dlss` on and no SDK, leaving DLSS out, for
+checks that turn every feature on (`cargo check --all-features`).
+
+`--view N` in the example, or the N key, shows the inputs: noisy colour, diffuse
+and specular albedo, normals, roughness, depth, motion and specular motion. Glass
+and mirrors give DLSS the denoiser's guides, which describe what is seen in them.
+
+Measured at 1920x1080 output on the machine below, against a converged reference
+(higher PSNR and SSIM are closer to it):
+
+| Scene | | Denoised | DLSS |
+| --- | --- | --- | --- |
+| Room, still | PSNR / SSIM | 40.0 / 0.958 | 41.3 / 0.960 |
+| Room, moving | PSNR / SSIM | 36.0 / 0.914 | 38.2 / 0.919 |
+| Town, still | PSNR / SSIM | 40.4 / 0.982 | 41.7 / 0.984 |
+| Town, moving | PSNR / SSIM | 38.5 / 0.978 | 40.0 / 0.982 |
+| Room | fps | 36 | 74 |
+| Room | GPU: trace + denoise or DLSS | 15.7 + 11.5 ms | 7.4 + 5.2 ms |
+| Town, moving | fps (1% low) | 27 (8) | 53 (43) |
+| Town, moving | GPU: trace + denoise or DLSS | 23.7 + 10.7 ms | 10.2 + 5.2 ms |
+
+The town is Last Lantern's menu scene. Outlines drawn by custom shaders are
+rasterized at the output resolution over depth traced below it, so they are a
+little more stair-stepped at object edges than in `Denoised` mode.
 
 ## Performance
 
@@ -183,6 +239,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `pipelines.rs` | Pipelines and bind groups |
 | `denoise.rs`, `shaders/denoise.wgsl` | Denoiser buffers and passes |
 | `timing.rs` | GPU timestamps of every pass |
+| `upscale.rs`, `shaders/dlss_inputs.wgsl` | The textures DLSS reads |
+| `dlss.rs` | DLSS device setup and evaluation (`dlss_off.rs` without it) |
 | `scene/motion.rs` | Previous transforms and poses for motion vectors |
 | `scene/` | Meshes, materials, lights, and sky as GPU tables |
 | `shaders/path_trace.wgsl` | The integrator |
