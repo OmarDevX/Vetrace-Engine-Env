@@ -7,8 +7,10 @@ use vetrace_render::extension::wgpu;
 
 use crate::denoise::DENOISE_PASSES;
 
-/// Path trace, the denoiser's passes, and resolve.
-const PASSES: usize = DENOISE_PASSES.len() + 2;
+/// Path trace, the denoiser's passes, DLSS, and resolve.
+const PASSES: usize = DENOISE_PASSES.len() + 3;
+/// DLSS records its own commands, so it is timed from outside them.
+const DLSS: usize = PASSES - 2;
 const QUERIES: u32 = 2 * PASSES as u32;
 const BYTES: u64 = QUERIES as u64 * wgpu::QUERY_SIZE as u64;
 
@@ -33,6 +35,7 @@ pub(crate) struct GpuTimer {
     pub trace_us: Option<u32>,
     pub resolve_us: Option<u32>,
     pub denoise_us: Option<[u32; DENOISE_PASSES.len()]>,
+    pub dlss_us: Option<u32>,
 }
 
 impl GpuTimer {
@@ -61,6 +64,7 @@ impl GpuTimer {
             trace_us: None,
             resolve_us: None,
             denoise_us: None,
+            dlss_us: None,
         })
     }
 
@@ -71,6 +75,19 @@ impl GpuTimer {
             beginning_of_pass_write_index: Some(2 * pass as u32),
             end_of_pass_write_index: Some(2 * pass as u32 + 1),
         }
+    }
+
+    /// Writes the timestamp before DLSS's commands, the one after them, or
+    /// both when there are none, since all queries must be written.
+    pub(crate) fn mark_dlss(&self, encoder: &mut wgpu::CommandEncoder, start: bool, end: bool) {
+        encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("vetrace_raytracing DLSS timestamps"),
+            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                query_set: &self.queries,
+                beginning_of_pass_write_index: start.then_some(2 * DLSS as u32),
+                end_of_pass_write_index: end.then_some(2 * DLSS as u32 + 1),
+            }),
+        });
     }
 
     pub(crate) fn resolve_writes(&self) -> wgpu::RenderPassTimestampWrites<'_> {
@@ -115,6 +132,7 @@ impl GpuTimer {
                 self.trace_us = Some(microseconds(0));
                 self.resolve_us = Some(microseconds(PASSES - 1));
                 self.denoise_us = readback.denoised.then(|| std::array::from_fn(|i| microseconds(i + 1)));
+                self.dlss_us = Some(microseconds(DLSS)).filter(|us| *us > 0);
             }
             readback.buffer.unmap();
             readback.state.store(FREE, Ordering::Release);

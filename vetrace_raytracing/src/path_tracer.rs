@@ -7,7 +7,7 @@ use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState,
 use crate::pipelines::{Pipelines, SceneBindings};
 use crate::scene::*;
 use crate::timing::GpuTimer;
-use crate::upscale::{GpuInputs, InputSources, UpscalePipelines, UpscaleTargets};
+use crate::upscale::{GpuInputs, InputSources, UpscaleFrame, UpscalePipelines, UpscaleTargets};
 use crate::{DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
 
 /// GPU features the path tracer cannot work without.
@@ -99,6 +99,9 @@ pub struct PathTracer {
     /// This frame's view for the DLSS path, and its inputs' parameters.
     upscaling: Option<(DlssView, GpuInputs)>,
     output_size: (u32, u32),
+    /// Whether DLSS has history from the previous frame.
+    upscale_history: bool,
+    upscale_reset: bool,
     /// Whether the previous frame left history to build on.
     history_valid: bool,
     previous_camera: (Vec3, Vec3),
@@ -286,6 +289,8 @@ impl PathTracer {
             upscale: None,
             upscaling: None,
             output_size: (1, 1),
+            upscale_history: false,
+            upscale_reset: true,
             history_valid: false,
             previous_camera: (Vec3::ZERO, Vec3::ZERO),
             frame_number: 0,
@@ -318,6 +323,7 @@ impl PathTracer {
         self.history.clear();
         self.previous_view_proj = None;
         self.history_valid = false;
+        self.upscale_history = false;
     }
 
     /// Traces [`RaytracingMode::Dlss`] frames at `render_size` and prepares
@@ -344,6 +350,7 @@ impl PathTracer {
             timer.collect(&self.device);
             (self.stats.trace_us, self.stats.resolve_us) = (timer.trace_us, timer.resolve_us);
             self.stats.denoise_us = timer.denoise_us;
+            self.stats.dlss_us = timer.dlss_us;
         }
         self.output_size = size;
         let upscaled = self.render_size.filter(|_| settings.mode == RaytracingMode::Dlss);
@@ -365,6 +372,7 @@ impl PathTracer {
             self.history_valid = false;
             self.denoiser = None;
             self.upscale = None;
+            self.upscale_history = false;
             self.bindings = None;
         }
         if self.bound_textures != self.textures.views() {
@@ -581,6 +589,7 @@ impl PathTracer {
         } else {
             self.history_valid = false;
         }
+        if self.upscaling.is_none() { self.upscale_history = false; }
         self.previous_view_proj = Some(view_projection);
 
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
@@ -601,10 +610,7 @@ impl PathTracer {
         let camera = Vec3::from_slice(&globals.camera_position);
         let [forward, right, up] = screen_rays(view_projection, camera);
 
-        // After a jump to somewhere else, nothing from before is worth keeping.
-        let (position_before, forward_before) = self.previous_camera;
-        let cut = camera.distance(position_before) > 2.0 || forward.dot(forward_before) < 0.7;
-        self.previous_camera = (camera, forward);
+        let cut = self.camera_cut(camera, forward);
 
         let image = &self.image;
         let denoiser = self.denoiser.get_or_insert_with(|| {
@@ -631,6 +637,14 @@ impl PathTracer {
         self.history_valid = true;
     }
 
+    /// Whether the camera jumped to somewhere else since the previous call,
+    /// after which nothing from before is worth keeping.
+    fn camera_cut(&mut self, camera: Vec3, forward: Vec3) -> bool {
+        let (position_before, forward_before) = self.previous_camera;
+        self.previous_camera = (camera, forward);
+        camera.distance(position_before) > 2.0 || forward.dot(forward_before) < 0.7
+    }
+
     fn prepare_upscaling(&mut self, globals: &mut GpuGlobals, view_projection: Mat4) {
         self.frame_number = self.frame_number.wrapping_add(1);
         // At least 32 jitter positions, as the integration guide asks.
@@ -641,6 +655,9 @@ impl PathTracer {
 
         let camera = Vec3::from_slice(&globals.camera_position);
         let [forward, right, up] = screen_rays(view_projection, camera);
+        let cut = self.camera_cut(camera, forward);
+        self.upscale_reset = cut || !self.upscale_history;
+        self.upscale_history = true;
         let Some((_, params)) = self.upscaling.as_mut() else { return; };
         *params = GpuInputs {
             view_proj: globals.view_proj,
@@ -678,6 +695,7 @@ impl PathTracer {
         }
         self.denoise(encoder);
         self.prepare_inputs(encoder);
+        if let (Some(timer), None) = (&self.timer, &self.upscaling) { timer.mark_dlss(encoder, true, true); }
         self.sample_index += self.samples_this_frame;
         self.samples_this_frame = 0;
         self.stats.accumulated_samples = self.sample_index;
@@ -688,17 +706,44 @@ impl PathTracer {
     fn prepare_inputs(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some((_, params)) = self.upscaling.as_ref() else { return; };
         let image = &self.image;
+        if self.upscale.as_ref().is_some_and(|targets| targets.output_size != self.output_size) {
+            self.upscale = None;
+        }
         let targets = self.upscale.get_or_insert_with(|| {
             let sources = InputSources {
                 gbuffer: &image.gbuffer,
                 signals: &image.signals,
                 accumulation: &image.accumulation,
             };
-            self.upscale_pipelines.targets(&self.device, sources, image.size)
+            self.upscale_pipelines.targets(&self.device, sources, image.size, self.output_size)
         });
         if self.samples_this_frame > 0 {
             self.upscale_pipelines.encode(&self.queue, encoder, targets, params);
         }
+    }
+
+    /// What to give DLSS after [`Self::trace`], if this frame is for it.
+    pub(crate) fn upscale_frame(&self) -> Option<UpscaleFrame<'_>> {
+        let (view, params) = self.upscaling.as_ref()?;
+        let targets = self.upscale.as_ref()?;
+        // The views of the inputs do without it.
+        (*view == DlssView::Output).then(|| UpscaleFrame {
+            inputs: &targets.inputs,
+            output: &targets.output,
+            jitter: params.jitter,
+            reset: self.upscale_reset,
+        })
+    }
+
+    /// Times DLSS's commands: call before them with `start`, and after without.
+    pub(crate) fn time_dlss(&self, encoder: &mut wgpu::CommandEncoder, start: bool) {
+        if let Some(timer) = self.timer.as_ref() { timer.mark_dlss(encoder, start, !start); }
+    }
+
+    /// Views of the inputs do not run DLSS, but their frames still write every
+    /// query.
+    pub(crate) fn skip_dlss(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let (Some(timer), Some(_)) = (&self.timer, &self.upscaling) { timer.mark_dlss(encoder, true, true); }
     }
 
     fn denoise(&self, encoder: &mut wgpu::CommandEncoder) {
@@ -738,6 +783,7 @@ impl PathTracer {
             view: upscaling.map_or(0, DlssView::shown_as),
             render_size: [self.image.size.0, self.image.size.1],
         }));
+        let upscaled = self.upscale_frame().is_some();
         let (pipeline, group) = match (upscaling, self.upscale.as_ref()) {
             (Some(view), Some(targets)) => self.upscale_pipelines.show(
                 &self.device,
@@ -746,6 +792,7 @@ impl PathTracer {
                 &self.image.depth,
                 targets,
                 view,
+                upscaled,
             ),
             _ => (self.pipelines.resolve_for(&self.device, target.color_format), bindings.resolve.clone()),
         };

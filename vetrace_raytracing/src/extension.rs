@@ -101,10 +101,10 @@ impl RenderExtension for PathTracerExtension {
         let background = context.background();
         let size = context.size();
         let view_projection = context.view_projection();
-        // Two thirds of the output each way: DLSS's "quality" ratio.
-        tracer.set_upscaling(
-            self.dlss.ready().then(|| ((size.0 * 2 + 1) / 3, (size.1 * 2 + 1) / 3)),
-        );
+        let render_size = (self.settings.mode == RaytracingMode::Dlss)
+            .then(|| self.dlss.render_size(&context.device(), &context.queue(), size))
+            .flatten();
+        tracer.set_upscaling(render_size);
         {
             #[cfg(feature = "profiler")]
             let _scope = vetrace_profiler::ScopeTimer::new("raytracing.prepare_scene");
@@ -113,6 +113,15 @@ impl RenderExtension for PathTracerExtension {
         #[cfg(feature = "profiler")]
         let _scope = vetrace_profiler::ScopeTimer::new("raytracing.encode");
         tracer.trace(context.encoder);
+        if let Some(upscale) = tracer.upscale_frame() {
+            tracer.time_dlss(context.encoder, true);
+            if let Some(commands) = self.dlss.evaluate(context.encoder, &upscale) {
+                context.submit_with(commands);
+            }
+            tracer.time_dlss(context.encoder, false);
+        } else {
+            tracer.skip_dlss(context.encoder);
+        }
         let target = TraceTarget {
             color: context.color_view().clone(),
             color_format: context.color_format(),
@@ -130,6 +139,7 @@ fn report_gpu_times(stats: &RaytracingStats) {
     };
     if let Some(us) = stats.trace_us { record("raytracing.gpu.path_trace", us); }
     if let Some(us) = stats.resolve_us { record("raytracing.gpu.resolve", us); }
+    if let Some(us) = stats.dlss_us { record("raytracing.gpu.dlss", us); }
     if let Some(times) = stats.denoise_us {
         for (pass, us) in crate::DENOISE_PASSES.iter().zip(times) {
             record(&format!("raytracing.gpu.denoise.{}", pass.replace(' ', "_")), us);

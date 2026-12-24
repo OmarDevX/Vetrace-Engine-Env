@@ -47,6 +47,7 @@ struct Timings {
     seconds: f64,
     trace_us: u64,
     resolve_us: u64,
+    dlss_us: u64,
     gpu_frames: u32,
     denoise_us: [u64; DENOISE_PASSES.len()],
     denoise_frames: u32,
@@ -114,6 +115,7 @@ impl PathTracedRoom {
                 self.totals.gpu_frames += 1;
                 self.totals.trace_us += u64::from(trace);
                 self.totals.resolve_us += u64::from(resolve);
+                self.totals.dlss_us += u64::from(stats.dlss_us.unwrap_or(0));
             }
             if let Some(times) = stats.denoise_us {
                 self.totals.denoise_frames += 1;
@@ -130,7 +132,8 @@ impl PathTracedRoom {
             RaytracingStatus::Active if settings.mode == RaytracingMode::Raw => "Raw, 1 sample".into(),
             RaytracingStatus::Active if settings.mode == RaytracingMode::Denoised => "Denoised".into(),
             RaytracingStatus::Active if settings.mode == RaytracingMode::Dlss => match stats.dlss {
-                DlssSupport::Supported => format!("DLSS inputs: {:?}", settings.dlss_view),
+                DlssSupport::Supported if settings.dlss_view == DlssView::Output => "DLSS".into(),
+                DlssSupport::Supported => format!("DLSS input: {:?}", settings.dlss_view),
                 DlssSupport::Unsupported => "DLSS unsupported: denoised".into(),
                 DlssSupport::NotBuilt => "Built without DLSS: denoised".into(),
             },
@@ -148,6 +151,9 @@ impl PathTracedRoom {
                 format!("GPU path trace: {}", milliseconds(stats.trace_us)),
                 format!("GPU resolve: {}", milliseconds(stats.resolve_us)),
             ];
+            if stats.dlss_us.is_some() {
+                panel.lines.push(format!("GPU DLSS: {}", milliseconds(stats.dlss_us)));
+            }
             if let Some(times) = stats.denoise_us {
                 for (name, us) in DENOISE_PASSES.iter().zip(times) {
                     panel.lines.push(format!("GPU {name}: {}", milliseconds(Some(us))));
@@ -219,6 +225,9 @@ impl App for PathTracedRoom {
             "traced {}x{}: {} frames, {:.1} fps, {frame_ms:.2} ms, GPU path trace {:.2} ms, resolve {:.2} ms",
             size.0, size.1, totals.frames, 1000.0 / frame_ms, gpu_ms(totals.trace_us), gpu_ms(totals.resolve_us),
         );
+        if totals.dlss_us > 0 {
+            println!("  DLSS: {:.3} ms", gpu_ms(totals.dlss_us));
+        }
         if totals.denoise_frames > 0 {
             let ms = |us: u64| us as f64 / 1000.0 / f64::from(totals.denoise_frames);
             for (name, us) in DENOISE_PASSES.iter().zip(totals.denoise_us) {

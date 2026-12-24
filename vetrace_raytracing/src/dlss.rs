@@ -2,10 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use dlss_wgpu::{DlssSdk, FeatureSupport};
+use dlss_wgpu::ray_reconstruction::{
+    DlssRayReconstruction, DlssRayReconstructionDepthMode, DlssRayReconstructionRenderParameters,
+    DlssRayReconstructionRoughnessMode, DlssRayReconstructionSpecularGuide,
+};
+use dlss_wgpu::{DlssFeatureFlags, DlssPerfQualityMode, DlssSdk, FeatureSupport};
 use uuid::Uuid;
 use vetrace_render::extension::wgpu;
 
+use crate::upscale::UpscaleFrame;
 use crate::DlssSupport;
 
 /// How NVIDIA's libraries know this engine.
@@ -16,6 +21,10 @@ pub(crate) struct Dlss {
     support: FeatureSupport,
     /// Set once the device was created with DLSS's extensions.
     device: Option<wgpu::Device>,
+    adapter: Option<wgpu::Adapter>,
+    /// The Ray Reconstruction feature for an output size. Before `sdk`, so that
+    /// it is released first.
+    feature: Option<(DlssRayReconstruction, (u32, u32))>,
     /// Set once attached to a device.
     attached: bool,
     /// Created when the mode is first used, as creating it makes NVIDIA's
@@ -62,6 +71,7 @@ impl Dlss {
         Some(match created {
             Ok((device, queue)) => {
                 self.device = Some(device.clone());
+                self.adapter = Some(adapter.clone());
                 Ok((device, queue))
             }
             Err(err) => Err(err.to_string()),
@@ -91,8 +101,66 @@ impl Dlss {
         }
     }
 
-    /// Whether frames can be given to DLSS.
-    pub fn ready(&self) -> bool { self.sdk.is_some() && self.support() == DlssSupport::Supported }
+    /// The size to trace at for a picture of `output` size, or `None` if DLSS
+    /// cannot make one.
+    pub fn render_size(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, output: (u32, u32)) -> Option<(u32, u32)> {
+        let sdk = self.sdk.clone().filter(|_| !self.failed)?;
+        if !self.feature.as_ref().is_some_and(|(_, size)| *size == output) {
+            self.feature = None;
+            let created = DlssRayReconstruction::new(
+                [output.0, output.1],
+                DlssPerfQualityMode::Quality,
+                DlssFeatureFlags::HighDynamicRange | DlssFeatureFlags::LowResolutionMotionVectors,
+                DlssRayReconstructionRoughnessMode::Packed,
+                DlssRayReconstructionDepthMode::Linear,
+                sdk,
+                device,
+                queue,
+            );
+            match created {
+                Ok(feature) => self.feature = Some((feature, output)),
+                Err(err) => self.fail(format!("Ray Reconstruction could not start at {}x{}: {err}", output.0, output.1)),
+            }
+        }
+        self.feature.as_ref().map(|(feature, _)| feature.render_resolution().into())
+    }
+
+    /// DLSS's commands for this frame. They must be submitted directly after
+    /// `encoder`, in the same submission.
+    pub fn evaluate(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &UpscaleFrame<'_>) -> Option<wgpu::CommandBuffer> {
+        let ((feature, _), adapter) = (self.feature.as_mut()?, self.adapter.as_ref()?);
+        let [color, diffuse_albedo, specular_albedo, normals, depth, motion_vectors, specular_motion] = frame.inputs;
+        let parameters = DlssRayReconstructionRenderParameters {
+            diffuse_albedo,
+            specular_albedo,
+            normals,
+            roughness: None,
+            color,
+            depth,
+            motion_vectors,
+            specular_guide: DlssRayReconstructionSpecularGuide::SpecularMotionVectors(specular_motion),
+            transparency_overlay: None,
+            color_before_transparency: None,
+            screen_space_subsurface_scattering_guide: None,
+            depth_of_field_guide: None,
+            responsivity_mask: None,
+            alpha: None,
+            dlss_output_alpha: None,
+            dlss_output: frame.output,
+            reset: frame.reset,
+            // DLSS counts from the sample back to the pixel's centre.
+            jitter_offset: frame.jitter.map(|offset| -offset),
+            partial_texture_size: None,
+            motion_vector_scale: None,
+        };
+        match feature.render(parameters, encoder, adapter) {
+            Ok(commands) => Some(commands),
+            Err(err) => {
+                self.fail(format!("it failed on a frame: {err}"));
+                None
+            }
+        }
+    }
 
     pub fn support(&self) -> DlssSupport {
         let extensions = self.support.ray_reconstruction_supported && self.support.super_resolution_supported;

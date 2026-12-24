@@ -2,6 +2,7 @@
 
 use vetrace_render::extension::wgpu;
 
+use crate::upscale::UpscaleFrame;
 use crate::DlssSupport;
 
 #[derive(Default)]
@@ -18,6 +19,13 @@ impl Dlss {
 
     pub fn attach(&mut self, _device: &wgpu::Device) {}
     pub fn start(&mut self) {}
-    pub fn ready(&self) -> bool { false }
+    pub fn render_size(&mut self, _device: &wgpu::Device, _queue: &wgpu::Queue, _output: (u32, u32)) -> Option<(u32, u32)> {
+        None
+    }
+
+    pub fn evaluate(&mut self, _encoder: &mut wgpu::CommandEncoder, _frame: &UpscaleFrame<'_>) -> Option<wgpu::CommandBuffer> {
+        None
+    }
+
     pub fn support(&self) -> DlssSupport { DlssSupport::NotBuilt }
 }

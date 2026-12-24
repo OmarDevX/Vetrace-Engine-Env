@@ -152,6 +152,17 @@ impl SceneContext<'_> {
         crate::wgpu_window::camera_view_projection(&self.frame.camera, width, height)
     }
 
+    /// Submits what has been recorded so far together with `commands`, directly
+    /// after it, and carries on in a new [`Self::encoder`]. For libraries that
+    /// record command buffers of their own which must follow the frame's.
+    pub fn submit_with(&mut self, commands: wgpu::CommandBuffer) {
+        let next = self.renderer.device().create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("vetrace wgpu frame, continued"),
+        });
+        let recorded = std::mem::replace(self.encoder, next);
+        self.renderer.queue().submit([recorded.finish(), commands]);
+    }
+
     /// Triangles for an object, cached unless it is skinned.
     pub fn geometry(&mut self, object: &RenderObject) -> Option<SceneGeometry> {
         self.renderer.scene_geometry(object, self.assets)

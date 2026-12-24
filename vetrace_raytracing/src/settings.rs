@@ -166,4 +166,6 @@ pub struct RaytracingStats {
     /// Same for each denoiser pass, in [`crate::DENOISE_PASSES`] order.
     /// `None` unless the denoiser ran.
     pub denoise_us: Option<[u32; crate::DENOISE_PASSES.len()]>,
+    /// Same for DLSS. `None` unless it ran.
+    pub dlss_us: Option<u32>,
 }

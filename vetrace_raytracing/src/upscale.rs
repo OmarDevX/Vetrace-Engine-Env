@@ -21,6 +21,19 @@ pub(crate) struct GpuInputs {
     pub jitter: [f32; 2],
 }
 
+/// What DLSS needs for one frame.
+#[cfg_attr(not(all(feature = "dlss", not(feature = "dlss-stub"))), allow(dead_code))]
+pub(crate) struct UpscaleFrame<'a> {
+    /// Colour, diffuse albedo, specular albedo, normals with roughness, depth,
+    /// motion and specular motion.
+    pub inputs: &'a [wgpu::TextureView; 7],
+    pub output: &'a wgpu::TextureView,
+    /// Where in its pixel each sample went, from the centre.
+    pub jitter: [f32; 2],
+    /// Nothing from earlier frames applies.
+    pub reset: bool,
+}
+
 /// The tracer's buffers, at the render resolution.
 pub(crate) struct InputSources<'a> {
     pub gbuffer: &'a wgpu::Buffer,
@@ -54,9 +67,12 @@ pub(crate) struct UpscalePipelines {
     show: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
 }
 
-/// What depends on the render resolution.
+/// What depends on the resolutions.
 pub(crate) struct UpscaleTargets {
     size: (u32, u32),
+    pub output_size: (u32, u32),
+    /// DLSS's picture, at the output resolution.
+    pub output: wgpu::TextureView,
     pub inputs: [wgpu::TextureView; 7],
     sources: wgpu::BindGroup,
     outputs: [wgpu::BindGroup; 2],
@@ -157,8 +173,14 @@ impl UpscalePipelines {
         }
     }
 
-    pub fn targets(&self, device: &wgpu::Device, sources: InputSources<'_>, size: (u32, u32)) -> UpscaleTargets {
-        let inputs = INPUTS.map(|(name, format)| {
+    pub fn targets(
+        &self,
+        device: &wgpu::Device,
+        sources: InputSources<'_>,
+        size: (u32, u32),
+        output_size: (u32, u32),
+    ) -> UpscaleTargets {
+        let texture = |name, format, size: (u32, u32)| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(name),
@@ -171,7 +193,9 @@ impl UpscalePipelines {
                     view_formats: &[],
                 })
                 .create_view(&Default::default())
-        });
+        };
+        let inputs = INPUTS.map(|(name, format)| texture(name, format, size));
+        let output = texture("DLSS output", COLOR, output_size);
         let group = |layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("vetrace_raytracing DLSS inputs"),
@@ -189,7 +213,7 @@ impl UpscalePipelines {
             group(&self.output_layouts[0], &texture_entries(&inputs[..MATERIALS])),
             group(&self.output_layouts[1], &texture_entries(&inputs[MATERIALS..])),
         ];
-        UpscaleTargets { size, sources: group(&self.sources_layout, &entries), outputs, inputs }
+        UpscaleTargets { size, output_size, output, sources: group(&self.sources_layout, &entries), outputs, inputs }
     }
 
     /// Fills the input textures from this frame's trace.
@@ -223,7 +247,10 @@ impl UpscalePipelines {
         depth: &wgpu::Buffer,
         targets: &UpscaleTargets,
         view: DlssView,
+        upscaled: bool,
     ) -> (&wgpu::RenderPipeline, wgpu::BindGroup) {
+        // Without DLSS's picture, its input stands in.
+        let source = if view == DlssView::Output && upscaled { &targets.output } else { &targets.inputs[view.input()] };
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vetrace_raytracing show texture"),
             layout: &self.show_layout,
@@ -232,7 +259,7 @@ impl UpscalePipelines {
                 wgpu::BindGroupEntry { binding: 2, resource: depth.as_entire_binding() },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&targets.inputs[view.input()]),
+                    resource: wgpu::BindingResource::TextureView(source),
                 },
             ],
         });
