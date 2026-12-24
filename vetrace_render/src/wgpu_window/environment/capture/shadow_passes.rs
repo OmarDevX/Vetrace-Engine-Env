@@ -33,6 +33,7 @@ impl WgpuRenderer {
                     *candidate,
                     frame,
                     assets,
+                    shadow_frame,
                 ));
             }
         }

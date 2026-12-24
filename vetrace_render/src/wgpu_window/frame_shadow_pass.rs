@@ -25,11 +25,16 @@ impl WgpuRenderer {
             let mut shadow_draws: Vec<PreparedShadowDraw> = Vec::with_capacity(shadow_candidates.len());
             #[cfg(feature = "profiler")]
             let prepare_timer = vetrace_profiler::ScopeTimer::new("shadow.prepare_draws");
+            let cascades = &shadow_info.view_proj[..shadow_info.cascade_count.min(SHADOW_CASCADE_COUNT)];
             for candidate in shadow_candidates {
+                // Nothing to upload or prepare for a caster no cascade draws.
+                if !cascades.iter().any(|view_proj| bounds_visible_in_cascade(candidate.bounds_min, candidate.bounds_max, *view_proj)) {
+                    continue;
+                }
                 let pending = &pending_draws[candidate.index];
                 let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, shadow_frame);
                 if buffers.draw_count() > 0 {
-                    shadow_draws.push(self.prepare_shadow_draw(pending, buffers, *candidate, frame, assets));
+                    shadow_draws.push(self.prepare_shadow_draw(pending, buffers, *candidate, frame, assets, shadow_frame));
                 }
             }
 

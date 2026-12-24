@@ -25,6 +25,7 @@ impl WgpuRenderer {
         candidate: ShadowCandidate,
         frame: &RenderFrame,
         assets: Option<&RenderAssets>,
+        shadow_frame: u64,
     ) -> PreparedShadowDraw {
         self.ensure_texture_kind(pending.object.material.base_color_texture, assets, true, true);
         let mut uniform = material_uniform_from_material(&pending.object.material, None, frame);
@@ -33,21 +34,7 @@ impl WgpuRenderer {
         // shadow sampling in this compact material uniform to keep the depth pass
         // independent from the texture it is currently writing.
         uniform.set_shadow(Mat4::IDENTITY, false, self.shadows.shadow_target.size as f32, 0.0, 0.0);
-        let uniform_buffer = self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vetrace alpha-tested shadow material uniform"),
-            contents: bytemuck::bytes_of(&uniform),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let base_color_view = self.material_texture_view(pending.object.material.base_color_texture, true, MaterialTextureFallback::White);
-        let material_bind_group = self.core.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vetrace alpha-tested shadow material bind group"),
-            layout: &self.shadows.shadow_material_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_color_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.scene.texture_sampler) },
-            ],
-        });
+        let material_bind_group = self.shadow_material(pending.object, uniform, shadow_frame);
         let mut vertex_count = buffers.vertex_count;
         let mut index_count = buffers.index_count;
         if buffers.index_buffer.is_some() {
@@ -64,6 +51,40 @@ impl WgpuRenderer {
             bounds_min: pending.bounds_min,
             bounds_max: pending.bounds_max,
         }
+    }
+
+    /// The caster's alpha-test material, made again only when its texture
+    /// changes and written only when its values do.
+    fn shadow_material(&mut self, object: &RenderObject, uniform: CustomShaderUniform, shadow_frame: u64) -> wgpu::BindGroup {
+        let base_color_view = self.material_texture_view(object.material.base_color_texture, true, MaterialTextureFallback::White).clone();
+        if let Some(entry) = self.shadows.shadow_material_cache.get_mut(&object.entity.0) {
+            if entry.base_color_view == base_color_view {
+                if bytemuck::bytes_of(&entry.uniform) != bytemuck::bytes_of(&uniform) {
+                    self.core.queue.write_buffer(&entry.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+                    entry.uniform = uniform;
+                }
+                entry.last_used_frame = shadow_frame;
+                return entry.bind_group.clone();
+            }
+        }
+        let uniform_buffer = self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vetrace alpha-tested shadow material uniform"),
+            contents: bytemuck::bytes_of(&uniform),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let bind_group = self.core.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vetrace alpha-tested shadow material bind group"),
+            layout: &self.shadows.shadow_material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&base_color_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.scene.texture_sampler) },
+            ],
+        });
+        self.shadows.shadow_material_cache.insert(object.entity.0, CachedShadowMaterial {
+            uniform, uniform_buffer, base_color_view, bind_group: bind_group.clone(), last_used_frame: shadow_frame,
+        });
+        bind_group
     }
 
     #[allow(clippy::too_many_arguments)]

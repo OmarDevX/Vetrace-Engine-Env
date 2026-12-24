@@ -119,7 +119,10 @@ impl WgpuRenderer {
                 profile_scope!("geometry.upload");
                 self.core.queue.write_buffer(&entry.vertex_buffer, 0, bytemuck::cast_slice(&geometry.vertices));
                 if let (Some(buffer), Some(indices)) = (&entry.index_buffer, &geometry.indices) {
-                    self.core.queue.write_buffer(buffer, 0, bytemuck::cast_slice(indices));
+                    if entry.indices != *indices {
+                        self.core.queue.write_buffer(buffer, 0, bytemuck::cast_slice(indices));
+                        entry.indices.clone_from(indices);
+                    }
                 }
                 entry.signature = signature.clone();
             }
@@ -161,6 +164,7 @@ impl WgpuRenderer {
                 index_buffer,
                 vertex_count: prepared.vertex_count,
                 index_count: prepared.index_count,
+                indices: geometry.indices.clone().unwrap_or_default(),
                 last_used_frame: frame_index,
             },
         );
@@ -176,9 +180,10 @@ impl WgpuRenderer {
     }
 
     pub(super) fn evict_old_shadow_cache_entries(&mut self, frame_index: u64) {
-        // Shadow vertex data now shares the indexed geometry cache. This method
-        // remains as a hook for shadow-specific caches/bind groups.
-        let _ = frame_index;
+        // Shadow vertex data shares the indexed geometry cache; only the
+        // casters' materials are kept here.
+        let keep_after = frame_index.saturating_sub(120);
+        self.shadows.shadow_material_cache.retain(|_, entry| entry.last_used_frame >= keep_after);
     }
 
     pub(super) fn evsm_pass_uniform(direction: [f32; 2], radius_texels: f32, layer: usize, exponent: f32, shadow_map_size: u32) -> EvsmPassUniform {

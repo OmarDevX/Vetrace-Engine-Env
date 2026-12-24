@@ -284,6 +284,10 @@ pub(super) fn outline_scene_draw_signature(
 }
 
 pub(super) fn shadow_draw_visible_in_cascade(draw: &PreparedShadowDraw, view_proj: Mat4) -> bool {
+    bounds_visible_in_cascade(draw.bounds_min, draw.bounds_max, view_proj)
+}
+
+pub(super) fn bounds_visible_in_cascade(bounds_min: Vec3, bounds_max: Vec3, view_proj: Mat4) -> bool {
     let mut any_inside_xy = false;
     let mut all_left = true;
     let mut all_right = true;
@@ -291,7 +295,7 @@ pub(super) fn shadow_draw_visible_in_cascade(draw: &PreparedShadowDraw, view_pro
     let mut all_above = true;
     let mut all_near = true;
     let mut all_far = true;
-    for point in bbox_corners(draw.bounds_min, draw.bounds_max) {
+    for point in bbox_corners(bounds_min, bounds_max) {
         let clip = view_proj * point.extend(1.0);
         if clip.w.abs() < 0.00001 {
             continue;

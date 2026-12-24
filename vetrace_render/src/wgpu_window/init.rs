@@ -106,6 +106,7 @@ impl WgpuRenderer {
                 shadow_sampler: gpu_assets.shadow_sampler,
                 dummy_evsm_moments: gpu_assets.dummy_evsm_moments,
                 shadow_cache_frame: 0,
+                shadow_material_cache: HashMap::new(),
             },
             environment: EnvironmentRendererState {
                 environment_layout: layouts.environment_layout,

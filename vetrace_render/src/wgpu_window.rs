@@ -127,6 +127,7 @@ struct ShadowRendererState {
     shadow_sampler: wgpu::Sampler,
     dummy_evsm_moments: EvsmMomentTarget,
     shadow_cache_frame: u64,
+    shadow_material_cache: HashMap<u64, CachedShadowMaterial>,
 }
 
 struct EnvironmentRendererState {
