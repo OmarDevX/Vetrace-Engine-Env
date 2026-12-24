@@ -73,6 +73,32 @@ const SHOW_ROUGHNESS: u32 = 3u;
 const SHOW_DEPTH: u32 = 4u;
 const SHOW_MOTION: u32 = 5u;
 
+fn traced_depth(p: vec2<i32>) -> f32 {
+    let q = vec2<u32>(clamp(p, vec2<i32>(0), vec2<i32>(resolve.render_size) - 1));
+    return scene_depth[q.y * resolve.render_size.x + q.x];
+}
+
+// The smaller of the steps to either side: the one that stays on the surface.
+fn slope(before: f32, here: f32, after: f32) -> f32 {
+    let back = here - before;
+    let forward = after - here;
+    return select(back, forward, abs(forward) < abs(back));
+}
+
+// The traced depth between pixel centres, for what is rasterized on top at the
+// output resolution. Device depth is linear across a flat surface on screen, so
+// following its slope is exact there; repeating the nearest pixel's instead
+// lets lines show through surfaces seen at a grazing angle.
+fn upscaled_depth(uv: vec2<f32>) -> f32 {
+    let at = uv * vec2<f32>(resolve.render_size) - 0.5;
+    let p = vec2<i32>(floor(at + 0.5));
+    let offset = at - vec2<f32>(p);
+    let here = traced_depth(p);
+    let x = slope(traced_depth(p - vec2<i32>(1, 0)), here, traced_depth(p + vec2<i32>(1, 0)));
+    let y = slope(traced_depth(p - vec2<i32>(0, 1)), here, traced_depth(p + vec2<i32>(0, 1)));
+    return clamp(here + x * offset.x + y * offset.y, 0.0, 1.0);
+}
+
 // Draws a texture over the whole target, which may be larger than it and than
 // the traced image.
 @fragment
@@ -93,9 +119,8 @@ fn fs_texture(@builtin(position) position: vec4<f32>) -> Output {
         // Grey is still; a tenth of the range is one pixel.
         color = vec3<f32>(0.5 + value.rg * 0.1, 0.5);
     }
-    let traced = min(vec2<u32>(uv * vec2<f32>(resolve.render_size)), resolve.render_size - 1u);
     var output: Output;
     output.color = vec4<f32>(color, 1.0);
-    output.depth = scene_depth[traced.y * resolve.render_size.x + traced.x];
+    output.depth = upscaled_depth(uv);
     return output;
 }
