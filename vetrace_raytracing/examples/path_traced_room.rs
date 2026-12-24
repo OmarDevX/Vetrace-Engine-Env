@@ -8,7 +8,7 @@
 //! - Shift: movement boost; wheel: change flight speed
 //! - R: switch between path tracing and the normal renderer
 //! - V: cycle reference (accumulating), denoised, and raw 1 sample
-//! - M: start or stop the moving ball and the turning box
+//! - M: start or stop the moving ball and the tumbling box
 //! - Up / Down: more or fewer samples per frame
 //! - Escape: quit
 //!
