@@ -83,8 +83,11 @@ impl VetraceRuntime {
         self.run_loop(max_frames, dt, false)
     }
 
-    /// Pace the desktop loop at the nominal rate, but use elapsed frame time
-    /// for update. Explicit fixed-step/headless callers retain deterministic dt.
+    /// Run frames as fast as the renderer takes them, updating by the elapsed
+    /// time; vsync, if the project asks for it, is what limits the rate. Fixed
+    /// steps still run at their own rate. `nominal_dt` is the first frame's
+    /// step. Explicit fixed-step/headless callers retain deterministic dt and
+    /// are paced to it.
     pub fn run_realtime_until_stopped(&mut self, max_frames: Option<usize>, nominal_dt: f32) -> RuntimeResult<()> {
         self.run_loop(max_frames, nominal_dt, true)
     }
@@ -105,7 +108,8 @@ impl VetraceRuntime {
                 .map_or(dt, |last| frame_start.duration_since(last).as_secs_f32().min(0.25));
             self.update(if realtime { elapsed } else { dt })?;
             frames = frames.saturating_add(1);
-            if let Some(target) = target_frame {
+            // Pacing a realtime loop would only cap its frame rate.
+            if let Some(target) = target_frame.filter(|_| !realtime) {
                 let elapsed = frame_start.elapsed();
                 if elapsed < target {
                     std::thread::sleep(target - elapsed);
