@@ -105,6 +105,19 @@ impl WgpuRenderer {
         frame_index: u64,
     ) -> PreparedGeometryBuffers {
         if let Some(entry) = self.scene.geometry_buffer_cache.get_mut(&key) {
+            // A new pose changes what is in the buffers but not their size, so
+            // write over them: creating buffers for every animated mesh every
+            // frame costs far more than the copy.
+            let same_layout = entry.signature.mesh_id == signature.mesh_id
+                && entry.vertex_count == geometry.vertices.len() as u32
+                && entry.index_count == geometry.indices.as_ref().map_or(0, |indices| indices.len() as u32);
+            if entry.signature != signature && same_layout {
+                self.core.queue.write_buffer(&entry.vertex_buffer, 0, bytemuck::cast_slice(&geometry.vertices));
+                if let (Some(buffer), Some(indices)) = (&entry.index_buffer, &geometry.indices) {
+                    self.core.queue.write_buffer(buffer, 0, bytemuck::cast_slice(indices));
+                }
+                entry.signature = signature.clone();
+            }
             if entry.signature == signature {
                 entry.last_used_frame = frame_index;
                 return PreparedGeometryBuffers {
@@ -119,13 +132,13 @@ impl WgpuRenderer {
         let vertex_buffer = Arc::new(self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("vetrace cached indexed geometry vertices"),
             contents: bytemuck::cast_slice(&geometry.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         }));
         let index_buffer = geometry.indices.as_ref().filter(|indices| !indices.is_empty()).map(|indices| {
             Arc::new(self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("vetrace cached indexed geometry indices"),
                 contents: bytemuck::cast_slice(indices),
-                usage: wgpu::BufferUsages::INDEX,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
             }))
         });
         let prepared = PreparedGeometryBuffers {

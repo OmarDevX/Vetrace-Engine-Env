@@ -81,7 +81,57 @@ pub(crate) fn mesh_asset_from_primitive(
         });
     }
 
+    let (vertices, indices) = drop_unused_vertices(vertices, indices);
     Ok(MeshAsset { name: name.to_string(), vertices, indices, revision: 0 })
+}
+
+// Primitives of one model often share a vertex list, each indexing its own part
+// of it. Everything downstream (skinning above all) works per vertex, so keep
+// only the ones this primitive uses, in their original order.
+fn drop_unused_vertices(vertices: Vec<MeshVertex>, mut indices: Vec<u32>) -> (Vec<MeshVertex>, Vec<u32>) {
+    let mut used = vec![false; vertices.len()];
+    for &index in &indices {
+        // Leave a broken primitive as it is; drawing rejects it.
+        let Some(flag) = used.get_mut(index as usize) else { return (vertices, indices); };
+        *flag = true;
+    }
+    if used.iter().all(|&flag| flag) { return (vertices, indices); }
+    let mut remap = vec![0_u32; vertices.len()];
+    let mut kept = Vec::new();
+    for (index, vertex) in vertices.into_iter().enumerate() {
+        if used[index] {
+            remap[index] = kept.len() as u32;
+            kept.push(vertex);
+        }
+    }
+    for index in &mut indices { *index = remap[*index as usize]; }
+    (kept, indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vertex(x: f32) -> MeshVertex {
+        MeshVertex {
+            position: Vec3::new(x, 0.0, 0.0), normal: Vec3::Y, uv: Vec2::ZERO, lightmap_uv: Vec2::ZERO,
+            tangent: Vec4::X, color: Vec4::ONE, joints: [0; 4], weights: [0.0; 4],
+        }
+    }
+
+    #[test]
+    fn a_primitive_keeps_only_the_vertices_it_indexes() {
+        let shared = (0..6).map(|i| vertex(i as f32)).collect();
+        let (vertices, indices) = drop_unused_vertices(shared, vec![5, 1, 3, 1]);
+        assert_eq!(vertices.iter().map(|v| v.position.x).collect::<Vec<_>>(), [1.0, 3.0, 5.0]);
+        assert_eq!(indices, [2, 0, 1, 0]);
+    }
+
+    #[test]
+    fn a_broken_index_leaves_the_primitive_alone() {
+        let (vertices, indices) = drop_unused_vertices(vec![vertex(0.0), vertex(1.0)], vec![0, 7]);
+        assert_eq!((vertices.len(), indices), (2, vec![0, 7]));
+    }
 }
 
 fn generate_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
