@@ -127,7 +127,7 @@ impl ProfilerInner {
 
     fn update_tree(&mut self) -> Vec<ProfileNode> {
         let window = self.config.history_frames.max(1);
-        let mut frame = aggregate(&self.spans, &self.names, self.frame_thread);
+        let mut frame = aggregate(&mut self.spans, &self.names, self.frame_thread);
         // Every known node gets an entry each frame, so that averages are per
         // frame and scopes that stopped running fade out.
         for path in frame.keys() {

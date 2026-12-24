@@ -58,7 +58,7 @@ fn union_length(intervals: &mut [(Instant, Instant)]) -> Duration {
 }
 
 /// The index of each span's parent.
-fn find_parents(spans: &[Span], main: std::thread::ThreadId) -> Vec<Option<usize>> {
+fn find_parents(spans: &mut [Span], main: std::thread::ThreadId) -> Vec<Option<usize>> {
     // Spans recorded after the fact start a hair late, so a span counts as
     // inside another when its middle is and it is not the longer one.
     let middle = |span: &Span| span.start + (span.end - span.start) / 2;
@@ -72,24 +72,46 @@ fn find_parents(spans: &[Span], main: std::thread::ThreadId) -> Vec<Option<usize
     let mut open: HashMap<std::thread::ThreadId, Vec<usize>> = HashMap::new();
     for &index in &order {
         let stack = open.entry(spans[index].thread).or_default();
-        while stack.last().is_some_and(|&top| !contains(&spans[top], &spans[index])) { stack.pop(); }
+        // Late as it starts, a span can follow the first one opened inside it.
+        let mut inside = Vec::new();
+        while let Some(&top) = stack.last() {
+            if contains(&spans[top], &spans[index]) { break; }
+            stack.pop();
+            if contains(&spans[index], &spans[top]) { inside.push(top); }
+        }
         parents[index] = stack.last().copied();
         stack.push(index);
+        for &child in inside.iter().rev() {
+            parents[child] = Some(index);
+            spans[index].start = spans[index].start.min(spans[child].start);
+            stack.push(child);
+        }
     }
+    // The starts just moved back put parents before their children again.
+    order.sort_by(|&a, &b| spans[a].start.cmp(&spans[b].start).then(spans[b].end.cmp(&spans[a].end)));
     // Work on other threads belongs to what the frame thread was waiting in.
     let frame_spans: Vec<usize> = order.iter().copied().filter(|&i| spans[i].thread == main).collect();
     for index in 0..spans.len() {
         if spans[index].thread == main || parents[index].is_some() { continue; }
-        parents[index] = frame_spans.iter().copied()
-            .filter(|&outer| contains(&spans[outer], &spans[index]))
-            .min_by_key(|&outer| spans[outer].end - spans[outer].start);
+        // The innermost one is the last to have started by then, or one of
+        // those around it: no need to look at the rest.
+        let at = middle(&spans[index]);
+        let started = frame_spans.partition_point(|&outer| spans[outer].start <= at);
+        let mut candidate = started.checked_sub(1).map(|last| frame_spans[last]);
+        while candidate.is_some_and(|outer| !contains(&spans[outer], &spans[index])) {
+            candidate = candidate.and_then(|outer| parents[outer]);
+        }
+        parents[index] = candidate;
     }
     parents
 }
 
 /// Adds one frame's spans up by their path of names from a root.
-fn aggregate(spans: &[Span], names: &[String], main: std::thread::ThreadId) -> HashMap<Vec<u32>, NodeFrame> {
+fn aggregate(spans: &mut Vec<Span>, names: &[String], main: std::thread::ThreadId) -> HashMap<Vec<u32>, NodeFrame> {
+    // Before nesting, or one of them could take CPU scopes as its children.
+    spans.retain(|span| !is_gpu_name(&names[span.name as usize]));
     let parents = find_parents(spans, main);
+    let spans = &*spans;
     let path_of = |mut index: usize| {
         let mut path = vec![spans[index].name];
         while let Some(parent) = parents[index] {
@@ -110,7 +132,6 @@ fn aggregate(spans: &[Span], names: &[String], main: std::thread::ThreadId) -> H
     }
     let mut gathered: HashMap<Vec<u32>, Gathered> = HashMap::new();
     for (index, span) in spans.iter().enumerate() {
-        if is_gpu_name(&names[span.name as usize]) { continue; }
         let node = gathered.entry(path_of(index)).or_default();
         node.calls += 1;
         node.total += span.end - span.start;
@@ -200,13 +221,13 @@ mod tree_tests {
         let (a, b) = (worker(0), worker(1));
         let base = Instant::now();
         let names: Vec<String> = ["frame", "draws", "pose"].map(String::from).to_vec();
-        let spans = [
+        let mut spans = vec![
             span(2, a, base, 12, 18),
             span(2, b, base, 12, 20),
             span(1, main, base, 10, 22),
             span(0, main, base, 0, 30),
         ];
-        let nodes = aggregate(&spans, &names, main);
+        let nodes = aggregate(&mut spans, &names, main);
         let ms = |path: &[u32]| {
             let node = &nodes[path];
             (node.elapsed.as_millis(), node.own.as_millis(), node.total.as_millis(), node.threads)
@@ -215,6 +236,22 @@ mod tree_tests {
         assert_eq!(ms(&[0, 1]), (12, 4, 12, 1));
         // Two threads at once: 8 ms passed, 14 ms of work was done.
         assert_eq!(ms(&[0, 1, 2]), (8, 8, 14, 2));
+    }
+
+    #[test]
+    fn a_parent_stamped_later_than_its_first_child_still_holds_it() {
+        let main = std::thread::current().id();
+        let worker = std::thread::spawn(|| std::thread::current().id()).join().unwrap();
+        let base = Instant::now();
+        let names: Vec<String> = ["draws", "pose", "build", "x.gpu.pass"].map(String::from).to_vec();
+        let mut spans = vec![
+            span(2, worker, base, 4, 8),
+            span(1, main, base, 0, 9),
+            span(0, main, base, 1, 20),
+            span(3, main, base, 0, 40),
+        ];
+        let nodes = aggregate(&mut spans, &names, main);
+        assert!(nodes.contains_key(&vec![0, 1, 2]), "{:?}", nodes.keys());
     }
 
     #[test]
