@@ -3,6 +3,8 @@
 // lighting changes (as in ReLAX), and temporal anti-aliasing at the end.
 
 struct Params {
+    view_proj: mat4x4<f32>,
+    previous_view_proj: mat4x4<f32>,
     size: vec2<u32>,
     history_valid: u32,
     camera_moved: u32,
@@ -13,7 +15,10 @@ struct Params {
     right: vec4<f32>,
     up: vec4<f32>,
     jitter: vec2<f32>,
-    _pad: vec2<f32>,
+    // Lights or emitters changed, which can move shadows anywhere, and by how
+    // much of their total, from 0 to 1.
+    lights_changed: u32,
+    light_change: f32,
     fog: vec4<f32>,
     fog_sun_direction: vec4<f32>,
     fog_sun_color: vec4<f32>,
@@ -70,12 +75,30 @@ struct Iteration {
 @group(0) @binding(8) var<storage, read_write> image: array<vec2<u32>>;
 @group(0) @binding(9) var<storage, read_write> output: array<vec4<f32>>;
 @group(0) @binding(10) var<uniform> iteration: Iteration;
+// One value per block of `BLOCK` pixels square: how much of the history a
+// sudden change has made worthless, and how much of it moving things reach.
+@group(0) @binding(11) var<storage, read_write> changes: array<vec2<f32>>;
 
-const MAX_HISTORY: f32 = 16.0;
+// Bits of the G-buffer's object ID, as the path tracer writes them.
+const ID_GLASS: u32 = 0x80000000u;
+const ID_THROUGH: u32 = 0x40000000u;
+const ID_FLAGS: u32 = 0xc0000000u;
+
+const BLOCK: u32 = 8u;
+const SKIP_HISTORY: f32 = 24.0;
+
+// Frames of history where nothing changes, and where something moving casts
+// light or shadow.
+const MAX_HISTORY: f32 = 96.0;
+const CHANGING_HISTORY: f32 = 8.0;
 // Frames of history for reflections and glass while something moves, since
 // what they show does not move with their surface.
 const SHARP_HISTORY: f32 = 5.0;
+// The same where the reflection or what is seen through can be followed.
+const FOLLOWED_HISTORY: f32 = 12.0;
 const FAST_HISTORY: f32 = 3.0;
+// Times its brightest neighbour that a reflection sample may reach.
+const SPARKLE_BOUND: f32 = 2.0;
 
 fn luminance(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 
@@ -119,16 +142,24 @@ struct Centre {
     normal: vec3<f32>,
     position: vec3<f32>,
     plane_tolerance: f32,
+    depth: f32,
+    flags: u32,
 };
 
 fn centre_of(p: vec2<i32>, texel: GBuffer) -> Centre {
-    return Centre(octahedral_decode(texel.normal), world_position(p, texel.depth), 0.004 * texel.depth + 1.0e-4);
+    return Centre(octahedral_decode(texel.normal), world_position(p, texel.depth), 0.004 * texel.depth + 1.0e-4,
+        texel.depth, texel.object_id & ID_FLAGS);
 }
 
 // How much a neighbour belongs to the same surface.
 fn surface_weight(centre: Centre, q: vec2<i32>, texel: GBuffer) -> f32 {
-    if (texel.object_id == 0u) { return 0.0; }
+    if (texel.object_id == 0u || (texel.object_id & ID_FLAGS) != centre.flags) { return 0.0; }
     let facing = max(dot(centre.normal, octahedral_decode(texel.normal)), 0.0);
+    // What is seen through glass is not laid out in space the way it looks, so
+    // its plane says nothing.
+    if ((centre.flags & ID_THROUGH) != 0u) {
+        return pow(facing, 64.0) * exp(-abs(texel.depth - centre.depth) / (0.05 * centre.depth));
+    }
     let off_plane = abs(dot(centre.normal, world_position(q, texel.depth) - centre.position));
     return pow(facing, 64.0) * exp(-off_plane / centre.plane_tolerance);
 }
@@ -148,8 +179,10 @@ fn add_tap(sum: ptr<function, Reprojected>, q: vec2<i32>, weight: f32, texel: GB
     if (weight <= 0.0 || !on_screen(q)) { return; }
     let old = history_before[index_of(q)];
     if (old.object_id != texel.object_id) { return; }
-    if (dot(octahedral_decode(old.normal), octahedral_decode(texel.normal)) < 0.9) { return; }
-    if (abs(old.depth - texel.previous_depth) > 0.1 * texel.previous_depth) { return; }
+    // Curved glass bends where things appear to be from frame to frame.
+    let through = (texel.object_id & ID_THROUGH) != 0u;
+    if (dot(octahedral_decode(old.normal), octahedral_decode(texel.normal)) < select(0.9, 0.7, through)) { return; }
+    if (abs(old.depth - texel.previous_depth) > select(0.1, 0.25, through) * texel.previous_depth) { return; }
     (*sum).diffuse += unpack4(old.diffuse) * weight;
     (*sum).specular += unpack4(old.specular) * weight;
     (*sum).diffuse_fast += unpack4(old.diffuse_fast).rgb * weight;
@@ -188,9 +221,10 @@ fn reproject(pixel: vec2<i32>, texel: GBuffer) -> Reprojected {
     return sum;
 }
 
-// How much of the history a change in lighting has made worthless, from 0 to 1.
+// How this frame's light compares with the history, in standard deviations.
 // One sample says nothing, so the mean of a neighbourhood of this frame's
-// samples is held against the mean of the history there.
+// samples is held against the mean of the history there. The answer barely
+// differs between neighbouring pixels, so it is worked out once per block.
 fn lighting_change(pixel: vec2<i32>, texel: GBuffer) -> f32 {
     let shift = vec2<i32>(round(texel.motion));
     var count = 0.0;
@@ -214,9 +248,113 @@ fn lighting_change(pixel: vec2<i32>, texel: GBuffer) -> f32 {
         }
     }
     if (count < 8.0) { return 0.0; }
-    // Standard deviations between the two means.
     let error = sqrt(noise / count / count) + 0.02 * before / count + 1.0e-4;
-    return clamp((abs(now - before) / count / error - 1.5) / 1.5, 0.0, 1.0);
+    return clamp((abs(now - before) / count / error - 2.0) / 2.0, 0.0, 1.0);
+}
+
+fn blocks() -> vec2<u32> { return (params.size + BLOCK - 1u) / BLOCK; }
+
+@compute @workgroup_size(8, 8, 1)
+fn light_change(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id.xy >= blocks())) { return; }
+    let block = id.y * blocks().x + id.x;
+    var result = vec2<f32>(0.0);
+    if (params.history_valid != 0u) {
+        let pixel = vec2<i32>(min(id.xy * BLOCK + BLOCK / 2u, params.size - 1u));
+        let texel = gbuffer[index_of(pixel)];
+        if (texel.object_id != 0u) {
+            result.x = lighting_change(pixel, texel);
+        }
+        var met = 0.0;
+        let first = id.xy * BLOCK;
+        let end = min(first + BLOCK, params.size);
+        for (var y = first.y; y < end.y; y++) {
+            for (var x = first.x; x < end.x; x++) { met += signals[y * params.size.x + x].diffuse.w; }
+        }
+        // Remembered for a while: where a shadow has just left, no ray meets
+        // the object any more, but the history is still dark.
+        result.y = max(met / f32(BLOCK * BLOCK), changes[block].y * 0.95);
+    }
+    changes[block] = result;
+}
+
+// Blended between block centres, so that block edges do not show.
+fn change_at(pixel: vec2<i32>) -> vec2<f32> {
+    let at = (vec2<f32>(pixel) + 0.5) / f32(BLOCK) - 0.5;
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    let last = vec2<i32>(blocks()) - 1;
+    var value = array<vec2<f32>, 4>();
+    for (var i = 0; i < 4; i++) {
+        let q = clamp(base + vec2<i32>(i & 1, i >> 1), vec2<i32>(0), last);
+        value[i] = changes[u32(q.y) * blocks().x + u32(q.x)];
+    }
+    return mix(mix(value[0], value[1], f.x), mix(value[2], value[3], f.x), f.y);
+}
+
+// Reflections and glass: sharp enough that noise shows as sparkles and that
+// their content does not move with their surface.
+fn is_glossy(texel: GBuffer) -> bool {
+    return (texel.object_id & ID_GLASS) != 0u
+        || ((texel.object_id & ID_THROUGH) == 0u && unpack4x8unorm(texel.albedo_roughness).a < 0.3);
+}
+
+fn screen_position(m: mat4x4<f32>, p: vec3<f32>) -> vec2<f32> {
+    let clip = m * vec4<f32>(p, 1.0);
+    return (clip.xy / max(clip.w, 1.0e-4) * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(params.size);
+}
+
+// How sharply the surface bends here, as one over its radius.
+fn curvature(pixel: vec2<i32>, texel: GBuffer) -> f32 {
+    let normal = octahedral_decode(texel.normal);
+    let position = world_position(pixel, texel.depth);
+    var result = 1.0e4;
+    var found = false;
+    for (var i = 0; i < 4; i++) {
+        let q = pixel + vec2<i32>(select(-2, 2, (i & 1) != 0), 0) * i32(i < 2)
+            + vec2<i32>(0, select(-2, 2, (i & 1) != 0)) * i32(i >= 2);
+        if (!on_screen(q)) { continue; }
+        let other = gbuffer[index_of(q)];
+        if (other.object_id != texel.object_id) { continue; }
+        let apart = length(world_position(q, other.depth) - position);
+        result = min(result, length(octahedral_decode(other.normal) - normal) / max(apart, 1.0e-5));
+        found = true;
+    }
+    return select(0.0, result, found);
+}
+
+// How far behind the surface a reflection appears: the reflected distance for
+// a flat mirror, much less for a convex one.
+fn reflection_depth(pixel: vec2<i32>, texel: GBuffer) -> f32 {
+    let travelled = signals[index_of(pixel)].specular.w;
+    return travelled / (1.0 + 2.0 * travelled * curvature(pixel, texel));
+}
+
+// Motion of what a surface reflects: its own, plus how much further the image
+// behind it shifts than the surface does when the camera moves.
+fn reflection_motion(pixel: vec2<i32>, texel: GBuffer) -> vec2<f32> {
+    let surface = world_position(pixel, texel.depth);
+    let image = surface + normalize(surface - params.camera_position.xyz) * reflection_depth(pixel, texel);
+    let shift = screen_position(params.previous_view_proj, image) - screen_position(params.view_proj, image);
+    let own = screen_position(params.previous_view_proj, surface) - screen_position(params.view_proj, surface);
+    return texel.motion + shift - own;
+}
+
+// Caps a reflection sample far brighter than all its neighbours' on the same
+// object. This loses a little light, so only glossy pixels do it.
+fn clamp_sparkle(pixel: vec2<i32>, object_id: u32, value: vec3<f32>) -> vec3<f32> {
+    var bound = 0.0;
+    var found = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = pixel + vec2<i32>(x, y);
+            if ((x == 0 && y == 0) || !on_screen(q) || gbuffer[index_of(q)].object_id != object_id) { continue; }
+            bound = max(bound, luminance(signals[index_of(q)].specular.rgb));
+            found += 1.0;
+        }
+    }
+    if (found < 3.0) { return value; }
+    return value * min(1.0, SPARKLE_BOUND * bound / max(luminance(value), 1.0e-6));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -230,22 +368,47 @@ fn temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     next.normal = texel.normal;
     next.depth = texel.depth;
     if (texel.object_id != 0u) {
+        let glossy = is_glossy(texel);
         let diffuse = signals[index].diffuse.rgb;
-        let specular = signals[index].specular.rgb;
-        let old = reproject(pixel, texel);
-        let valid = old.weight > 0.0;
+        var specular = signals[index].specular.rgb;
+        if (glossy) { specular = clamp_sparkle(pixel, texel.object_id, specular); }
+        var old = reproject(pixel, texel);
+        var valid = old.weight > 0.0;
+        // A glossy surface's reflection has its own history, found where the
+        // reflected image was rather than where the surface was.
+        var followed = false;
+        if (glossy && (texel.object_id & ID_FLAGS) == 0u && params.camera_moved != 0u) {
+            var reflection = texel;
+            reflection.motion = reflection_motion(pixel, texel);
+            let image = reproject(pixel, reflection);
+            if (image.weight > 0.0) {
+                followed = true;
+                if (!valid) { old = image; valid = true; }
+                old.specular = image.specular;
+                old.specular_fast = image.specular_fast;
+                old.moments = vec4<f32>(old.moments.xy, image.moments.zw);
+            }
+        }
 
         let roughness = unpack4x8unorm(texel.albedo_roughness).a;
-        let glass = (texel.object_id & 0x80000000u) != 0u;
-        var specular_limit = MAX_HISTORY;
+        let glass = (texel.object_id & ID_GLASS) != 0u;
+        let change = change_at(pixel);
+        var drifting = smoothstep(0.003, 0.025, change.y);
+        drifting = max(drifting, change.x);
+        if (params.lights_changed != 0u) { drifting = 1.0; }
+        let limit = mix(MAX_HISTORY, CHANGING_HISTORY, drifting);
+        var diffuse_limit = limit;
+        var specular_limit = limit;
         if (params.camera_moved != 0u || dot(texel.motion, texel.motion) > 1.0e-4) {
             let sharpness = select(1.0 - smoothstep(0.1, 0.5, roughness), 1.0, glass);
-            specular_limit = mix(MAX_HISTORY, SHARP_HISTORY, sharpness);
+            let short = select(SHARP_HISTORY, FOLLOWED_HISTORY, followed);
+            specular_limit = min(limit, mix(MAX_HISTORY, short, sharpness));
+            if ((texel.object_id & ID_THROUGH) != 0u) { diffuse_limit = min(limit, FOLLOWED_HISTORY); }
         }
         var keep = 1.0;
-        if (valid) { keep = 1.0 - lighting_change(pixel, texel); }
-        let diffuse_length = select(1.0, min(old.diffuse.a * keep + 1.0, MAX_HISTORY), valid);
-        let specular_length = select(1.0, min(old.specular.a * keep + 1.0, specular_limit), valid);
+        if (valid) { keep = min(1.0 - change.x, 1.0 - params.light_change); }
+        let diffuse_length = select(1.0, min(old.diffuse.a, diffuse_limit) * keep + 1.0, valid);
+        let specular_length = select(1.0, min(old.specular.a, specular_limit - 1.0) * keep + 1.0, valid);
         let a = 1.0 / diffuse_length;
         let b = 1.0 / specular_length;
         let fast_a = max(max(a, 1.0 / FAST_HISTORY), 1.0 - keep);
@@ -272,6 +435,18 @@ fn variance(@builtin(global_invocation_id) id: vec3<u32>) {
     let texel = gbuffer[index];
     if (texel.object_id == 0u) {
         filter_out[index] = Filtered();
+        return;
+    }
+    // A long history has its own statistics and was not cut short by any
+    // change, so the neighbourhood has nothing to add. This is most of a still
+    // image.
+    let length = min(unpack4(history[index].diffuse).a, unpack4(history[index].specular).a);
+    if (length > SKIP_HISTORY) {
+        let m = history[index].moments;
+        let d = unpack4(history[index].diffuse);
+        let s = unpack4(history[index].specular);
+        let variance = max(m.yw - m.xz * m.xz, vec2<f32>(0.0)) / min(vec2<f32>(d.a, s.a), vec2<f32>(24.0));
+        filter_out[index] = Filtered(pack4(vec4<f32>(d.rgb, variance.x)), pack4(vec4<f32>(s.rgb, variance.y)));
         return;
     }
     let centre = centre_of(pixel, texel);
@@ -309,9 +484,12 @@ fn variance(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular = unpack4(history[index].specular);
     // Where the long history has drifted from what recent frames show, the
     // lighting changed: follow the recent frames.
+    // A long history knows better than a few recent frames, so it is only held
+    // close to them where something has cut it short.
+    let strictness = select(6.0, 2.0, diffuse.a <= CHANGING_HISTORY + 1.0);
     if (total > 1.5) {
-        diffuse = vec4<f32>(clamp(diffuse.rgb, d1 - 2.0 * d_sigma, d1 + 2.0 * d_sigma), diffuse.a);
-        specular = vec4<f32>(clamp(specular.rgb, s1 - 2.0 * s_sigma, s1 + 2.0 * s_sigma), specular.a);
+        diffuse = vec4<f32>(clamp(diffuse.rgb, d1 - strictness * d_sigma, d1 + strictness * d_sigma), diffuse.a);
+        specular = vec4<f32>(clamp(specular.rgb, s1 - strictness * s_sigma, s1 + strictness * s_sigma), specular.a);
         // Only this pixel reads its own long history, so writing it is safe.
         history[index].diffuse = pack4(diffuse);
         history[index].specular = pack4(specular);
@@ -322,8 +500,8 @@ fn variance(@builtin(global_invocation_id) id: vec3<u32>) {
     var own = history[index].moments;
     if (diffuse.a < 4.0) { own = vec4<f32>(moments.xy, own.zw); }
     if (specular.a < 4.0) { own = vec4<f32>(own.xy, moments.zw); }
-    let d_variance = max(own.y - own.x * own.x, 0.0) / diffuse.a * select(1.0, 4.0 / diffuse.a, diffuse.a < 4.0);
-    let s_variance = max(own.w - own.z * own.z, 0.0) / specular.a * select(1.0, 4.0 / specular.a, specular.a < 4.0);
+    let d_variance = max(own.y - own.x * own.x, 0.0) / min(diffuse.a, 24.0) * select(1.0, 4.0 / diffuse.a, diffuse.a < 4.0);
+    let s_variance = max(own.w - own.z * own.z, 0.0) / min(specular.a, 24.0) * select(1.0, 4.0 / specular.a, specular.a < 4.0);
     filter_out[index] = Filtered(
         pack4(vec4<f32>(diffuse.rgb, d_variance)),
         pack4(vec4<f32>(specular.rgb, s_variance)),
@@ -361,8 +539,19 @@ fn atrous(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // Reflections sharper than the filter would be smeared by it.
     let roughness = unpack4x8unorm(texel.albedo_roughness).a;
-    let glass = (texel.object_id & 0x80000000u) != 0u;
-    let widest = select(select(select(8u, 2u, roughness < 0.3), 1u, roughness < 0.08), 1u, glass);
+    let glass = (texel.object_id & ID_GLASS) != 0u;
+    // Elsewhere as wide as the blur of the reflection itself, which grows with
+    // roughness and with how far the reflected surface is.
+    var widest = 8u;
+    if (glass) {
+        widest = 1u;
+    } else if ((texel.object_id & ID_THROUGH) == 0u && roughness < 0.3) {
+        let behind = reflection_depth(pixel, texel);
+        let focal = f32(params.size.y) / (2.0 * length(params.up.xyz));
+        let footprint = 2.0 * roughness * roughness * behind / (texel.depth + behind) * focal;
+        widest = u32(clamp(footprint, 1.0, 8.0));
+    }
+    if (!glass && is_glossy(texel) && unpack4(history_before[index].specular).a < 24.0) { widest = max(widest, 2u); }
     let filter_specular = iteration.step <= widest;
 
     let centre = centre_of(pixel, texel);
@@ -405,7 +594,7 @@ fn atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     // The first, narrowest result is what the next frame builds on.
     if (iteration.feedback != 0u) {
         history[index].diffuse = pack4(vec4<f32>(d_sum / d_total, unpack4(history[index].diffuse).a));
-        history[index].specular = pack4(vec4<f32>(s_sum / s_total, unpack4(history[index].specular).a));
+        if (!is_glossy(texel)) { history[index].specular = pack4(vec4<f32>(s_sum / s_total, unpack4(history[index].specular).a)); }
     }
 }
 
@@ -420,7 +609,10 @@ fn composed(p: vec2<i32>) -> vec3<f32> {
         let value = filter_in[index];
         color += unpack4(value.diffuse).rgb * encoded * encoded + unpack4(value.specular).rgb;
         let ray = view_ray(p);
-        color = view_fog(color, normalize(ray), length(ray) * texel.depth,
+        // Seen through glass, the depth is the apparent one, not the surface's.
+        var distance = length(ray) * texel.depth;
+        if ((texel.object_id & ID_THROUGH) != 0u) { distance = signals[index].emission.w; }
+        color = view_fog(color, normalize(ray), distance,
             params.fog, params.fog_sun_direction, params.fog_sun_color);
     }
     return color;

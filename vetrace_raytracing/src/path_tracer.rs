@@ -2,7 +2,7 @@ use glam::{Mat4, Vec3};
 use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
-use crate::denoise::{DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
+use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
 use crate::pipelines::{Pipelines, SceneBindings};
 use crate::scene::*;
 use crate::timing::GpuTimer;
@@ -94,6 +94,7 @@ pub struct PathTracer {
     history_valid: bool,
     previous_camera: (Vec3, Vec3),
     frame_number: u32,
+    lighting: Lighting,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -104,6 +105,62 @@ struct ImageBuffers {
     depth: wgpu::Buffer,
     gbuffer: wgpu::Buffer,
     signals: wgpu::Buffer,
+}
+
+/// Notices changes to what gives light, which the denoiser cannot wait to find
+/// out from noisy samples. Emitters that only move are left to motion vectors.
+#[derive(Default)]
+struct Lighting {
+    signature: u64,
+    /// Summed brightness of each light, emitter and the sky.
+    sources: Vec<f32>,
+    changed: bool,
+    /// How much of the total brightness appeared or vanished, 0 to 1.
+    change: f32,
+}
+
+impl Lighting {
+    fn advance(&mut self, lights: &[GpuLight], objects: &[SceneObject], frame: &RenderFrame, settings: &RaytracingSettings) {
+        let mut signature = Signature::new();
+        signature.mix_bytes(bytemuck::cast_slice(lights));
+        let mut sources: Vec<f32> = lights.iter().map(|light| light.radiance.iter().sum()).collect();
+        for object in objects {
+            let emissive = object.instance.emissive;
+            // Every object has a slot, so that one going dark stays in place.
+            sources.push(emissive.iter().sum::<f32>() * triangle_area(object));
+            signature.mix_bytes(bytemuck::cast_slice(&emissive));
+            signature.mix(object.instance.emissive_texture as u64);
+        }
+        signature.mix(frame.environment.is_some() as u64);
+        sources.push(settings.sky_light);
+        signature.mix(settings.sky_light.to_bits() as u64);
+        let signature = signature.finish();
+
+        self.changed = signature != self.signature;
+        self.signature = signature;
+        self.change = 0.0;
+        // Objects coming and going shift the slots; motion handles those.
+        if self.changed && sources.len() == self.sources.len() {
+            let pairs = sources.iter().zip(&self.sources);
+            let (delta, total) = pairs.fold((0.0, 0.0), |(d, t), (a, b)| (d + (a - b).abs(), t + a.max(*b)));
+            if total > 0.0 { self.change = delta / total; }
+        }
+        self.sources = sources;
+    }
+}
+
+/// Rough size of an emitter, so that a large panel outweighs a small lamp.
+fn triangle_area(object: &SceneObject) -> f32 {
+    if object.instance.emissive == [0.0; 3] && object.instance.emissive_texture < 0 { return 1.0; }
+    let vertices = object.geometry.vertices();
+    let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+    for vertex in vertices {
+        let position = object.object_to_world.transform_point3(Vec3::from(vertex.position));
+        low = low.min(position);
+        high = high.max(position);
+    }
+    let size = (high - low).max(Vec3::ZERO);
+    (size.x * size.y + size.y * size.z + size.z * size.x).max(1.0e-4)
 }
 
 /// Storage buffer that only grows.
@@ -204,6 +261,7 @@ impl PathTracer {
             history_valid: false,
             previous_camera: (Vec3::ZERO, Vec3::ZERO),
             frame_number: 0,
+            lighting: Lighting::default(),
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -321,6 +379,7 @@ impl PathTracer {
         self.sync_motion(objects);
 
         let mut lights = collect_lights(frame, settings.force_light_shadows);
+        self.lighting.advance(&lights, objects, frame, settings);
         let mut signature = Signature::new();
         for object in objects.iter() {
             signature.mix(object.geometry.key);
@@ -497,8 +556,11 @@ impl PathTracer {
             forward: forward.extend(0.0).to_array(),
             right: right.extend(0.0).to_array(),
             up: up.extend(0.0).to_array(),
+            view_proj: globals.view_proj,
+            previous_view_proj: globals.previous_view_proj,
             jitter: globals.jitter,
-            _pad: [0.0; 2],
+            lights_changed: u32::from(self.lighting.changed),
+            light_change: self.lighting.change,
             fog: globals.fog,
             fog_sun_direction: globals.fog_sun_direction,
             fog_sun_color: globals.fog_sun_color,
@@ -542,7 +604,8 @@ impl PathTracer {
             if let Some(denoiser) = denoiser {
                 pass.set_pipeline(self.denoise_pipelines.pipeline(pass_index));
                 pass.set_bind_group(0, denoiser.group(pass_index), &[]);
-                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+                let (x, y) = workgroups(pass_index, self.image.size);
+                pass.dispatch_workgroups(x, y, 1);
             }
         }
     }

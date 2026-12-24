@@ -57,7 +57,9 @@ Change the `RaytracingSettings` resource at any time.
 | `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
 
 `RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
-the GPU time of the trace and resolve passes.
+the GPU time of the trace, resolve and denoiser passes. With the `profiler`
+feature the plugin also reports its CPU work and those passes to
+`vetrace_profiler`.
 
 ## Data for denoising
 
@@ -71,28 +73,42 @@ diffuse (divided by albedo), specular with its travel distance, and directly
 seen emission and sky. `diffuse * albedo + specular + emission` is the pixel
 before fog.
 
-For glass, the G-buffer describes the pane itself and marks its object ID, and
-all light through it counts as specular. A blended surface is in the G-buffer
-and depth output when it is more than half opaque there.
+For glass in raw mode, the G-buffer describes the pane itself and marks its object
+ID, and all light through it counts as specular. A blended surface is in the
+G-buffer and depth output when it is more than half opaque there.
+
+In denoised mode the first hit on glass or a near-perfect mirror is followed to
+the first rough surface, and the G-buffer describes that one, with virtual depth
+and motion (primary surface replacement). Glass traces its reflection and its
+refraction separately: the reflection is in the specular signal and the light
+through the pane in the diffuse one. The depth given to the engine stays that of
+the glass itself.
 
 ## Denoiser
 
 `RaytracingMode::Denoised` follows SVGF: reproject the previous frames' light,
 filter it with an edge-aware a-trous wavelet guided by the noise left, then
-multiply the albedo back and apply temporal anti-aliasing. History is capped at
-16 frames, shortened where new samples disagree with it, and dropped on a resize,
-a camera jump, or `PathTracer::reset_history`.
+multiply the albedo back and apply temporal anti-aliasing. History is dropped on
+a resize, a camera jump, or `PathTracer::reset_history`.
+
+- **History length.** It grows to 96 frames where nothing changes, and stays near
+  8 where new samples drift away from it, under moving objects' shadows, or when
+  lights change. A first pass checks for that once per 8x8 block of pixels.
+- **Reflections** are reprojected to where the reflected surface appears,
+  allowing for curved mirrors. On glossy surfaces the filter widens with
+  roughness and distance, and lone bright samples are clamped.
 
 What still differs from the reference:
 
 - Soft shadows of moving objects arrive a few frames late.
-- Reflections and refractions are softer, and glass keeps some grain, since each
-  sample picks reflection or refraction at random.
+- Glossy reflections are softer, especially while the camera moves.
 - Faint low-frequency blotches show on dimly lit surfaces.
 
 `cargo run --release -p vetrace_raytracing --example denoise_capture -- DIR`
-renders what reference and denoised mode show during motion, camera movement and
-a light switching off, each next to a converged reference.
+renders what reference and denoised mode show while nothing moves, during motion
+and camera movement, as a light switches off, and as the ball passes behind the
+glass, each next to a converged reference. It prints the mean difference, the
+difference between block averages (stains), the flicker and the glass sparkle.
 
 ## Performance
 
@@ -111,10 +127,9 @@ about 5%.
 | 1920x1080 | still | raw | 75 | 12.88 ms | 0.34 ms |
 | 1920x1080 | camera and object moving | raw | 71 | 13.59 ms | 0.34 ms |
 
-Denoised mode at 1920x1080 with the camera and an object moving runs at about 33
-fps: 14 ms path trace and 16 ms of denoising. The passes are temporal 7 to 9 ms,
-variance 2.6 ms, the four filters 4.1 ms together, and composite 1.3 ms. At
-1280x720 it runs at 68 fps with 7.2 ms of denoising. Add `--denoised` to measure.
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 36
+fps: 16 ms of path tracing and 11.6 ms of denoising. At 1280x720 it runs at 75
+fps. Add `--denoised` to measure.
 
 Raw mode does what a denoised frame will need before filtering: it rewrites the
 G-buffer and splits the lighting every frame. Before motion data existed,

@@ -49,7 +49,9 @@ pub(crate) struct GpuMotion {
     pub previous_object_to_world: [f32; 12],
     pub previous_first_vertex: u32,
     pub object_id: u32,
-    pub _pad: [u32; 2],
+    /// Whether the transform or pose differs from the previous frame's.
+    pub moved: u32,
+    pub _pad: u32,
 }
 
 #[repr(C)]

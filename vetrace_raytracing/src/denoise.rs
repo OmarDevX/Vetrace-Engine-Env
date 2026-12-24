@@ -8,8 +8,15 @@ const ITERATIONS: usize = 4;
 
 /// Passes in the order they run, as reported in
 /// [`crate::RaytracingStats::denoise_us`].
-pub const DENOISE_PASSES: [&str; 3 + ITERATIONS] =
-    ["temporal", "variance", "filter 1", "filter 2", "filter 4", "filter 8", "composite"];
+pub const DENOISE_PASSES: [&str; FIRST_ITERATION + ITERATIONS + 1] =
+    ["light change", "temporal", "variance", "filter 1", "filter 2", "filter 4", "filter 8", "composite"];
+
+const CHANGE: usize = 0;
+const TEMPORAL: usize = 1;
+const VARIANCE: usize = 2;
+const FIRST_ITERATION: usize = 3;
+/// Side of the pixel blocks that share one light-change check, as in the shader.
+const BLOCK: u32 = 8;
 
 const HISTORY_SIZE: u64 = 64;
 const FILTERED_SIZE: u64 = 16;
@@ -19,6 +26,8 @@ const IMAGE_SIZE: u64 = 8;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub(crate) struct GpuDenoise {
+    pub view_proj: [[f32; 4]; 4],
+    pub previous_view_proj: [[f32; 4]; 4],
     pub size: [u32; 2],
     pub history_valid: u32,
     pub camera_moved: u32,
@@ -27,7 +36,8 @@ pub(crate) struct GpuDenoise {
     pub right: [f32; 4],
     pub up: [f32; 4],
     pub jitter: [f32; 2],
-    pub _pad: [f32; 2],
+    pub lights_changed: u32,
+    pub light_change: f32,
     pub fog: [f32; 4],
     pub fog_sun_direction: [f32; 4],
     pub fog_sun_color: [f32; 4],
@@ -35,6 +45,7 @@ pub(crate) struct GpuDenoise {
 
 pub(crate) struct DenoisePipelines {
     layout: wgpu::BindGroupLayout,
+    light_change: wgpu::ComputePipeline,
     temporal: wgpu::ComputePipeline,
     variance: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
@@ -88,6 +99,7 @@ impl DenoisePipelines {
                 entry(8, write),
                 entry(9, write),
                 entry(10, uniform),
+                entry(11, write),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -106,6 +118,7 @@ impl DenoisePipelines {
             })
         };
         Self {
+            light_change: pipeline("light_change"),
             temporal: pipeline("temporal"),
             variance: pipeline("variance"),
             atrous: pipeline("atrous"),
@@ -116,12 +129,19 @@ impl DenoisePipelines {
 
     pub(crate) fn pipeline(&self, pass: usize) -> &wgpu::ComputePipeline {
         match pass {
-            0 => &self.temporal,
-            1 => &self.variance,
-            pass if pass < 2 + ITERATIONS => &self.atrous,
+            CHANGE => &self.light_change,
+            TEMPORAL => &self.temporal,
+            VARIANCE => &self.variance,
+            pass if pass < FIRST_ITERATION + ITERATIONS => &self.atrous,
             _ => &self.composite,
         }
     }
+}
+
+/// Workgroups of 8x8 that pass `pass` needs for an image of `size`.
+pub(crate) fn workgroups(pass: usize, size: (u32, u32)) -> (u32, u32) {
+    let step = if pass == CHANGE { BLOCK } else { 1 };
+    (size.0.div_ceil(step).div_ceil(8), size.1.div_ceil(step).div_ceil(8))
 }
 
 impl DenoiseState {
@@ -142,6 +162,8 @@ impl DenoiseState {
         let history = [0; 2].map(|_| storage("vetrace_raytracing history", HISTORY_SIZE));
         let filtered = [0; 2].map(|_| storage("vetrace_raytracing filtered", FILTERED_SIZE));
         let images = [0; 2].map(|_| storage("vetrace_raytracing image history", IMAGE_SIZE));
+        let blocks = u64::from(size.0.max(1).div_ceil(BLOCK)) * u64::from(size.1.max(1).div_ceil(BLOCK));
+        let changes = buffer("vetrace_raytracing light change", blocks * 8, wgpu::BufferUsages::STORAGE);
         let iterations: [wgpu::Buffer; ITERATIONS] = std::array::from_fn(|i| {
             let iteration = buffer("vetrace_raytracing filter step", 16, uniform);
             queue.write_buffer(&iteration, 0, bytemuck::cast_slice(&[1_u32 << i, u32::from(i == 0), 0, 0]));
@@ -154,10 +176,10 @@ impl DenoiseState {
                     // Filtered values bounce between the two buffers: the
                     // variance pass writes 0, each iteration moves it across.
                     let (from, to) = match pass {
-                        0 | 1 => (1, 0),
-                        pass => (pass % 2, 1 - pass % 2),
+                        pass if pass < FIRST_ITERATION => (1, 0),
+                        pass => ((pass - FIRST_ITERATION) % 2, 1 - (pass - FIRST_ITERATION) % 2),
                     };
-                    let iteration = &iterations[pass.saturating_sub(2).min(ITERATIONS - 1)];
+                    let iteration = &iterations[pass.saturating_sub(FIRST_ITERATION).min(ITERATIONS - 1)];
                     let bound = [
                         &params,
                         sources.gbuffer,
@@ -170,6 +192,7 @@ impl DenoiseState {
                         &images[frame],
                         sources.output,
                         iteration,
+                        &changes,
                     ];
                     let entries: Vec<_> = (0..)
                         .zip(bound)

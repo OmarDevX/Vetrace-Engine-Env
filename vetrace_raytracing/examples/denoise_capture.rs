@@ -3,8 +3,11 @@
 //!
 //! `cargo run --release -p vetrace_raytracing --example denoise_capture -- DIR`
 //!
-//! Writes `.ppm` images into DIR and prints each image's difference from its
-//! reference. `--size W H` changes the image size.
+//! Writes `.ppm` images into DIR and prints, for each, the mean difference from
+//! its reference, the difference between 16x16 block averages (which shows
+//! stains that the per-pixel mean hides), the change since the frame before, and
+//! the share of pixels around the glass sphere far from the reference.
+//! `--size W H` changes the image size, `--reuse` keeps references already in DIR.
 
 #[path = "room/scene.rs"]
 mod room;
@@ -75,6 +78,8 @@ enum Script {
     Camera,
     /// The ceiling panel goes dark a few frames before the capture.
     LightOff,
+    /// The ball rolls behind the glass sphere.
+    Behind,
 }
 
 struct Shot {
@@ -84,6 +89,8 @@ struct Shot {
 }
 
 const FRAMES: u32 = 126;
+/// Long enough for a history that nothing disturbs to stop growing.
+const STILL_FRAMES: u32 = 300;
 const DARK_FRAMES: u32 = 8;
 
 impl Shot {
@@ -92,15 +99,24 @@ impl Shot {
         RenderPlugin::headless().initialize(&mut engine)?;
         let ball = room::build(&mut engine);
         // Lower than the example's starting view, to keep the whole ball and
-        // the floor behind it in frame.
-        if let Some(camera) = engine.get_resource_mut::<Camera>() { camera.target.y = 0.8; }
+        // the floor behind it in frame. The still shot keeps that view, which
+        // shows the ceiling.
+        if script != Script::Still {
+            if let Some(camera) = engine.get_resource_mut::<Camera>() { camera.target.y = 0.8; }
+        }
         Ok(Self { engine, ball, script })
     }
 
+    fn frames(&self) -> u32 { if self.script == Script::Still { STILL_FRAMES } else { FRAMES } }
+
     fn pose(&mut self, frame: u32) {
-        let time = if self.script == Script::Still { FRAMES } else { frame } as f32 * STEP;
+        let time = if self.script == Script::Still { 0 } else { frame } as f32 * STEP;
         if let Some(transform) = self.engine.raw_world_mut().get_mut::<Transform>(self.ball.entity()) {
-            transform.translation = room::ball_position(time);
+            transform.translation = match self.script {
+                // Ends straight behind the glass, as the camera sees it.
+                Script::Behind => Vec3::new(0.55 + (time - FRAMES as f32 * STEP) * 0.9, 0.3, -0.75),
+                _ => room::ball_position(time),
+            };
         }
         propagate_global_transforms(&mut self.engine);
         if self.script == Script::Camera {
@@ -200,14 +216,58 @@ fn save(path: &Path, size: (u32, u32), rgb: &[u8]) -> std::io::Result<()> {
     file.write_all(rgb)
 }
 
+/// An image [`save`] wrote at this size.
+fn load(path: &Path, size: (u32, u32)) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let header = format!("P6\n{} {}\n255\n", size.0, size.1);
+    bytes.strip_prefix(header.as_bytes()).map(<[u8]>::to_vec)
+}
+
 fn mean_difference(a: &[u8], b: &[u8]) -> f32 {
     a.iter().zip(b).map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>() / a.len() as f32
+}
+
+/// Mean absolute difference between the averages of 16x16 blocks.
+fn blotch(a: &[u8], b: &[u8], size: (u32, u32)) -> f32 {
+    const BLOCK: usize = 16;
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    let (mut total, mut count) = (0.0, 0);
+    for y in (0..height - BLOCK + 1).step_by(BLOCK) {
+        for x in (0..width - BLOCK + 1).step_by(BLOCK) {
+            for channel in 0..3 {
+                let sum = |image: &[u8]| {
+                    (y..y + BLOCK)
+                        .flat_map(|row| (x..x + BLOCK).map(move |column| (row * width + column) * 3 + channel))
+                        .map(|i| f32::from(image[i]))
+                        .sum::<f32>()
+                };
+                total += (sum(a) - sum(b)).abs() / (BLOCK * BLOCK) as f32;
+                count += 1;
+            }
+        }
+    }
+    total / count as f32
+}
+
+/// Percentage of pixels around the glass sphere more than 24 levels off.
+fn sparkle(a: &[u8], b: &[u8], size: (u32, u32), glass: [f32; 4]) -> f32 {
+    let at = |fraction: f32, length: u32| (fraction * length as f32) as usize;
+    let (mut off, mut count) = (0, 0);
+    for y in at(glass[1], size.1)..at(glass[3], size.1) {
+        for x in at(glass[0], size.0)..at(glass[2], size.0) {
+            let i = (y * size.0 as usize + x) * 3;
+            off += usize::from((0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 24));
+            count += 1;
+        }
+    }
+    100.0 * off as f32 / count.max(1) as f32
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let directory = Path::new(args.get(1).ok_or("usage: denoise_capture DIR [--size W H]")?);
     std::fs::create_dir_all(directory)?;
+    let reuse = args.iter().any(|arg| arg == "--reuse");
     let size = args
         .iter()
         .position(|arg| arg == "--size")
@@ -232,7 +292,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = Gpu { device, queue, textures: RefCell::default() };
     let target = Target::new(&gpu, size);
 
-    for (name, script) in [("still", Script::Still), ("ball", Script::Ball), ("camera", Script::Camera), ("light_off", Script::LightOff)] {
+    for (name, script) in [("still", Script::Still), ("ball", Script::Ball), ("camera", Script::Camera), ("light_off", Script::LightOff), ("behind", Script::Behind)] {
         let mut images = Vec::new();
         // "accumulate" is what reference mode shows while things change.
         for (mode_name, mode) in [
@@ -243,24 +303,40 @@ fn main() -> Result<(), Box<dyn Error>> {
             gpu.textures.borrow_mut().clear();
             let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
             let settings = RaytracingSettings { mode, ..RaytracingSettings::default() };
-            for frame in 0..=FRAMES {
+            let mut previous = Vec::new();
+            for frame in 0..=shot.frames() {
+                if frame == shot.frames() { previous = read(&gpu, &target)?; }
                 shot.pose(frame);
                 render(&gpu, &mut tracer, &shot, &settings, &target);
             }
-            images.push((mode_name, read(&gpu, &target)?));
+            images.push((mode_name, read(&gpu, &target)?, previous));
         }
-        let mut shot = Shot::new(script)?;
-        shot.pose(FRAMES);
-        gpu.textures.borrow_mut().clear();
-        let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
-        let settings = RaytracingSettings { samples_per_frame: 16, ..RaytracingSettings::default() };
-        for _ in 0..192 { render(&gpu, &mut tracer, &shot, &settings, &target); }
-        assert_eq!(tracer.stats().accumulated_samples, 3072, "the reference must not restart");
-        let reference = read(&gpu, &target)?;
+        let path = directory.join(format!("{name}_reference.ppm"));
+        let reference = match reuse.then(|| load(&path, size)).flatten() {
+            Some(reference) => reference,
+            None => {
+                let mut shot = Shot::new(script)?;
+                shot.pose(shot.frames());
+                gpu.textures.borrow_mut().clear();
+                let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
+                let settings = RaytracingSettings { samples_per_frame: 16, ..RaytracingSettings::default() };
+                for _ in 0..192 { render(&gpu, &mut tracer, &shot, &settings, &target); }
+                assert_eq!(tracer.stats().accumulated_samples, 3072, "the reference must not restart");
+                read(&gpu, &target)?
+            }
+        };
         save(&directory.join(format!("{name}_reference.ppm")), size, &reference)?;
-        for (mode_name, image) in images {
+        // Where the glass sphere is, as fractions of the image.
+        let glass = if script == Script::Still { [0.50, 0.55, 0.64, 0.84] } else { [0.49, 0.48, 0.65, 0.78] };
+        for (mode_name, image, previous) in images {
             save(&directory.join(format!("{name}_{mode_name}.ppm")), size, &image)?;
-            println!("{name} {mode_name}: {:.2} of 255 from the reference", mean_difference(&image, &reference));
+            println!(
+                "{name} {mode_name}: diff {:.2}, blotch {:.2}, flicker {:.2}, glass sparkle {:.1}%",
+                mean_difference(&image, &reference),
+                blotch(&image, &reference, size),
+                mean_difference(&image, &previous),
+                sparkle(&image, &reference, size, glass),
+            );
         }
     }
     Ok(())

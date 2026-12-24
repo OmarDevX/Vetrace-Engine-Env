@@ -42,11 +42,14 @@ impl MotionHistory {
             let mut key = (object.entity, 0);
             while self.next.contains_key(&key) { key.1 += 1; }
             self.next.insert(key, current);
+            let previous = self.transforms.get(&key).copied().unwrap_or(current);
+            let previous_first_vertex = previous_first_vertex(object);
             self.scratch.push(GpuMotion {
-                previous_object_to_world: self.transforms.get(&key).copied().unwrap_or(current),
-                previous_first_vertex: previous_first_vertex(object),
+                previous_object_to_world: previous,
+                previous_first_vertex,
                 object_id: object_id(object.entity),
-                _pad: [0; 2],
+                moved: u32::from(previous != current || previous_first_vertex != object.instance.first_vertex),
+                _pad: 0,
             });
         }
         std::mem::swap(&mut self.transforms, &mut self.next);
