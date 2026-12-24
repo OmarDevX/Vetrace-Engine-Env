@@ -92,6 +92,7 @@ fn extract_lights(
             intensity: light.intensity,
             range: light.range,
             shadow_mode: light.shadow_mode,
+            emissive_proxy: false,
         });
     }
     if let Some(light) = engine.raw_world().get::<SpotLight>(entity).filter(|light| light.intensity > 0.0) {

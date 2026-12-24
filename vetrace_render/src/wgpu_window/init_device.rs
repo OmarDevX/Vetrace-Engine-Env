@@ -14,6 +14,7 @@ pub(super) async fn request_initial_device(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'_>,
     adapter_preference: AdapterPreference,
+    extensions: &mut [Box<dyn crate::extension::RenderExtension>],
 ) -> Result<InitialDevice, String> {
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
@@ -36,19 +37,29 @@ pub(super) async fn request_initial_device(
     }
     #[cfg(not(feature = "profiler"))]
     let required_features = wgpu::Features::empty();
-    let (device, queue) = adapter
-        .request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("vetrace wgpu device"),
-                required_features,
-                required_limits: wgpu::Limits::default(),
+    let mut request = crate::extension::DeviceRequest {
+        features: required_features,
+        limits: wgpu::Limits::default(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+    };
+    for extension in extensions.iter_mut() {
+        extension.configure_device(&adapter, &mut request);
+    }
+    let extended = !extensions.is_empty();
+    let (device, queue) = match request_device(&adapter, request).await {
+        Ok(device) => device,
+        // An optional extension must never stop the game from starting.
+        Err(err) if extended => {
+            eprintln!("vetrace_render: GPU device with extension features failed ({err}); retrying without them");
+            let base = crate::extension::DeviceRequest {
+                features: required_features,
+                limits: wgpu::Limits::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                memory_hints: wgpu::MemoryHints::default(),
-                trace: wgpu::Trace::Off,
-            },
-        )
-        .await
-        .map_err(|err| err.to_string())?;
+            };
+            request_device(&adapter, base).await?
+        }
+        Err(err) => return Err(err),
+    };
 
     #[cfg(feature = "profiler")]
     let gpu_timestamp_profiler = if required_features.contains(wgpu::Features::TIMESTAMP_QUERY) {
@@ -64,4 +75,21 @@ pub(super) async fn request_initial_device(
         #[cfg(feature = "profiler")]
         gpu_timestamp_profiler,
     })
+}
+
+async fn request_device(
+    adapter: &wgpu::Adapter,
+    request: crate::extension::DeviceRequest,
+) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("vetrace wgpu device"),
+            required_features: request.features,
+            required_limits: request.limits,
+            experimental_features: request.experimental_features,
+            memory_hints: wgpu::MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        })
+        .await
+        .map_err(|err| err.to_string())
 }

@@ -65,9 +65,9 @@ pub(super) struct PendingDraw<'a> {
     pub(super) bounds_max: Vec3,
 }
 
-pub(super) struct IndexedGeometry {
-    pub(super) vertices: Vec<GpuVertex>,
-    pub(super) indices: Option<Vec<u32>>,
+pub(crate) struct IndexedGeometry {
+    pub(crate) vertices: Vec<GpuVertex>,
+    pub(crate) indices: Option<Vec<u32>>,
 }
 
 impl IndexedGeometry {

@@ -33,8 +33,18 @@ impl SceneRenderBackend {
 
     #[cfg(feature = "wgpu_window")]
     pub fn wgpu_window_with_settings(settings: crate::resources::RenderSettings) -> Result<Self, String> {
+        Self::wgpu_window_with_extensions(settings, Default::default())
+    }
+
+    #[cfg(feature = "wgpu_window")]
+    pub fn wgpu_window_with_extensions(
+        settings: crate::resources::RenderSettings,
+        extensions: crate::extension::RenderExtensions,
+    ) -> Result<Self, String> {
         Ok(Self {
-            target: Box::new(crate::wgpu_window::WgpuRenderTarget::new_from_render_settings(settings)?),
+            target: Box::new(
+                crate::wgpu_window::WgpuRenderTarget::new_from_render_settings_with_extensions(settings, extensions)?,
+            ),
         })
     }
 

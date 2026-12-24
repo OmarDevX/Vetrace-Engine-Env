@@ -12,6 +12,8 @@ pub mod baked_lighting;
 mod baked_lighting_bake;
 mod baked_lighting_geometry;
 pub mod components;
+#[cfg(feature = "wgpu_render")]
+pub mod extension;
 pub mod plugin;
 pub mod resources;
 
@@ -71,6 +73,8 @@ pub use gltf_loader::{load_gltf_actor, load_gltf_scene, load_gltf_scene_with_opt
 #[cfg(feature = "wgpu_render")]
 pub use wgpu_backend::{WgpuCustomShaderCache, WgpuCustomShader, WgpuOutlinePass, CustomShaderUniform, OutlineUniform};
 
+#[cfg(feature = "wgpu_render")]
+pub use extension::{RenderExtension, RenderExtensions};
 #[cfg(feature = "wgpu_render")]
 pub use wgpu_window::WgpuRenderer;
 

@@ -29,6 +29,9 @@ impl PluginManager {
     pub fn initialize_plugins(&mut self, engine: &mut Engine) -> Result<(), Box<dyn Error>> {
         self.sort_by_dependencies()?;
         for plugin in &mut self.plugins {
+            plugin.configure(engine)?;
+        }
+        for plugin in &mut self.plugins {
             let plugin_name = plugin.name();
             let started = Instant::now();
             plugin.initialize(engine)?;

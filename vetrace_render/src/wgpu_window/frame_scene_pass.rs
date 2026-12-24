@@ -14,12 +14,20 @@ pub(super) enum SceneOutputTarget<'a> {
     },
 }
 
+/// What the scene pass finds in its colour and depth targets.
+#[derive(Clone, Copy)]
+pub(super) enum SceneStart {
+    Clear([f32; 4]),
+    /// Keep what a scene extension drew, including its sky.
+    Continue,
+}
+
 impl WgpuRenderer {
     pub(super) fn render_scene_draws(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         output: SceneOutputTarget<'_>,
-        clear: [f32; 4],
+        start: SceneStart,
         opaque_draws: &[PreparedDraw],
         transparent_draws: &mut Vec<PreparedDraw>,
         overlay_draws: &mut Vec<PreparedDraw>,
@@ -35,6 +43,14 @@ impl WgpuRenderer {
         };
         let scene_depth_view = self.scene_depth_view(output);
         let scene_camera_bind_group = self.scene_camera_bind_group(output);
+        let (color_load, depth_load) = match start {
+            SceneStart::Clear(clear) => (
+                wgpu::LoadOp::Clear(wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 }),
+                wgpu::LoadOp::Clear(1.0),
+            ),
+            SceneStart::Continue => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
+        };
+        let draw_sky = self.environment.environment_sky_enabled && matches!(start, SceneStart::Clear(_));
         {
             #[cfg(not(feature = "profiler"))]
             let scene_timestamp_writes = None;
@@ -45,13 +61,13 @@ impl WgpuRenderer {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 }),
+                        load: color_load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: scene_depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: scene_timestamp_writes,
@@ -63,7 +79,7 @@ impl WgpuRenderer {
                 self.draw_prepared_scene_draw(&mut pass, draw, scene_camera_bind_group);
             }
 
-            if self.environment.environment_sky_enabled {
+            if draw_sky {
                 pass.set_pipeline(&self.pipelines.sky_pipeline);
                 pass.set_bind_group(0, scene_camera_bind_group, &[]);
                 pass.set_bind_group(1, &self.environment.environment_bind_group, &[]);

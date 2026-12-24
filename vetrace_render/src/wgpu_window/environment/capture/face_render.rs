@@ -54,6 +54,7 @@ impl WgpuRenderer {
             pending_draws,
             &capture_shadow_info,
             scene_frame,
+            false,
         );
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

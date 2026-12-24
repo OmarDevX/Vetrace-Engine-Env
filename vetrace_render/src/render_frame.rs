@@ -116,6 +116,9 @@ pub struct RenderPointLight {
     pub intensity: f32,
     pub range: Option<f32>,
     pub shadow_mode: ShadowMode,
+    /// Stands in for an `EmissiveLightEmitter` surface. Renderers that light
+    /// the scene from emissive geometry itself skip these.
+    pub emissive_proxy: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -5,6 +5,9 @@ use super::*;
 
 impl RenderTarget for WgpuRenderer {
     fn begin_frame(&mut self, engine: &mut Engine) {
+        for extension in &mut self.extensions {
+            extension.sync(engine);
+        }
         let Some(desktop) = self.desktop.as_ref() else { return; };
         desktop.window.request_redraw();
         self.sync_cursor_settings(engine);

@@ -55,6 +55,7 @@ use crate::wgpu_backend::CustomShaderUniform;
 // so sibling renderer modules share only explicitly declared implementation details.
 #[path = "wgpu_window/gpu_vertex_types.rs"]
 mod gpu_vertex_types;
+pub use gpu_vertex_types::GpuVertex;
 #[allow(unused_imports)]
 use gpu_vertex_types::*;
 #[path = "wgpu_window/gpu_uniform_types.rs"]
@@ -75,6 +76,7 @@ mod gpu_texture_resource;
 use gpu_texture_resource::*;
 #[path = "wgpu_window/gpu_constants.rs"]
 mod gpu_constants;
+pub(crate) use gpu_constants::DEPTH_FORMAT;
 #[allow(unused_imports)]
 use gpu_constants::*;
 #[path = "wgpu_window/gpu_timestamp_profiler.rs"]
@@ -83,6 +85,7 @@ mod gpu_timestamp_profiler;
 use gpu_timestamp_profiler::*;
 #[path = "wgpu_window/draw_types.rs"]
 mod draw_types;
+pub(crate) use draw_types::IndexedGeometry;
 #[allow(unused_imports)]
 use draw_types::*;
 
@@ -243,6 +246,8 @@ pub struct WgpuRenderer {
     scene: SceneGpuState,
     pipelines: RenderPipelineState,
     optional: OptionalRendererState,
+    /// Renderer features supplied by other crates.
+    extensions: Vec<Box<dyn crate::extension::RenderExtension>>,
     #[cfg(feature = "render_2d")]
     canvas_2d: Canvas2DRendererState,
     #[cfg(feature = "wgpu_window")]
@@ -259,6 +264,7 @@ pub type WgpuRenderTarget = WgpuRenderer;
 #[path = "wgpu_window/implementation.rs"]
 mod implementation;
 
+pub(crate) use implementation::extension_host::{camera_view_projection, uncached_scene_geometry};
 use implementation::cache_maintenance::CpuGeometryCache;
 // With all three features the real window lives in the egui overlay; the
 // stub in gpu_timestamp_profiler covers every other combination.

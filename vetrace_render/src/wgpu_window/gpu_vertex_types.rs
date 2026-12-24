@@ -4,13 +4,13 @@ use super::*;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-pub(super) struct GpuVertex {
-    pub(super) position: [f32; 3],
-    pub(super) normal: [f32; 3],
-    pub(super) uv: [f32; 2],
-    pub(super) color: [f32; 4],
-    pub(super) tangent: [f32; 4],
-    pub(super) lightmap_uv: [f32; 2],
+pub struct GpuVertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+    pub tangent: [f32; 4],
+    pub lightmap_uv: [f32; 2],
 }
 
 impl GpuVertex {

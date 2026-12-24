@@ -35,6 +35,7 @@ impl WgpuRenderer {
         &mut self,
         frame: &RenderFrame,
         has_shadow_light: bool,
+        scene_replaced: bool,
     ) -> (bool, bool, wgpu::CommandEncoder) {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
@@ -48,7 +49,7 @@ impl WgpuRenderer {
             evsm_requested,
         );
 
-        let ssao_enabled = Self::ao_enabled_for_frame(frame);
+        let ssao_enabled = Self::ao_enabled_for_frame(frame) && !scene_replaced;
         if ssao_enabled {
             self.ensure_ao_target_size(
                 self.core.config.width,

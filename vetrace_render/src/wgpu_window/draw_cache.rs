@@ -193,6 +193,10 @@ impl WgpuRenderer {
         self.ensure_texture_kind(texture_handle, assets, srgb, false);
     }
 
+    pub(super) fn ensure_material_texture(&mut self, texture_handle: crate::components::TextureHandle, assets: Option<&RenderAssets>, srgb: bool) {
+        self.ensure_texture_kind(Some(texture_handle), assets, srgb, true);
+    }
+
     fn ensure_texture_kind(&mut self, texture_handle: Option<crate::components::TextureHandle>, assets: Option<&RenderAssets>, srgb: bool, material_mips: bool) {
         let Some(texture_handle) = texture_handle else { return; };
         let key = (texture_handle.0, srgb, material_mips);
