@@ -43,6 +43,7 @@ impl DetachedProfilerWindow {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::default(),
             width: size.width.max(1),
             height: size.height.max(1),
             // Fifo is safest for a tooling window; using the game window mode can
@@ -58,8 +59,8 @@ impl DetachedProfilerWindow {
             window,
             surface,
             config,
-            egui_ctx: egui::Context::default(),
-            egui_renderer: egui_wgpu::Renderer::new(device, format, None, 1),
+            egui_ctx: new_egui_context(),
+            egui_renderer: egui_wgpu::Renderer::new(device, format, egui_renderer_options()),
             sort_mode: 0,
             include_profiler_overhead: false,
             modifiers: egui::Modifiers::default(),
@@ -131,13 +132,14 @@ impl DetachedProfilerWindow {
         }
 
         let surface_texture = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(device, &self.config);
                 return Ok(());
             }
-            Err(wgpu::SurfaceError::Timeout) => return Ok(()),
-            Err(wgpu::SurfaceError::OutOfMemory) => return Err("profiler surface out of memory".to_string()),
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
+            wgpu::CurrentSurfaceTexture::Validation => return Err("profiler surface failed validation".to_string()),
         };
         let surface_texture_size = surface_texture.texture.size();
         let view = surface_texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -164,8 +166,9 @@ impl DetachedProfilerWindow {
         let mut raw_input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen_size)),
             predicted_dt: 1.0 / 60.0,
-            modifiers: self.modifiers,
-            events: std::mem::take(&mut self.pending_events),
+            events: std::iter::once(egui::Event::ModifiersChanged(self.modifiers))
+                .chain(std::mem::take(&mut self.pending_events))
+                .collect(),
             ..Default::default()
         };
         if let Some(pos) = self.pointer_pos {
@@ -175,8 +178,8 @@ impl DetachedProfilerWindow {
         let ui_started = Instant::now();
         let mut sort_mode = self.sort_mode;
         let mut include_profiler_overhead = self.include_profiler_overhead;
-        let full_output = self.egui_ctx.run(raw_input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 ui.heading("Vetrace Profiler");
                 ui.separator();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -189,8 +192,10 @@ impl DetachedProfilerWindow {
         vetrace_profiler::record_timing("profiler.self.ui_run", ui_started.elapsed());
 
         let textures_started = Instant::now();
-        for (texture_id, image_delta) in &full_output.textures_delta.set {
-            self.egui_renderer.update_texture(device, queue, *texture_id, image_delta);
+        for (texture_id, image_deltas) in std::mem::take(&mut full_output.textures_delta.set) {
+            for image_delta in &image_deltas {
+                self.egui_renderer.update_texture(device, queue, texture_id, image_delta);
+            }
         }
 
         vetrace_profiler::record_timing("profiler.self.update_textures", textures_started.elapsed());
@@ -211,17 +216,19 @@ impl DetachedProfilerWindow {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.018, g: 0.018, b: 0.022, a: 1.0 }), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            });
+                multiview_mask: None,
+            }).forget_lifetime();
             self.egui_renderer.render(&mut pass, &primitives, &screen_desc);
         }
 
-        for texture_id in &full_output.textures_delta.free {
-            self.egui_renderer.free_texture(texture_id);
+        for texture_id in std::mem::take(&mut full_output.textures_delta.free) {
+            self.egui_renderer.free_texture(&texture_id);
         }
         vetrace_profiler::record_timing("profiler.self.encode_render_pass", encode_started.elapsed());
 
@@ -230,7 +237,7 @@ impl DetachedProfilerWindow {
         vetrace_profiler::record_timing("profiler.self.queue_submit", submit_started.elapsed());
 
         let present_started = Instant::now();
-        surface_texture.present();
+        queue.present(surface_texture);
         vetrace_profiler::record_timing("profiler.self.present", present_started.elapsed());
         Ok(())
     }

@@ -27,20 +27,20 @@ impl ScriptEditorPanel {
                 .then_some(paused.line)
         });
         let active_line = paused_line.or(self.target_line).unwrap_or(self.active_line).max(1);
-        let mut layouter = move |ui: &egui::Ui, buffer: &str, wrap_width: f32| {
+        let mut layouter = move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
             let mut job = highlighted_layout_job(
-                buffer,
+                buffer.as_str(),
                 &highlights,
                 &layout_diagnostics,
                 active_line,
             );
             job.wrap.max_width = wrap_width;
-            ui.fonts(|fonts| fonts.layout_job(job))
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
 
         let editor_height = ui.available_height().max(64.0);
         egui::ScrollArea::both()
-            .id_source("vetrace_script_editor_scroll")
+            .id_salt("vetrace_script_editor_scroll")
             .max_height(editor_height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -82,7 +82,7 @@ impl ScriptEditorPanel {
                     });
                     let old_text = state.workspace.documents()[active_index].text.clone();
                     let mut output = egui::TextEdit::multiline(&mut text)
-                        .id_source("vetrace_script_editor_text")
+                        .id_salt("vetrace_script_editor_text")
                         .code_editor()
                         .font(egui::TextStyle::Monospace)
                         .desired_width(900.0)
@@ -91,7 +91,7 @@ impl ScriptEditorPanel {
                         .layouter(&mut layouter)
                         .show(ui);
                     if let Some(cursor) = output.cursor_range {
-                        self.cursor_byte = char_index_to_byte(&text, cursor.primary.ccursor.index);
+                        self.cursor_byte = char_index_to_byte(&text, cursor.primary.index.into());
                         self.active_line = line_for_offset(&text, self.cursor_byte);
                     }
                     if let Some(target) = self.pending_cursor_byte.take() {

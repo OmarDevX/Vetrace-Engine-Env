@@ -84,8 +84,8 @@ impl WgpuCustomShaderCache {
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(&format!("vetrace custom shader pipeline layout: {shader_id}")),
-                bind_group_layouts: &[&bind_group_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&bind_group_layout)],
+                immediate_size: 0,
             });
             let uniform = CustomShaderUniform::from_material(material, settings);
             let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {

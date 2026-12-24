@@ -91,44 +91,48 @@ impl EguiTool for ProjectManagerEguiTool {
 
 impl ProjectManagerEguiTool {
     fn draw_header(&self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("vetrace_project_manager_header")
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.heading("Vetrace Studio");
-                    ui.separator();
-                    ui.label("Project Manager");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Quit").clicked() {
-                            self.command(ProjectManagerCommand::Quit);
-                        }
-                        if ui.button("Refresh").clicked() {
-                            self.command(ProjectManagerCommand::Refresh);
-                        }
+        ctx.root_ui(|root| {
+            egui::Panel::top("vetrace_project_manager_header")
+                .resizable(false)
+                .show(root, |ui| {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.heading("Vetrace Studio");
+                        ui.separator();
+                        ui.label("Project Manager");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Quit").clicked() {
+                                self.command(ProjectManagerCommand::Quit);
+                            }
+                            if ui.button("Refresh").clicked() {
+                                self.command(ProjectManagerCommand::Refresh);
+                            }
+                        });
                     });
-                });
-                ui.add_space(6.0);
-            });
+                    ui.add_space(6.0);
+                })
+        });
     }
 
     fn draw_actions(&mut self, ctx: &egui::Context, snapshot: &super::ProjectManagerSnapshot) {
-        egui::SidePanel::right("vetrace_project_manager_actions")
-            .default_width(ACTION_PANEL_DEFAULT_WIDTH)
-            .min_width(ACTION_PANEL_MIN_WIDTH)
-            .max_width(ACTION_PANEL_MAX_WIDTH)
-            .resizable(true)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.draw_open_project(ui, snapshot);
-                        ui.add_space(22.0);
-                        ui.separator();
-                        ui.add_space(12.0);
-                        self.draw_create_project(ui, snapshot);
-                    });
-            });
+        ctx.root_ui(|root| {
+            egui::Panel::right("vetrace_project_manager_actions")
+                .default_size(ACTION_PANEL_DEFAULT_WIDTH)
+                .min_size(ACTION_PANEL_MIN_WIDTH)
+                .max_size(ACTION_PANEL_MAX_WIDTH)
+                .resizable(true)
+                .show(root, |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.draw_open_project(ui, snapshot);
+                            ui.add_space(22.0);
+                            ui.separator();
+                            ui.add_space(12.0);
+                            self.draw_create_project(ui, snapshot);
+                        });
+                })
+        });
     }
 
     fn draw_open_project(&mut self, ui: &mut egui::Ui, snapshot: &super::ProjectManagerSnapshot) {
@@ -190,7 +194,7 @@ impl ProjectManagerEguiTool {
             self.folder_manually_edited = true;
         }
         ui.label("Template");
-        egui::ComboBox::from_id_source("vetrace_project_template")
+        egui::ComboBox::from_id_salt("vetrace_project_template")
             .selected_text(self.template.label())
             .show_ui(ui, |ui| {
                 for template in ProjectTemplate::ALL {
@@ -227,37 +231,41 @@ impl ProjectManagerEguiTool {
     }
 
     fn draw_status(&self, ctx: &egui::Context, snapshot: &super::ProjectManagerSnapshot) {
-        egui::TopBottomPanel::bottom("vetrace_project_manager_status")
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if snapshot.busy {
-                        ui.spinner();
-                    }
-                    ui.label(&snapshot.status);
-                });
-            });
+        ctx.root_ui(|root| {
+            egui::Panel::bottom("vetrace_project_manager_status")
+                .resizable(false)
+                .show(root, |ui| {
+                    ui.horizontal(|ui| {
+                        if snapshot.busy {
+                            ui.spinner();
+                        }
+                        ui.label(&snapshot.status);
+                    });
+                })
+        });
     }
 
     fn draw_recent_projects(&self, ctx: &egui::Context, snapshot: &super::ProjectManagerSnapshot) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Recent projects");
-            ui.label("Open a recent project or remove entries that are no longer needed.");
-            ui.add_space(8.0);
-            if snapshot.recent.is_empty() {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(80.0);
-                    ui.heading("No recent projects");
-                    ui.label("Create a project or browse to an existing project on the right.");
-                });
-                return;
-            }
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for project in &snapshot.recent {
-                    self.draw_recent_project(ui, project, snapshot.busy);
-                    ui.add_space(6.0);
+        ctx.root_ui(|root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                ui.heading("Recent projects");
+                ui.label("Open a recent project or remove entries that are no longer needed.");
+                ui.add_space(8.0);
+                if snapshot.recent.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(80.0);
+                        ui.heading("No recent projects");
+                        ui.label("Create a project or browse to an existing project on the right.");
+                    });
+                    return;
                 }
-            });
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for project in &snapshot.recent {
+                        self.draw_recent_project(ui, project, snapshot.busy);
+                        ui.add_space(6.0);
+                    }
+                });
+            })
         });
     }
 

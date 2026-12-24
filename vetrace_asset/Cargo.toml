@@ -14,4 +14,4 @@ uuid = { workspace = true }
 
 image = "0.25.6"
 gltf = { version = "1.4", features = ["import"] }
-naga = { version = "0.20", features = ["wgsl-in"] }
+naga = { version = "30", features = ["wgsl-in"] }

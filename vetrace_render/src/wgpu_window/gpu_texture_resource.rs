@@ -68,12 +68,12 @@ impl GpuTextureResource {
         let (mut mip_width, mut mip_height) = (width, height);
         for level in 0..mip_level_count {
             queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &texture, mip_level: level,
                     origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All,
                 },
                 &pixels,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0, bytes_per_row: Some(4 * mip_width),
                     rows_per_image: Some(mip_height),
                 },
@@ -118,14 +118,14 @@ impl GpuTextureResource {
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(8 * width),
                 rows_per_image: Some(height),

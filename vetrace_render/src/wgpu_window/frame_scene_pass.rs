@@ -43,6 +43,7 @@ impl WgpuRenderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: scene_output_view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 }),
                         store: wgpu::StoreOp::Store,
@@ -55,6 +56,7 @@ impl WgpuRenderer {
                 }),
                 timestamp_writes: scene_timestamp_writes,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             for draw in opaque_draws {
@@ -107,6 +109,7 @@ impl WgpuRenderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: scene_output_view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -116,6 +119,7 @@ impl WgpuRenderer {
                 }),
                 timestamp_writes: outline_timestamp_writes,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             pass.set_stencil_reference(1);
@@ -137,7 +141,7 @@ impl WgpuRenderer {
         camera_bind_group: &'a wgpu::BindGroup,
     ) {
         self.bind_scene_draw_pipeline(pass, draw);
-        pass.set_bind_group(0, &draw.material_bind_group, &[]);
+        pass.set_bind_group(0, draw.material_bind_group.as_ref(), &[]);
         pass.set_bind_group(1, camera_bind_group, &[]);
         pass.set_bind_group(2, &self.environment.environment_bind_group, &[]);
         pass.set_vertex_buffer(0, draw.vertex_buffer.slice(..));
@@ -155,7 +159,7 @@ impl WgpuRenderer {
         draw: &'a PreparedDraw,
         camera_bind_group: &'a wgpu::BindGroup,
     ) {
-        pass.set_bind_group(0, &draw.material_bind_group, &[]);
+        pass.set_bind_group(0, draw.material_bind_group.as_ref(), &[]);
         pass.set_bind_group(1, camera_bind_group, &[]);
         pass.set_vertex_buffer(0, draw.vertex_buffer.slice(..));
         if let Some(index_buffer) = &draw.index_buffer {

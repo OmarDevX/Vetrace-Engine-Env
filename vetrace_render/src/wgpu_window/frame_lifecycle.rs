@@ -14,12 +14,17 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         let texture = match self.core.surface.get_current_texture() {
-            Ok(frame) => Some(frame),
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            // Suboptimal frames are still presentable; the resize check in
+            // `begin_frame` reconfigures the surface when the size changed.
+            wgpu::CurrentSurfaceTexture::Success(frame)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.core.surface.configure(&self.core.device, &self.core.config);
                 None
             }
-            Err(wgpu::SurfaceError::Timeout | wgpu::SurfaceError::OutOfMemory) => None,
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => None,
         };
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.acquire_surface", started.elapsed());

@@ -13,16 +13,16 @@ pub(super) fn create_shadow_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("vetrace directional shadow pipeline layout"),
-        bind_group_layouts: &[shadow_material_layout, camera_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(shadow_material_layout), Some(camera_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("vetrace directional shadow pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: "vs_main",
-            buffers: &[GpuVertex::layout()],
+            entry_point: Some("vs_main"),
+            buffers: &[Some(GpuVertex::layout())],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState {
@@ -33,8 +33,8 @@ pub(super) fn create_shadow_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: SHADOW_DEPTH_FORMAT,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: Default::default(),
             bias: wgpu::DepthBiasState {
                 constant: 1,
@@ -45,11 +45,12 @@ pub(super) fn create_shadow_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[],
             compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -61,15 +62,15 @@ pub(super) fn create_overlay_pipeline(device: &wgpu::Device, surface: GpuSurface
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("vetrace overlay pipeline layout"),
         bind_group_layouts: &[],
-        push_constant_ranges: &[],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("vetrace overlay pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: "vs_main",
-            buffers: &[OverlayVertex::layout()],
+            entry_point: Some("vs_main"),
+            buffers: &[Some(OverlayVertex::layout())],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState::default(),
@@ -77,7 +78,7 @@ pub(super) fn create_overlay_pipeline(device: &wgpu::Device, surface: GpuSurface
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface.format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -85,7 +86,8 @@ pub(super) fn create_overlay_pipeline(device: &wgpu::Device, surface: GpuSurface
             })],
             compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 

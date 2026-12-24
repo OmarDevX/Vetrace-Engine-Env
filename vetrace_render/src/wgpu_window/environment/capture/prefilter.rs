@@ -31,6 +31,7 @@ impl WgpuRenderer {
                     mip_level_count: Some(1),
                     base_array_layer: slot * 6 + face,
                     array_layer_count: Some(1),
+                    usage: None,
                 },
             );
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -38,6 +39,7 @@ impl WgpuRenderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &destination,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
@@ -46,6 +48,7 @@ impl WgpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.environment.reflection_prefilter_pipeline);
             pass.set_bind_group(0, &target.prefilter_bind_groups[face as usize], &[]);

@@ -22,14 +22,14 @@ pub(super) fn empty_project_path(value: &str) -> Option<ProjectPath> {
 pub(super) fn enum_combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: &str,
-    id: impl std::hash::Hash,
+    id: impl std::hash::Hash + std::fmt::Debug,
     value: &mut T,
     choices: &[(T, &str)],
 ) {
     ui.horizontal(|ui| {
         ui.label(label);
         let selected = choices.iter().find(|(candidate, _)| candidate == value).map(|(_, label)| *label).unwrap_or("Unknown");
-        egui::ComboBox::from_id_source(id).selected_text(selected).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(id).selected_text(selected).show_ui(ui, |ui| {
             for (candidate, label) in choices {
                 ui.selectable_value(value, *candidate, *label);
             }

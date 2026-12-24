@@ -23,7 +23,7 @@ pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Que
         address_mode_w: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
     let white_srgb_texture = GpuTextureResource::from_rgba8_srgb(
@@ -66,7 +66,7 @@ pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Que
         address_mode_w: wgpu::AddressMode::ClampToEdge,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
         ..Default::default()
     });
     let ssao_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -88,7 +88,7 @@ pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Que
         address_mode_w: wgpu::AddressMode::ClampToEdge,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Nearest,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     });

@@ -100,7 +100,7 @@ impl BuildPanelState {
     fn draw_preset_selector(&mut self, ui: &mut egui::Ui, snapshot: &BuildSnapshot) {
         ui.horizontal(|ui| {
             ui.label("Preset");
-            egui::ComboBox::from_id_source("vetrace_export_preset")
+            egui::ComboBox::from_id_salt("vetrace_export_preset")
                 .selected_text(if self.selected_preset.is_empty() {
                     "Choose preset"
                 } else {
@@ -185,7 +185,7 @@ fn draw_preset_fields(ui: &mut egui::Ui, draft: &mut BuildPresetDraft) {
             ui.end_row();
 
             ui.label("Target");
-            egui::ComboBox::from_id_source("vetrace_export_target")
+            egui::ComboBox::from_id_salt("vetrace_export_target")
                 .selected_text(draft.target.label())
                 .show_ui(ui, |ui| {
                     for target in ExportTarget::ALL {
@@ -205,7 +205,7 @@ fn draw_preset_fields(ui: &mut egui::Ui, draft: &mut BuildPresetDraft) {
             ui.end_row();
 
             ui.label("Compression");
-            egui::ComboBox::from_id_source("vetrace_export_compression")
+            egui::ComboBox::from_id_salt("vetrace_export_compression")
                 .selected_text(draft.compression.label())
                 .show_ui(ui, |ui| {
                     for compression in CompressionMode::ALL {

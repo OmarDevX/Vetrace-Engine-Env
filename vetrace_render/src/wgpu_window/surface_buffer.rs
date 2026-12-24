@@ -31,8 +31,8 @@ pub(super) fn create_surface_buffer_pipelines(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("vetrace surface buffer layout"),
-        bind_group_layouts: &[material_layout, camera_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(material_layout), Some(camera_layout)],
+        immediate_size: 0,
     });
     let build = |label: &str, entry_point: &str, cull_mode: Option<wgpu::Face>| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -40,8 +40,8 @@ pub(super) fn create_surface_buffer_pipelines(
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &vertex,
-                entry_point: "vs_main",
-                buffers: &[GpuVertex::layout()],
+                entry_point: Some("vs_main"),
+                buffers: &[Some(GpuVertex::layout())],
                 compilation_options: Default::default(),
             },
             primitive: wgpu::PrimitiveState {
@@ -54,15 +54,15 @@ pub(super) fn create_surface_buffer_pipelines(
             // passes LessEqual against the depth it wrote.
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &fragment,
-                entry_point,
+                entry_point: Some(entry_point),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: SURFACE_BUFFER_FORMAT,
                     blend: None,
@@ -70,7 +70,8 @@ pub(super) fn create_surface_buffer_pipelines(
                 })],
                 compilation_options: Default::default(),
             }),
-            multiview: None,
+            multiview_mask: None,
+            cache: None,
         })
     };
     SurfaceBufferPipelines {
@@ -118,6 +119,7 @@ impl WgpuRenderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &target.view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 1.0, a: 0.0 }),
                         store: wgpu::StoreOp::Store,
@@ -130,6 +132,7 @@ impl WgpuRenderer {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let pipelines = &self.pipelines.surface_buffer_pipelines;
             for draw in opaque_draws {
@@ -140,7 +143,7 @@ impl WgpuRenderer {
                     _ => continue,
                 };
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &draw.material_bind_group, &[]);
+                pass.set_bind_group(0, draw.material_bind_group.as_ref(), &[]);
                 pass.set_bind_group(1, &self.scene.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, draw.vertex_buffer.slice(..));
                 if let Some(index_buffer) = &draw.index_buffer {

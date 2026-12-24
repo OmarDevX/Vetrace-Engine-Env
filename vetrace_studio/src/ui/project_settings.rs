@@ -82,7 +82,7 @@ impl StudioEguiTool {
             });
 
             egui::CollapsingHeader::new("Scripting").show(ui, |ui| {
-                egui::ComboBox::from_id_source("project_script_language")
+                egui::ComboBox::from_id_salt("project_script_language")
                     .selected_text(format!("{:?}", manifest.scripting.language))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut manifest.scripting.language, ScriptLanguage::Lua, "Lua");
@@ -156,7 +156,7 @@ impl StudioEguiTool {
                         for axis in &mut action.axes {
                             ui.horizontal(|ui| {
                                 settings_text(ui, "Axis", &mut axis.axis);
-                                egui::ComboBox::from_id_source(("axis_direction", name, &axis.axis))
+                                egui::ComboBox::from_id_salt(("axis_direction", name, &axis.axis))
                                     .selected_text(match axis.direction { AxisDirection::Negative => "Negative", AxisDirection::Positive => "Positive" })
                                     .show_ui(ui, |ui| {
                                         ui.selectable_value(&mut axis.direction, AxisDirection::Negative, "Negative");
@@ -170,7 +170,7 @@ impl StudioEguiTool {
                 if let Some(name) = remove { manifest.input.actions.remove(&name); }
                 ui.horizontal(|ui| {
                     ui.label("New action");
-                    let id = ui.id().with("new_input_action");
+                    let id = ui.scope_id().with("new_input_action");
                     let mut name = ui.data_mut(|data| data.get_temp::<String>(id).unwrap_or_default());
                     let response = ui.text_edit_singleline(&mut name);
                     ui.data_mut(|data| data.insert_temp(id, name.clone()));

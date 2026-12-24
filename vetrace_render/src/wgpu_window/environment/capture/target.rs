@@ -32,6 +32,7 @@ impl GpuReflectionCaptureTarget {
             mip_level_count: Some(1),
             base_array_layer: 0,
             array_layer_count: Some(6),
+            usage: None,
         });
         let face_views = (0..6)
             .map(|face| {
@@ -44,6 +45,7 @@ impl GpuReflectionCaptureTarget {
                     mip_level_count: Some(1),
                     base_array_layer: face,
                     array_layer_count: Some(1),
+                    usage: None,
                 })
             })
             .collect();
@@ -104,7 +106,7 @@ impl GpuReflectionCaptureTarget {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let mut prefilter_uniform_buffers = Vec::with_capacity(6);

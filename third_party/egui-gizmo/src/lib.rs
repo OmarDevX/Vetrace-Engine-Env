@@ -40,8 +40,8 @@ pub struct Gizmo {
 }
 
 impl Gizmo {
-    pub fn new(id_source: impl Hash) -> Self {
-        Self { id: Id::new(id_source), config: GizmoConfig::default(), subgizmos: Default::default() }
+    pub fn new(id_source: impl Hash + std::fmt::Debug) -> Self {
+        Self { id: Id::unique(id_source), config: GizmoConfig::default(), subgizmos: Default::default() }
     }
 
     pub fn model_matrix(mut self, model_matrix: mint::ColumnMatrix4<f32>) -> Self { self.config.model_matrix = Mat4::from(model_matrix).as_dmat4(); self }

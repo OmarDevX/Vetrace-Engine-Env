@@ -39,18 +39,21 @@ impl WgpuRenderer {
             ..Default::default()
         };
 
+        let mut modifiers = egui::Modifiers::default();
         if let Some(input) = frame.egui_input.as_ref() {
             let pointer_pos = egui::pos2(
                 input.mouse_position[0] / input_pixels_per_point.max(0.001),
                 input.mouse_position[1] / input_pixels_per_point.max(0.001),
             );
-            raw_input.modifiers = egui::Modifiers {
+            modifiers = egui::Modifiers {
                 alt: input.alt,
                 ctrl: input.ctrl,
                 shift: input.shift,
                 mac_cmd: false,
                 command: input.ctrl,
             };
+            // egui keeps modifiers between passes, so report them every frame.
+            raw_input.events.push(egui::Event::ModifiersChanged(modifiers));
 
             // Egui is immediate-mode, but it still needs real pointer events.
             // Feed the current pointer position every frame and frame-local
@@ -61,9 +64,9 @@ impl WgpuRenderer {
                 raw_input.events.push(egui::Event::PointerGone);
             }
 
-            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Primary, input.left_pressed, input.left_released, raw_input.modifiers);
-            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Secondary, input.right_pressed, input.right_released, raw_input.modifiers);
-            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Middle, input.middle_pressed, input.middle_released, raw_input.modifiers);
+            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Primary, input.left_pressed, input.left_released, modifiers);
+            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Secondary, input.right_pressed, input.right_released, modifiers);
+            super::egui_overlay_helpers::push_pointer_button_event(&mut raw_input.events, pointer_pos, egui::PointerButton::Middle, input.middle_pressed, input.middle_released, modifiers);
 
             let wheel = egui::vec2(input.mouse_wheel_delta[0], input.mouse_wheel_delta[1]);
             if wheel != egui::Vec2::ZERO {
@@ -73,7 +76,9 @@ impl WgpuRenderer {
                 raw_input.events.push(egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
                     delta: wheel * scale,
-                    modifiers: raw_input.modifiers,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers,
                 });
             }
         }
@@ -86,10 +91,10 @@ impl WgpuRenderer {
                     physical_key: Some(key),
                     pressed: event.pressed,
                     repeat: false,
-                    modifiers: raw_input.modifiers,
+                    modifiers,
                 });
             }
-            if !input.text_input.is_empty() && !raw_input.modifiers.command {
+            if !input.text_input.is_empty() && !modifiers.command {
                 raw_input.events.push(egui::Event::Text(input.text_input.clone()));
             }
         }
@@ -99,7 +104,7 @@ impl WgpuRenderer {
         #[cfg(all(feature = "egui_render", feature = "profiler"))]
         let mut profiler_include_overhead = self.optional.profiler_include_overhead;
 
-        let full_output = self.optional.egui_ctx.run(raw_input, |ctx| {
+        let mut full_output = self.optional.egui_ctx.run_pass(raw_input, |ctx| {
             #[cfg(feature = "profiler")]
             if Self::profiler_wants_overlay(frame) {
                 if let Some(report) = frame.profiler_report.as_ref() {
@@ -151,8 +156,10 @@ impl WgpuRenderer {
             self.optional.profiler_include_overhead = profiler_include_overhead;
         }
 
-        for (texture_id, image_delta) in &full_output.textures_delta.set {
-            self.optional.egui_renderer.update_texture(&self.core.device, &self.core.queue, *texture_id, image_delta);
+        for (texture_id, image_deltas) in std::mem::take(&mut full_output.textures_delta.set) {
+            for image_delta in &image_deltas {
+                self.optional.egui_renderer.update_texture(&self.core.device, &self.core.queue, texture_id, image_delta);
+            }
         }
 
         let output_pixels_per_point = full_output.pixels_per_point;
@@ -169,17 +176,19 @@ impl WgpuRenderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
+                    depth_slice: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
-            });
+                multiview_mask: None,
+            }).forget_lifetime();
             self.optional.egui_renderer.render(&mut pass, &primitives, &screen_desc);
         }
 
-        for texture_id in &full_output.textures_delta.free {
-            self.optional.egui_renderer.free_texture(texture_id);
+        for texture_id in std::mem::take(&mut full_output.textures_delta.free) {
+            self.optional.egui_renderer.free_texture(&texture_id);
         }
     }
 }

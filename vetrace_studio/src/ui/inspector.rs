@@ -10,7 +10,7 @@ impl StudioEguiTool {
     ) {
         let title = format!("{}  ·  {}", component.schema.display_name, component.schema.category);
         egui::CollapsingHeader::new(title)
-            .id_source(("component", &component.schema.stable_id))
+            .id_salt(("component", &component.schema.stable_id))
             .default_open(
                 component.schema.stable_id == "vetrace.core.transform"
                     || component.schema.stable_id == LUA_SCRIPT_COMPONENT_ID,

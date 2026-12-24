@@ -143,7 +143,7 @@ impl WgpuRenderer {
 
         #[cfg(feature = "profiler")]
         let started = Instant::now();
-        surface_texture.present();
+        self.core.queue.present(surface_texture);
         #[cfg(feature = "profiler")]
         {
             vetrace_profiler::record_timing("wgpu.game.present", started.elapsed());

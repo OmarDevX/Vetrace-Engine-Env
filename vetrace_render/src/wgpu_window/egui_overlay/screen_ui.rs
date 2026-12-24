@@ -21,7 +21,7 @@ impl WgpuRenderer {
                 (egui::pos2(min_px.x / ppp, min_px.y / ppp), egui::vec2(size_px.x / ppp, size_px.y / ppp))
             };
 
-            egui::Area::new(egui::Id::new(("vetrace_screen_ui", element.entity.0, element.slot)))
+            egui::Area::new(egui::Id::unique(("vetrace_screen_ui", element.entity.0, element.slot)))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .constrain(!element.fill_viewport)
@@ -59,10 +59,10 @@ impl WgpuRenderer {
             crate::backend::RenderScreenUiKind::Label { text, font_size, color, align, wrap } => {
                 let text_color = Self::egui_color(*color, 1.0);
                 if let Some((background, background_alpha, padding_px)) = label_world_style {
-                    egui::Frame::none()
+                    egui::Frame::new()
                         .fill(Self::egui_color(background, background_alpha))
-                        .rounding(egui::Rounding::same(style.corner_radius.max(0.0)))
-                        .inner_margin(egui::Margin::symmetric(padding_px.x.max(0.0), padding_px.y.max(0.0)))
+                        .corner_radius(egui_corner_radius(style.corner_radius))
+                        .inner_margin(egui::Margin::symmetric(padding_px.x.round().clamp(0.0, 127.0) as i8, padding_px.y.round().clamp(0.0, 127.0) as i8))
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(text.as_str()).size(font_size.max(1.0)).color(text_color));
                         });
@@ -92,18 +92,15 @@ impl WgpuRenderer {
                 if style.shadow_alpha > 0.0 {
                     ui.painter().rect_filled(
                         rect.translate(egui::vec2(style.shadow_offset.x, style.shadow_offset.y)),
-                        egui::Rounding::same(style.corner_radius.max(0.0)),
+                        egui_corner_radius(style.corner_radius),
                         Self::egui_color(style.shadow_color, style.shadow_alpha),
                     );
                 }
-                egui::Frame::none()
-                    .fill(Self::egui_color(*background, *alpha))
-                    .stroke(egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha)))
-                    .rounding(egui::Rounding::same(style.corner_radius.max(0.0)))
-                    .show(ui, |ui| {
-                        ui.set_min_size(size);
-                        ui.allocate_space(size);
-                    });
+                let border = egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha));
+                egui_backdrop(ui, Self::egui_color(*background, *alpha), border, egui_corner_radius(style.corner_radius), |ui| {
+                    ui.set_min_size(size);
+                    ui.allocate_space(size);
+                });
             }
             crate::backend::RenderScreenUiKind::Button { text, background, alpha, enabled, hovered, pressed, .. } => {
                 let fill = if !*enabled {
@@ -120,45 +117,39 @@ impl WgpuRenderer {
                 if style.shadow_alpha > 0.0 {
                     ui.painter().rect_filled(
                         rect.translate(egui::vec2(style.shadow_offset.x, style.shadow_offset.y)),
-                        egui::Rounding::same(style.corner_radius.max(0.0)),
+                        egui_corner_radius(style.corner_radius),
                         Self::egui_color(style.shadow_color, style.shadow_alpha),
                     );
                 }
-                egui::Frame::none()
-                    .fill(fill)
-                    .stroke(egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha)))
-                    .rounding(egui::Rounding::same(style.corner_radius.max(0.0)))
-                    .show(ui, |ui| {
-                        ui.set_min_size(size);
-                        ui.allocate_ui_with_layout(size, egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-                            ui.label(egui::RichText::new(text.as_str()).strong().size(style.font_size.max(1.0)).color(text_color));
-                        });
+                let border = egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha));
+                egui_backdrop(ui, fill, border, egui_corner_radius(style.corner_radius), |ui| {
+                    ui.set_min_size(size);
+                    ui.allocate_ui_with_layout(size, egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+                        ui.label(egui::RichText::new(text.as_str()).strong().size(style.font_size.max(1.0)).color(text_color));
                     });
+                });
             }
             crate::backend::RenderScreenUiKind::TextEditor { text, placeholder, background, alpha, focused, multiline, .. } => {
                 let display = if text.is_empty() { placeholder.as_str() } else { text.as_str() };
                 let color = if text.is_empty() { egui::Color32::from_gray(160) } else { egui::Color32::WHITE };
                 let cursor = if *focused && ((frame.settings.time_seconds * 2.0) as i32) % 2 == 0 { "|" } else { "" };
-                egui::Frame::none()
-                    .fill(Self::egui_color(*background, *alpha))
-                    .stroke(egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha)))
-                    .rounding(egui::Rounding::same(style.corner_radius.max(0.0)))
-                    .show(ui, |ui| {
-                        ui.set_min_size(size);
-                        if *multiline {
-                            ui.label(egui::RichText::new(format!("{display}{cursor}")).size(16.0).color(color));
-                        } else {
-                            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new(format!("{display}{cursor}")).size(17.0).color(color));
-                            });
-                        }
-                    });
+                let border = egui::Stroke::new(style.border_width.max(0.0), Self::egui_color(style.border_color, style.border_alpha));
+                egui_backdrop(ui, Self::egui_color(*background, *alpha), border, egui_corner_radius(style.corner_radius), |ui| {
+                    ui.set_min_size(size);
+                    if *multiline {
+                        ui.label(egui::RichText::new(format!("{display}{cursor}")).size(16.0).color(color));
+                    } else {
+                        ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(format!("{display}{cursor}")).size(17.0).color(color));
+                        });
+                    }
+                });
             }
             crate::backend::RenderScreenUiKind::List { items, selected, .. } => {
-                egui::Frame::none()
+                egui::Frame::new()
                     .fill(egui::Color32::from_rgba_unmultiplied(18, 20, 26, 220))
-                    .rounding(egui::Rounding::same(6.0))
-                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.set_min_size(size);
                         egui::ScrollArea::vertical().max_height(size.y).show(ui, |ui| {
@@ -175,9 +166,9 @@ impl WgpuRenderer {
             }
             crate::backend::RenderScreenUiKind::ColorRect { color, alpha, .. } => {
                 let rect = egui::Rect::from_min_size(ui.min_rect().min, size);
-                ui.painter().rect_filled(rect, egui::Rounding::same(style.corner_radius.max(0.0)), Self::egui_color(*color, *alpha));
+                ui.painter().rect_filled(rect, egui_corner_radius(style.corner_radius), Self::egui_color(*color, *alpha));
                 if style.border_width > 0.0 && style.border_alpha > 0.0 {
-                    ui.painter().rect_stroke(rect, egui::Rounding::same(style.corner_radius.max(0.0)), egui::Stroke::new(style.border_width, Self::egui_color(style.border_color, style.border_alpha)));
+                    ui.painter().rect_stroke(rect, egui_corner_radius(style.corner_radius), egui::Stroke::new(style.border_width, Self::egui_color(style.border_color, style.border_alpha)), egui::StrokeKind::Middle);
                 }
                 ui.allocate_space(size);
             }
@@ -232,16 +223,17 @@ mod tests {
         ].into_iter().enumerate() {
             let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO,
                 egui::vec2(drawable[0] as f32 / ppp, drawable[1] as f32 / ppp));
-            let run = || ctx.run(egui::RawInput { screen_rect: Some(bounds), ..Default::default() },
+            let run = || ctx.run_pass(egui::RawInput { screen_rect: Some(bounds), ..Default::default() },
                 |ctx| WgpuRenderer::render_screen_ui(ctx, &frame, drawable, ppp));
             if index == 0 {
                 // egui sizes a newly introduced Area on an initial frame.
-                let _ = run();
+                run().textures_delta.clear();
             }
-            let output = run();
+            let mut output = run();
+            output.textures_delta.clear();
             assert!(output.shapes.iter().any(|clipped| match &clipped.shape {
                 egui::Shape::Rect(r) => r.rect == bounds && clipped.clip_rect == bounds
-                    && r.rounding == egui::Rounding::ZERO && r.fill == egui::Color32::BLACK,
+                    && r.corner_radius == egui::CornerRadius::ZERO && r.fill == egui::Color32::BLACK,
                 _ => false,
             }), "blackout did not cover {drawable:?} at {ppp}x: {:?}", output.shapes);
         }

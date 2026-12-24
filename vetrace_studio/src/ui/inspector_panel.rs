@@ -6,38 +6,40 @@ impl StudioEguiTool {
         ctx: &egui::Context,
         snapshot: &StudioSnapshot,
     ) -> egui::InnerResponse<()> {
-        egui::SidePanel::right("vetrace_studio_inspector")
-            .default_width(340.0)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.heading("Inspector");
-                ui.separator();
-                let Some(entity) = snapshot.selected else {
-                    ui.label("Select an entity in the viewport or scene tree.");
-                    return;
-                };
+        ctx.root_ui(|root| {
+            egui::Panel::right("vetrace_studio_inspector")
+                .default_size(340.0)
+                .resizable(true)
+                .show(root, |ui| {
+                    ui.heading("Inspector");
+                    ui.separator();
+                    let Some(entity) = snapshot.selected else {
+                        ui.label("Select an entity in the viewport or scene tree.");
+                        return;
+                    };
 
-                let mut name = snapshot.selected_name.clone();
-                ui.horizontal(|ui| {
-                    ui.label("Name");
-                    if ui.text_edit_singleline(&mut name).changed() {
-                        self.command(StudioCommand::Rename {
-                            entity,
-                            name: name.clone(),
-                        });
-                    }
-                });
-                ui.separator();
-
-                egui::ScrollArea::vertical()
-                    .id_source("vetrace_studio_inspector_scroll")
-                    .show(ui, |ui| {
-                        for component in &snapshot.components {
-                            self.component_ui(ui, entity, component, snapshot);
+                    let mut name = snapshot.selected_name.clone();
+                    ui.horizontal(|ui| {
+                        ui.label("Name");
+                        if ui.text_edit_singleline(&mut name).changed() {
+                            self.command(StudioCommand::Rename {
+                                entity,
+                                name: name.clone(),
+                            });
                         }
-                        self.draw_add_component(ui, entity, snapshot);
                     });
-            })
+                    ui.separator();
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("vetrace_studio_inspector_scroll")
+                        .show(ui, |ui| {
+                            for component in &snapshot.components {
+                                self.component_ui(ui, entity, component, snapshot);
+                            }
+                            self.draw_add_component(ui, entity, snapshot);
+                        });
+                })
+        })
     }
 
     fn draw_add_component(
@@ -54,7 +56,7 @@ impl StudioEguiTool {
             .find(|schema| schema.stable_id == self.selected_add_component)
             .map(|schema| schema.display_name.as_str())
             .unwrap_or("Choose component");
-        egui::ComboBox::from_id_source("vetrace_studio_add_component")
+        egui::ComboBox::from_id_salt("vetrace_studio_add_component")
             .selected_text(selected_text)
             .show_ui(ui, |ui| {
                 for schema in &snapshot.addable_components {

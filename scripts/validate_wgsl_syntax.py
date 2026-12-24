@@ -3,7 +3,7 @@
 
 This catches broken or stale shaders before they can stall/fail WGPU pipeline
 creation at application startup. It expects the `naga` CLI to be available on
-PATH (for example: `cargo install naga-cli --version 0.20.0`).
+PATH (for example: `cargo install naga-cli --version 30.0.0`).
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def main() -> int:
     naga = shutil.which("naga")
     if naga is None:
         print(
-            "naga CLI not found; install with `cargo install naga-cli --version 0.20.0`",
+            "naga CLI not found; install with `cargo install naga-cli --version 30.0.0`",
             file=sys.stderr,
         )
         return 2

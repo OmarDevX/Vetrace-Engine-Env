@@ -50,9 +50,9 @@ impl WgpuRenderer {
         let canvas_2d = Canvas2DRendererState::new(&device, surface_view_format);
 
         #[cfg(feature = "egui_render")]
-        let egui_ctx = egui::Context::default();
+        let egui_ctx = new_egui_context();
         #[cfg(feature = "egui_render")]
-        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_view_format, None, 1);
+        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_view_format, egui_renderer_options());
 
         Ok(Self {
             core: WgpuCoreState {

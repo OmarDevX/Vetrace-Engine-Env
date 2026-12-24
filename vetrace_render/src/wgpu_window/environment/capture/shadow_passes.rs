@@ -72,6 +72,7 @@ impl WgpuRenderer {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             shadow_pass.set_pipeline(&self.shadows.shadow_pipeline);
             shadow_pass.set_bind_group(1, &target.shadow_camera_bind_groups[index], &[]);

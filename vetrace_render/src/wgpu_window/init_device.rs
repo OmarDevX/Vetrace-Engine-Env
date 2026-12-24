@@ -20,9 +20,10 @@ pub(super) async fn request_initial_device(
             power_preference: adapter_preference.wgpu_power_preference(),
             compatible_surface: Some(surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         })
         .await
-        .ok_or_else(|| "no suitable WGPU adapter found".to_string())?;
+        .map_err(|err| format!("no suitable WGPU adapter found: {err}"))?;
     eprintln!("vetrace_render: WGPU adapter preference {:?}, selected adapter: {:?}", adapter_preference, adapter.get_info());
 
     #[cfg(feature = "profiler")]
@@ -41,8 +42,10 @@ pub(super) async fn request_initial_device(
                 label: Some("vetrace wgpu device"),
                 required_features,
                 required_limits: wgpu::Limits::default(),
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                memory_hints: wgpu::MemoryHints::default(),
+                trace: wgpu::Trace::Off,
             },
-            None,
         )
         .await
         .map_err(|err| err.to_string())?;

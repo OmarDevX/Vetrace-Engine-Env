@@ -61,6 +61,7 @@ impl WgpuRenderer {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &target.face_views[face as usize],
                 resolve_target: None,
+                depth_slice: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
@@ -76,6 +77,7 @@ impl WgpuRenderer {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         // Draw the sky first at far depth, then let captured scene geometry
         // overwrite it. This is robust regardless of tiny far-plane/depth
@@ -134,7 +136,7 @@ impl WgpuRenderer {
             PipelineKind::OutlineMask | PipelineKind::OutlineOverlay => return,
         };
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &draw.material_bind_group, &[]);
+        pass.set_bind_group(0, draw.material_bind_group.as_ref(), &[]);
         pass.set_bind_group(1, camera_bind_group, &[]);
         pass.set_bind_group(2, &self.environment.capture_environment_bind_group, &[]);
         pass.set_vertex_buffer(0, draw.vertex_buffer.slice(..));

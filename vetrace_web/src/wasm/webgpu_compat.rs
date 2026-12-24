@@ -1,12 +1,13 @@
 use wasm_bindgen::prelude::*;
 
-// wgpu 0.20.1 targets an older WebGPU limit name and unconditionally adds
-// `maxInterStageShaderComponents` to GPUDeviceDescriptor.requiredLimits.
-// Current browsers reject unknown required-limit names before creating the
-// device. Keep the Rust renderer on wgpu 0.20.1 for desktop/API compatibility,
-// but remove that retired browser-only key at the JavaScript boundary.
+// Wraps `GPUAdapter.requestDevice` so browser-side validation errors and lost
+// devices reach the page as readable `vetrace-webgpu-error` events.
+//
+// It also strips the retired `maxInterStageShaderComponents` limit, which
+// current browsers reject. wgpu 30 no longer sends it, so that part only
+// matters for pages still serving an older generated package.
 #[wasm_bindgen(inline_js = r#"
-const VETRACE_WGPU_LIMIT_PATCH = Symbol.for("vetrace.wgpu-0.20-limit-compat");
+const VETRACE_WGPU_LIMIT_PATCH = Symbol.for("vetrace.webgpu-device-compat");
 const RETIRED_LIMIT = "maxInterStageShaderComponents";
 
 

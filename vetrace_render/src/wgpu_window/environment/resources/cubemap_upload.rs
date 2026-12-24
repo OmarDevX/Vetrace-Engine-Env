@@ -156,14 +156,14 @@ pub(super) fn write_rgba16f_texture_layer(
         }
     }
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture,
             mip_level,
             origin: wgpu::Origin3d { x: 0, y: 0, z: array_layer },
             aspect: wgpu::TextureAspect::All,
         },
         &padded,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(padded_row as u32),
             rows_per_image: Some(size),
@@ -265,14 +265,14 @@ pub(super) fn write_rgba16f_bits_texture_layer(
         padded[destination_start..destination_start + unpadded_row].copy_from_slice(source_bytes);
     }
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture,
             mip_level,
             origin: wgpu::Origin3d { x: 0, y: 0, z: array_layer },
             aspect: wgpu::TextureAspect::All,
         },
         &padded,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(padded_row as u32),
             rows_per_image: Some(size),

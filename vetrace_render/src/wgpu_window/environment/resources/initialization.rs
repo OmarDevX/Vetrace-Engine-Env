@@ -90,6 +90,7 @@ pub(super) fn create_initial_environment_resources(
         mip_level_count: Some(ENVIRONMENT_CUBEMAP_MIP_COUNT),
         base_array_layer: 0,
         array_layer_count: Some(ENVIRONMENT_CUBEMAP_CAPACITY * 6),
+        usage: None,
     });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("vetrace environment cubemap sampler"),
@@ -98,7 +99,7 @@ pub(super) fn create_initial_environment_resources(
         address_mode_w: wgpu::AddressMode::ClampToEdge,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
         lod_min_clamp: 0.0,
         lod_max_clamp: (ENVIRONMENT_CUBEMAP_MIP_COUNT - 1) as f32,
         ..Default::default()

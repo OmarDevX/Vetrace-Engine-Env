@@ -25,13 +25,11 @@ and refuses to silently serve a website with a missing runtime.
 WebGPU must be available in a secure context. For local development use the
 printed `http://127.0.0.1:PORT` URL, not a LAN HTTP address or `file://` URL.
 
-### WebGPU limit compatibility
+### WebGPU device wrapper
 
-The engine currently uses `wgpu 0.20.1` to preserve the existing renderer API.
-Modern browsers removed the old `maxInterStageShaderComponents` device-limit
-name. `vetrace_web` installs a narrow compatibility wrapper before WGPU starts
-that removes only that retired key. Rebuild `website/pkg/` after updating so the
-generated JavaScript includes the wrapper.
+The engine uses `wgpu 30`. `vetrace_web` wraps `GPUAdapter.requestDevice` so
+validation errors and lost devices are reported on the page. Rebuild
+`website/pkg/` after updating the engine so the generated JavaScript matches.
 
 ### Linux hybrid-GPU compatibility
 

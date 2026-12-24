@@ -6,20 +6,22 @@ impl StudioEguiTool {
         ctx: &egui::Context,
         snapshot: &StudioSnapshot,
     ) -> egui::InnerResponse<()> {
-        egui::TopBottomPanel::top("vetrace_studio_toolbar")
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong("Vetrace Studio");
-                    ui.separator();
-                    self.draw_recovery_controls(ui, snapshot);
-                    self.draw_file_menu(ui, snapshot);
-                    self.draw_history_controls(ui, snapshot);
-                    self.draw_player_controls(ui, snapshot);
-                    self.draw_creation_controls(ui, snapshot);
-                    self.draw_scene_status_and_navigation(ui, snapshot);
-                });
-            })
+        ctx.root_ui(|root| {
+            egui::Panel::top("vetrace_studio_toolbar")
+                .resizable(false)
+                .show(root, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong("Vetrace Studio");
+                        ui.separator();
+                        self.draw_recovery_controls(ui, snapshot);
+                        self.draw_file_menu(ui, snapshot);
+                        self.draw_history_controls(ui, snapshot);
+                        self.draw_player_controls(ui, snapshot);
+                        self.draw_creation_controls(ui, snapshot);
+                        self.draw_scene_status_and_navigation(ui, snapshot);
+                    });
+                })
+        })
     }
 
     fn draw_recovery_controls(&self, ui: &mut egui::Ui, snapshot: &StudioSnapshot) {
@@ -52,7 +54,7 @@ impl StudioEguiTool {
                 {
                     self.command(StudioCommand::NewScene(path));
                 }
-                ui.close_menu();
+                ui.close();
             }
             if ui
                 .add_enabled(can_switch, egui::Button::new("Open Scene…"))
@@ -65,7 +67,7 @@ impl StudioEguiTool {
                 {
                     self.command(StudioCommand::OpenScene(path));
                 }
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Save Scene As…").clicked() {
                 if let Some(path) = rfd::FileDialog::new()
@@ -76,12 +78,12 @@ impl StudioEguiTool {
                 {
                     self.command(StudioCommand::SaveSceneAs(path));
                 }
-                ui.close_menu();
+                ui.close();
             }
             ui.separator();
             if ui.button("Set Current as Main Scene").clicked() {
                 self.command(StudioCommand::SetCurrentSceneAsMain);
-                ui.close_menu();
+                ui.close();
             }
         });
     }
@@ -179,12 +181,12 @@ impl StudioEguiTool {
         ui.menu_button("Add", |ui| {
             if ui.button("Empty Entity").clicked() {
                 self.command(StudioCommand::SpawnEmpty);
-                ui.close_menu();
+                ui.close();
             }
             #[cfg(feature = "render_2d")]
             if ui.button("Sprite 2D").clicked() {
                 self.command(StudioCommand::SpawnSprite2D);
-                ui.close_menu();
+                ui.close();
             }
             ui.separator();
             for (label, kind) in [
@@ -196,7 +198,7 @@ impl StudioEguiTool {
             ] {
                 if ui.button(label).clicked() {
                     self.command(StudioCommand::SpawnPrimitive(kind));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });

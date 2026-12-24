@@ -38,10 +38,10 @@ impl StudioEguiTool {
         );
 
         if let Ok(mut captured) = self.bridge.pointer_captured.lock() {
-            *captured = ctx.wants_pointer_input();
+            *captured = ctx.egui_wants_pointer_input();
         }
         if let Ok(mut captured) = self.bridge.keyboard_captured.lock() {
-            *captured = ctx.wants_keyboard_input();
+            *captured = ctx.egui_wants_keyboard_input();
         }
     }
 }

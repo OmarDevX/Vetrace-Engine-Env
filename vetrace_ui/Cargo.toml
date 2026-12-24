@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-egui = { version = "0.28", optional = true }
+egui = { version = "0.38", optional = true, features = ["monochrome_emoji_fonts"] }
 vetrace_core = { path = "../vetrace_core" }
 glam = { workspace = true }
 serde = { workspace = true }

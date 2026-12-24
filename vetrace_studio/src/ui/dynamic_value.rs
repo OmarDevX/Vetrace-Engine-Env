@@ -53,7 +53,7 @@ pub(super) fn draw_dynamic_value(
                     false
                 } else {
                     let before = current.clone();
-                    egui::ComboBox::from_id_source(("enum_field", component_id, path.to_string()))
+                    egui::ComboBox::from_id_salt(("enum_field", component_id, path.to_string()))
                         .selected_text(humanize_enum_variant(current))
                         .show_ui(ui, |ui| {
                             for variant in &schema.enum_variants {
@@ -90,7 +90,7 @@ pub(super) fn draw_dynamic_value(
         DynamicValue::Object(values) => {
             let mut changed = false;
             egui::CollapsingHeader::new(&schema.display_name)
-                .id_source(("field", component_id, path.to_string()))
+                .id_salt(("field", component_id, path.to_string()))
                 .default_open(true)
                 .show(ui, |ui| {
                     for child in &schema.children {
@@ -105,7 +105,7 @@ pub(super) fn draw_dynamic_value(
         DynamicValue::Array(values) => {
             let mut changed = false;
             egui::CollapsingHeader::new(format!("{} [{}]", schema.display_name, values.len()))
-                .id_source(("array", component_id, path.to_string()))
+                .id_salt(("array", component_id, path.to_string()))
                 .show(ui, |ui| {
                     let item_schema = schema.children.iter().find(|child| child.name == "item");
                     for (index, item) in values.iter_mut().enumerate() {
