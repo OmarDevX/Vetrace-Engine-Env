@@ -29,6 +29,10 @@ pub fn required_limits(adapter: &wgpu::Adapter, limits: wgpu::Limits, max_textur
         max_blas_primitive_count: available.max_blas_primitive_count,
         max_blas_geometry_count: available.max_blas_geometry_count,
         max_tlas_instance_count: available.max_tlas_instance_count,
+        max_storage_buffers_per_shader_stage: available
+            .max_storage_buffers_per_shader_stage
+            .min(16)
+            .max(limits.max_storage_buffers_per_shader_stage),
         max_acceleration_structures_per_shader_stage: available.max_acceleration_structures_per_shader_stage,
         max_buffers_and_acceleration_structures_per_shader_stage: available
             .max_buffers_and_acceleration_structures_per_shader_stage,
@@ -66,6 +70,9 @@ pub struct PathTracer {
     instances: TableBuffer,
     lights: TableBuffer,
     emissive: TableBuffer,
+    motion: TableBuffer,
+    history: MotionHistory,
+    previous_view_proj: Option<Mat4>,
     globals: wgpu::Buffer,
     resolve_uniform: wgpu::Buffer,
     image: ImageBuffers,
@@ -77,6 +84,7 @@ pub struct PathTracer {
     samples_this_frame: u32,
     /// Frames drawn in raw mode, so each one gets different noise.
     raw_frame: u32,
+    split_signals: bool,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -85,6 +93,8 @@ struct ImageBuffers {
     size: (u32, u32),
     accumulation: wgpu::Buffer,
     depth: wgpu::Buffer,
+    gbuffer: wgpu::Buffer,
+    signals: wgpu::Buffer,
 }
 
 /// Storage buffer that only grows.
@@ -144,6 +154,8 @@ impl ImageBuffers {
             size,
             accumulation: storage_buffer(device, "vetrace_raytracing accumulation", pixels * 16),
             depth: storage_buffer(device, "vetrace_raytracing depth", pixels * 4),
+            gbuffer: storage_buffer(device, "vetrace_raytracing G-buffer", pixels * 32),
+            signals: storage_buffer(device, "vetrace_raytracing signals", pixels * 48),
         }
     }
 }
@@ -163,6 +175,9 @@ impl PathTracer {
             instances: TableBuffer::new(device, "vetrace_raytracing instances", 64 * size_of::<GpuInstance>() as u64),
             lights: TableBuffer::new(device, "vetrace_raytracing lights", 16 * size_of::<GpuLight>() as u64),
             emissive: TableBuffer::new(device, "vetrace_raytracing emissive triangles", 4096),
+            motion: TableBuffer::new(device, "vetrace_raytracing motion", 64 * size_of::<GpuMotion>() as u64),
+            history: MotionHistory::default(),
+            previous_view_proj: None,
             globals: uniform_buffer(device, "vetrace_raytracing globals", size_of::<GpuGlobals>()),
             resolve_uniform: uniform_buffer(device, "vetrace_raytracing resolve", size_of::<GpuResolve>()),
             image: ImageBuffers::new(device, (1, 1)),
@@ -173,6 +188,7 @@ impl PathTracer {
             sample_index: 0,
             samples_this_frame: 0,
             raw_frame: 0,
+            split_signals: false,
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -184,6 +200,23 @@ impl PathTracer {
 
     /// Sum of all samples in RGB and their count in A, one `vec4<f32>` per pixel.
     pub fn accumulation_buffer(&self) -> &wgpu::Buffer { &self.image.accumulation }
+
+    /// The surface behind each pixel centre, 32 bytes per pixel; see `GBuffer`
+    /// in `path_trace.wgsl`. Written whenever a new image starts, which in
+    /// [`RaytracingMode::Raw`] is every frame.
+    pub fn gbuffer_buffer(&self) -> &wgpu::Buffer { &self.image.gbuffer }
+
+    /// This frame's diffuse, specular, and emitted light as three `vec4<f32>`
+    /// per pixel; see `Signals` in `path_trace.wgsl`. Written in
+    /// [`RaytracingMode::Raw`].
+    pub fn signal_buffer(&self) -> &wgpu::Buffer { &self.image.signals }
+
+    /// Forgets the previous camera and object positions, so that the next frame
+    /// reports no motion. Call after skipping frames.
+    pub fn reset_history(&mut self) {
+        self.history.clear();
+        self.previous_view_proj = None;
+    }
 
     /// Uploads whatever changed since the last frame and decides how many
     /// samples to take.
@@ -211,6 +244,7 @@ impl PathTracer {
         if environment_changed { self.bindings = None; }
         if self.image.size != size {
             self.image = ImageBuffers::new(&self.device, size);
+            self.previous_view_proj = None;
             self.bindings = None;
         }
         if self.bound_textures != self.textures.views() {
@@ -228,6 +262,9 @@ impl PathTracer {
                 emissive: &self.emissive.buffer,
                 accumulation: &self.image.accumulation,
                 depth: &self.image.depth,
+                motion: &self.motion.buffer,
+                gbuffer: &self.image.gbuffer,
+                signals: &self.image.signals,
                 environment: self.environment.views(),
                 environment_sampler: &self.environment.sampler,
                 textures: &self.bound_textures,
@@ -256,13 +293,13 @@ impl PathTracer {
             .collect();
         if self.geometry.sync(&self.device, &self.queue, encoder, &requests) { self.bindings = None; }
         objects.retain_mut(|object| {
-            let Some((first_vertex, first_index, _)) = self.geometry.lookup(&object.geometry, object.non_opaque) else {
-                return false;
-            };
-            object.instance.first_vertex = first_vertex;
-            object.instance.first_index = first_index;
+            let Some(mesh) = self.geometry.lookup(&object.geometry, object.non_opaque) else { return false; };
+            object.instance.first_vertex = mesh.first_vertex;
+            object.instance.first_index = mesh.first_index;
             true
         });
+        // Before the early return: an object that stops must stop reporting motion.
+        self.sync_motion(objects);
 
         let mut lights = collect_lights(frame, settings.force_light_shadows);
         let mut signature = Signature::new();
@@ -294,6 +331,18 @@ impl PathTracer {
         true
     }
 
+    fn sync_motion(&mut self, objects: &[SceneObject]) {
+        let geometry = &self.geometry;
+        let changed = self.history.advance(objects, |object| {
+            geometry
+                .lookup(&object.geometry, object.non_opaque)
+                .map_or(object.instance.first_vertex, |mesh| mesh.previous_first_vertex)
+        });
+        if changed && self.motion.write(&self.device, &self.queue, self.history.table()) {
+            self.bindings = None;
+        }
+    }
+
     fn write_tables(&mut self, objects: &[SceneObject], lights: &[GpuLight], emissive: &EmissiveList) {
         let instances: Vec<GpuInstance> = objects.iter().map(|object| object.instance).collect();
         let replaced = self.instances.write(&self.device, &self.queue, &instances)
@@ -312,8 +361,8 @@ impl PathTracer {
         }
         for (index, slot) in (0..self.tlas.get().len()).zip(0_u32..) {
             let instance = objects.get(index).and_then(|object| {
-                let (_, _, blas) = self.geometry.lookup(&object.geometry, object.non_opaque)?;
-                Some(wgpu::TlasInstance::new(blas, instance_transform(&object.object_to_world), slot, object.mask))
+                let mesh = self.geometry.lookup(&object.geometry, object.non_opaque)?;
+                Some(wgpu::TlasInstance::new(mesh.blas, instance_transform(&object.object_to_world), slot, object.mask))
             });
             if instance.is_none() && self.tlas.get()[index].is_none() { continue; }
             self.tlas[index] = instance;
@@ -351,6 +400,7 @@ impl PathTracer {
             light_radius: settings.light_radius.max(0.0),
             clamp_indirect: settings.firefly_clamp.max(0.0),
             environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
+            previous_view_proj: [[0.0; 4]; 4],
         };
         // Everything else in the uniform changes the image, so it doubles as
         // the "did the view change" check.
@@ -371,6 +421,11 @@ impl PathTracer {
             self.image_signature = !signature;
         }
 
+        // Set after the signature: it is not a change of view by itself.
+        globals.previous_view_proj = self.previous_view_proj.unwrap_or(view_projection).to_cols_array_2d();
+        self.split_signals = settings.mode == RaytracingMode::Raw;
+        self.previous_view_proj = Some(view_projection);
+
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
         self.samples_this_frame = globals.samples_per_frame.min(limit.saturating_sub(self.sample_index));
         globals.samples_per_frame = self.samples_this_frame;
@@ -389,7 +444,7 @@ impl PathTracer {
                 label: Some("vetrace_raytracing path trace"),
                 timestamp_writes: self.timer.as_ref().map(GpuTimer::trace_writes),
             });
-            pass.set_pipeline(&self.pipelines.trace);
+            pass.set_pipeline(if self.split_signals { &self.pipelines.trace_split } else { &self.pipelines.trace });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
             if self.samples_this_frame > 0 {
@@ -458,6 +513,9 @@ pub(crate) struct SceneBindingSources<'a> {
     pub emissive: &'a wgpu::Buffer,
     pub accumulation: &'a wgpu::Buffer,
     pub depth: &'a wgpu::Buffer,
+    pub motion: &'a wgpu::Buffer,
+    pub gbuffer: &'a wgpu::Buffer,
+    pub signals: &'a wgpu::Buffer,
     pub environment: [&'a wgpu::TextureView; 2],
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],

@@ -54,6 +54,10 @@ impl RenderExtension for PathTracerExtension {
         if let Some(settings) = engine.get_resource::<RaytracingSettings>() {
             self.settings.clone_from(settings);
         }
+        // Positions from before the normal renderer took over are stale.
+        if !self.settings.enabled {
+            if let Some(tracer) = self.tracer.as_mut() { tracer.reset_history(); }
+        }
         if self.tracer.is_some() {
             self.status = if self.settings.enabled { RaytracingStatus::Active } else { RaytracingStatus::Disabled };
         }

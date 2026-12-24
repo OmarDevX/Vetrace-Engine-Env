@@ -36,6 +36,17 @@ pub(crate) struct GpuGlobals {
     pub light_radius: f32,
     pub clamp_indirect: f32,
     pub environment_draw_sky: u32,
+    pub previous_view_proj: [[f32; 4]; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct GpuMotion {
+    /// Rows of the previous object-to-world matrix.
+    pub previous_object_to_world: [f32; 12],
+    pub previous_first_vertex: u32,
+    pub object_id: u32,
+    pub _pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -160,7 +171,8 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes_match_wgsl() {
-        assert_eq!(size_of::<GpuGlobals>(), 272);
+        assert_eq!(size_of::<GpuGlobals>(), 336);
+        assert_eq!(size_of::<GpuMotion>(), 64);
         assert_eq!(size_of::<GpuInstance>(), 96);
         assert_eq!(size_of::<GpuVertex>(), 32);
         assert_eq!(size_of::<GpuLight>(), 64);

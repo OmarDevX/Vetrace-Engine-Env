@@ -59,19 +59,45 @@ Change the `RaytracingSettings` resource at any time.
 `RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
 the GPU time of the trace and resolve passes.
 
+## Data for denoising
+
+`PathTracer::gbuffer_buffer` holds the surface behind each pixel centre: normal,
+view depth, roughness, albedo, an object ID that stays with the entity, and the
+motion since the previous frame, from the camera, the object, and skinning. It
+is written when a new image starts, so every frame in raw mode.
+
+`PathTracer::signal_buffer`, written in raw mode, splits the frame's light into
+diffuse (divided by albedo), specular with its travel distance, and directly
+seen emission and sky. `diffuse * albedo + specular + emission` is the pixel
+before fog.
+
+For glass, the G-buffer describes the pane itself and marks its object ID, and
+all light through it counts as specular. A blended surface is in the G-buffer
+and depth output when it is more than half opaque there.
+
 ## Performance
 
 The example room on an RTX 4050 Laptop GPU (NVIDIA 620.85, Vulkan, release
-build), one sample per pixel and six bounces, averaged over 1470 frames:
+build), one sample per pixel and six bounces, 1470 frames a run. Runs vary by
+about 5%.
 
-| Size | Scene | fps | Frame | Path trace | Resolve |
+| Size | Scene | Mode | fps | Path trace | Resolve |
 | --- | --- | --- | --- | --- | --- |
-| 1280x720 | still | 191 | 5.23 ms | 5.08 ms | 0.05 ms |
-| 1280x720 | camera and object moving | 188 | 5.33 ms | 5.13 ms | 0.05 ms |
-| 1920x1080 | still | 87 | 11.57 ms | 11.08 ms | 0.32 ms |
-| 1920x1080 | camera and object moving | 84 | 11.86 ms | 11.31 ms | 0.33 ms |
+| 1280x720 | still | reference | 181 | 5.37 ms | 0.06 ms |
+| 1280x720 | camera and object moving | reference | 162 | 5.91 ms | 0.13 ms |
+| 1280x720 | still | raw | 157 | 6.14 ms | 0.14 ms |
+| 1280x720 | camera and object moving | raw | 148 | 6.48 ms | 0.14 ms |
+| 1920x1080 | still | reference | 84 | 11.45 ms | 0.31 ms |
+| 1920x1080 | camera and object moving | reference | 81 | 11.85 ms | 0.33 ms |
+| 1920x1080 | still | raw | 75 | 12.88 ms | 0.34 ms |
+| 1920x1080 | camera and object moving | raw | 71 | 13.59 ms | 0.34 ms |
 
-To repeat a row, with `--pan --moving` for the moving ones:
+Raw mode does what a denoised frame will need before filtering: it rewrites the
+G-buffer and splits the lighting every frame. Before motion data existed,
+reference mode ran at 191 and 188 fps (720p, still and moving) and 87 and 84 fps
+(1080p).
+
+To repeat a row, with `--pan --moving` for the moving ones and `--raw` for raw:
 
 ```bash
 cargo run --release -p vetrace_raytracing --example path_traced_room -- \
@@ -117,6 +143,7 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `path_tracer.rs` | Frame logic, usable without a window |
 | `pipelines.rs` | Pipelines and bind groups |
 | `timing.rs` | GPU timestamps of the two passes |
+| `scene/motion.rs` | Previous transforms and poses for motion vectors |
 | `scene/` | Meshes, materials, lights, and sky as GPU tables |
 | `shaders/path_trace.wgsl` | The integrator |
 | `shaders/resolve.wgsl` | Tone mapping and depth output |

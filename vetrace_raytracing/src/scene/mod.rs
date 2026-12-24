@@ -4,13 +4,15 @@ mod environment;
 mod geometry;
 mod gpu_types;
 mod lights;
+mod motion;
 mod objects;
 mod textures;
 
 pub(crate) use environment::EnvironmentMaps;
 pub(crate) use geometry::{GeometryRequest, GeometryStore};
-pub(crate) use gpu_types::{GpuGlobals, GpuInstance, GpuLight, GpuResolve};
+pub(crate) use gpu_types::{GpuGlobals, GpuInstance, GpuLight, GpuMotion, GpuResolve};
 pub(crate) use lights::{collect_lights, fallback_sun, EmissiveList};
+pub(crate) use motion::MotionHistory;
 pub(crate) use objects::{collect_objects, instance_transform, triangle_count, SceneObject};
 pub(crate) use textures::TextureTable;
 

@@ -80,6 +80,18 @@ impl Harness {
     /// Average linear radiance per pixel after `samples` samples.
     fn render(&mut self, scene: &Scene, settings: &RaytracingSettings, size: u32, samples: u32) -> Vec<Vec3> {
         let frame = build_render_frame(&scene.engine);
+        self.render_frame(scene, &frame, settings, size, samples)
+    }
+
+    /// [`Self::render`] for a frame the test has altered.
+    fn render_frame(
+        &mut self,
+        scene: &Scene,
+        frame: &RenderFrame,
+        settings: &RaytracingSettings,
+        size: u32,
+        samples: u32,
+    ) -> Vec<Vec3> {
         let assets = scene.engine.get_resource::<RenderAssets>();
         let camera = &frame.camera;
         let view_projection = Mat4::perspective_rh(camera.fov_y_radians, 1.0, camera.near, camera.far)
@@ -89,7 +101,7 @@ impl Harness {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             let mut resources =
                 TestResources { encoder: &mut encoder, device: &self.device, queue: &self.queue, assets };
-            self.tracer.prepare(&mut resources, &frame, assets, &settings, (size, size), view_projection, scene.background);
+            self.tracer.prepare(&mut resources, frame, assets, &settings, (size, size), view_projection, scene.background);
             self.tracer.trace(&mut encoder);
             self.queue.submit([encoder.finish()]);
             if self.tracer.stats().accumulated_samples >= samples { break; }
@@ -98,7 +110,17 @@ impl Harness {
     }
 
     fn read_image(&self, size: u32) -> Vec<Vec3> {
-        let bytes = size as u64 * size as u64 * 16;
+        self.read::<[f32; 4]>(self.tracer.accumulation_buffer(), size)
+            .iter()
+            .map(|sum| Vec3::new(sum[0], sum[1], sum[2]) / sum[3])
+            .collect()
+    }
+
+    fn gbuffer(&self, size: u32) -> Vec<Texel> { self.read(self.tracer.gbuffer_buffer(), size) }
+
+    /// One `T` per pixel from the front of `buffer`.
+    fn read<T: bytemuck::Pod>(&self, buffer: &wgpu::Buffer, size: u32) -> Vec<T> {
+        let bytes = size as u64 * size as u64 * size_of::<T>() as u64;
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: bytes,
@@ -106,15 +128,32 @@ impl Harness {
             mapped_at_creation: false,
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_buffer_to_buffer(self.tracer.accumulation_buffer(), 0, &staging, 0, bytes);
+        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, bytes);
         self.queue.submit([encoder.finish()]);
         staging.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map"));
         self.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
         let mapped = staging.slice(..).get_mapped_range().expect("mapped");
-        bytemuck::cast_slice::<u8, [f32; 4]>(&mapped)
-            .iter()
-            .map(|sum| Vec3::new(sum[0], sum[1], sum[2]) / sum[3])
-            .collect()
+        bytemuck::pod_collect_to_vec(&mapped)
+    }
+}
+
+/// `GBuffer` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Texel {
+    normal: u32,
+    depth: f32,
+    albedo_roughness: u32,
+    object_id: u32,
+    motion: [f32; 2],
+    previous_depth: f32,
+    _pad: u32,
+}
+
+impl Texel {
+    fn albedo(&self) -> Vec3 {
+        let [r, g, b, _] = self.albedo_roughness.to_le_bytes().map(|v| (v as f32 / 255.0).powi(2));
+        Vec3::new(r, g, b)
     }
 }
 
@@ -435,4 +474,188 @@ fn raw_mode_keeps_no_history() {
     let restarted = harness.render(&scene, &reference, 16, 32);
     let fresh = Harness::new().unwrap().render(&scene, &reference, 16, 32);
     assert_eq!(restarted, fresh);
+}
+
+fn raw(max_bounces: u32) -> RaytracingSettings { RaytracingSettings { mode: RaytracingMode::Raw, ..exact(max_bounces) } }
+
+/// Pixels a world-space offset covers, `distance` in front of the camera.
+fn pixels(offset: f32, distance: f32, size: u32, fov_degrees: f32) -> f32 {
+    offset / distance * (size as f32 / 2.0) / (fov_degrees.to_radians() / 2.0).tan()
+}
+
+fn assert_motion(texel: &Texel, expected: [f32; 2], what: &str) {
+    let [x, y] = texel.motion;
+    assert!((x - expected[0]).abs() < 0.02 && (y - expected[1]).abs() < 0.02, "{what}: {x}, {y} not {expected:?}");
+}
+
+#[test]
+fn the_gbuffer_describes_the_surface_behind_each_pixel() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 40.0);
+    let material = Material { base_color: Vec3::new(0.8, 0.5, 0.1), roughness: 0.6, ..Material::default() };
+    scene.add(PrimitiveShape::Cube, Vec3::ONE, Vec3::ZERO, Quat::IDENTITY, material);
+    harness.render(&scene, &raw(1), 16, 1);
+    let texels = harness.gbuffer(16);
+    let centre = &texels[8 * 16 + 8];
+    assert_close(centre.depth, 3.5, 0.001, "depth of the near face");
+    assert_close(centre.previous_depth, 3.5, 0.001, "previous depth");
+    assert!((centre.albedo() - Vec3::new(0.8, 0.5, 0.1)).abs().max_element() < 0.01, "{}", centre.albedo());
+    assert_close((centre.albedo_roughness >> 24) as f32 / 255.0, 0.6, 0.01, "roughness");
+    // Octahedral +Z is the middle of the square.
+    assert_eq!(centre.normal, 0);
+    assert!(centre.object_id != 0 && centre.object_id >> 31 == 0);
+    assert_eq!((texels[0].object_id, texels[0].depth), (0, 0.0), "sky");
+}
+
+#[test]
+fn split_signals_add_up_to_the_image() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.3, Vec3::new(0.0, 2.0, 5.0), Vec3::ZERO, 45.0);
+    let floor = Material { base_color: Vec3::new(0.7, 0.4, 0.2), roughness: 0.5, ..Material::default() };
+    scene.add(PrimitiveShape::Plane, Vec3::new(8.0, 0.0, 8.0), Vec3::ZERO, Quat::IDENTITY, floor);
+    let metal = Material { base_color: Vec3::splat(0.9), metallic: 1.0, roughness: 0.2, ..Material::default() };
+    scene.add(PrimitiveShape::Sphere, Vec3::splat(1.2), Vec3::new(-1.2, 0.6, 0.0), Quat::IDENTITY, metal);
+    let glass = Material { is_glass: true, roughness: 0.0, alpha: 0.3, ..Material::default() };
+    scene.add(PrimitiveShape::Sphere, Vec3::splat(1.0), Vec3::new(0.4, 0.5, 1.0), Quat::IDENTITY, glass);
+    let lamp = Material { emissive: Vec3::splat(4.0), ..Material::default() };
+    scene.add(PrimitiveShape::Cube, Vec3::splat(0.6), Vec3::new(1.4, 1.2, 0.0), Quat::IDENTITY, lamp);
+    scene.sun(Vec3::new(0.3, -1.0, -0.2), 2.0);
+    let size = 64;
+    let image = harness.render(&scene, &raw(4), size, 1);
+    let texels = harness.gbuffer(size);
+    let signals = harness.read::<[[f32; 4]; 3]>(harness.tracer.signal_buffer(), size);
+    let rgb = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]);
+    let (mut checked, mut diffuse_total, mut specular_total, mut emission_total) = (0, 0.0, 0.0, 0.0);
+    for y in 1..size - 1 {
+        for x in 1..size - 1 {
+            let at = |x: u32, y: u32| (y * size + x) as usize;
+            let i = at(x, y);
+            // The samples are jittered and the G-buffer is not, so their
+            // surfaces only surely agree away from silhouettes.
+            let inside = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)]
+                .iter()
+                .all(|&n| texels[n].object_id == texels[i].object_id);
+            if !inside { continue; }
+            let [diffuse, specular, emission] = signals[i].map(rgb);
+            let rebuilt = diffuse * texels[i].albedo() + specular + emission;
+            assert!((rebuilt - image[i]).abs().max_element() <= 0.02 * image[i].max_element() + 0.002,
+                "pixel {x},{y}: {rebuilt} is not {}", image[i]);
+            checked += 1;
+            diffuse_total += diffuse.element_mean();
+            specular_total += specular.element_mean();
+            emission_total += emission.element_mean();
+        }
+    }
+    assert!(checked > 2000, "{checked}");
+    assert!(diffuse_total > 0.0 && specular_total > 0.0 && emission_total > 0.0);
+}
+
+#[test]
+fn motion_vectors_follow_the_camera_and_objects() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.5, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 40.0);
+    scene.add(PrimitiveShape::Cube, Vec3::ONE, Vec3::new(-20.0, 0.0, 0.0), Quat::IDENTITY, matte(0.5));
+    let bystander = scene.engine.find_actor_by_name("object").unwrap();
+    scene
+        .engine
+        .spawn_actor("mover")
+        .with(Transform::default())
+        .bundle(RenderBundle {
+            shape: Shape { primitive: PrimitiveShape::Cube, size: Vec3::ONE },
+            material: matte(0.5),
+            renderable: Renderable { visible: true, ..Renderable::default() },
+        })
+        .build();
+    let mover = scene.engine.find_actor_by_name("mover").unwrap().entity();
+    let size = 32;
+    let (centre, corner) = ((16 * size + 16) as usize, 0);
+    let settings = raw(1);
+    let texels = |harness: &mut Harness, scene: &Scene| {
+        harness.render(scene, &settings, size, 1);
+        harness.gbuffer(size)
+    };
+    let move_to = |scene: &mut Scene, x: f32| {
+        scene.engine.raw_world_mut().get_mut::<Transform>(mover).unwrap().translation.x = x;
+        vetrace_core::systems::hierarchy::propagate_global_transforms(&mut scene.engine);
+    };
+
+    let first = texels(&mut harness, &scene);
+    assert_motion(&first[centre], [0.0, 0.0], "nothing has a past yet");
+
+    move_to(&mut scene, 0.1);
+    let moved = texels(&mut harness, &scene);
+    assert_motion(&moved[centre], [-pixels(0.1, 3.5, size, 40.0), 0.0], "object moved right");
+    assert_eq!(moved[centre].object_id, first[centre].object_id);
+    assert_motion(&moved[corner], [0.0, 0.0], "sky");
+    assert_motion(&texels(&mut harness, &scene)[centre], [0.0, 0.0], "object stopped");
+
+    // Removing an earlier object moves this one to another TLAS slot.
+    bystander.despawn(&mut scene.engine);
+    scene.engine.flush_commands();
+    move_to(&mut scene, 0.2);
+    let shifted = texels(&mut harness, &scene);
+    assert_motion(&shifted[centre], [-pixels(0.1, 3.5, size, 40.0), 0.0], "after a despawn");
+
+    let camera = scene.engine.get_resource_mut::<Camera>().unwrap();
+    (camera.position.x, camera.target.x) = (0.1, 0.1);
+    let panned = texels(&mut harness, &scene);
+    assert_motion(&panned[centre], [pixels(0.1, 3.5, size, 40.0), 0.0], "camera moved right");
+    assert_motion(&panned[corner], [0.0, 0.0], "moving sideways leaves the sky in place");
+
+    move_to(&mut scene, 0.3);
+    harness.tracer.reset_history();
+    assert_motion(&texels(&mut harness, &scene)[centre], [0.0, 0.0], "history was cleared");
+}
+
+#[test]
+fn skinned_meshes_report_motion_from_their_previous_pose() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.5, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 40.0);
+    let vertices = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .map(|(x, y)| MeshVertex { position: Vec3::new(x, y, 0.0), normal: Vec3::Z, weights: [1.0, 0.0, 0.0, 0.0], ..MeshVertex::default() });
+    let mesh = scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_mesh(MeshAsset {
+        name: "card".into(),
+        vertices: vertices.to_vec(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        revision: 0,
+    });
+    scene
+        .engine
+        .spawn_actor("card")
+        .with(Transform::default())
+        .with(ObjMesh { mesh, material: None, submesh_entities: Vec::new() })
+        .with(matte(0.5))
+        .with(Renderable { visible: true, ..Renderable::default() })
+        .build();
+    let size = 32;
+    let centre = (16 * size + 16) as usize;
+    let settings = raw(1);
+    let mut motion = |harness: &mut Harness, scene: &Scene, pose: f32| {
+        let mut frame = build_render_frame(&scene.engine);
+        let card = frame.objects.iter_mut().find(|object| object.mesh == Some(mesh)).expect("card");
+        card.skin = Some(RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * pose)] });
+        // Extraction folds the pose into the revision.
+        card.geometry_revision = u64::from(pose.to_bits());
+        harness.render_frame(scene, &frame, &settings, size, 1);
+        harness.gbuffer(size)[centre]
+    };
+    let step = [-pixels(0.1, 4.0, size, 40.0), 0.0];
+
+    assert_motion(&motion(&mut harness, &scene, 0.0), [0.0, 0.0], "first pose");
+    assert_motion(&motion(&mut harness, &scene, 0.1), step, "second pose");
+    assert_motion(&motion(&mut harness, &scene, 0.2), step, "third pose");
+    assert_motion(&motion(&mut harness, &scene, 0.2), [0.0, 0.0], "pose held");
+
+    // Enough new meshes to make the shared buffers repack, once while the pose
+    // changes and once while it does not.
+    for (batch, pose) in [(0, 0.3), (1, 0.3)] {
+        for i in 0..40 {
+            let radius = 0.5 + (batch * 40 + i) as f32 * 0.013;
+            let position = Vec3::new(50.0 + i as f32 * 3.0, batch as f32 * 3.0, 0.0);
+            scene.add(PrimitiveShape::Sphere, Vec3::splat(radius), position, Quat::IDENTITY, matte(0.5));
+        }
+        let expected = if batch == 0 { step } else { [0.0, 0.0] };
+        assert_motion(&motion(&mut harness, &scene, pose), expected, "across a repack");
+    }
+    assert_motion(&motion(&mut harness, &scene, 0.4), step, "after the repacks");
 }

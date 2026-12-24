@@ -12,9 +12,10 @@
 //! - Up / Down: more or fewer samples per frame
 //! - Escape: quit
 //!
-//! `--raster` starts with the normal renderer and `--frames N` quits after N
-//! frames. For repeatable measurements, `--moving` starts the object moving,
-//! `--pan` sways the camera, and `--immediate` asks for uncapped presentation.
+//! `--raster` starts with the normal renderer. `--frames N` quits after N frames
+//! and ignores input, leaving the cursor free. For repeatable measurements, `--moving` starts the object moving,
+//! `--pan` sways the camera, `--raw` starts in the raw view mode, and
+//! `--immediate` asks for uncapped presentation.
 //! The average frame and pass times are printed on exit.
 
 use std::error::Error;
@@ -51,6 +52,8 @@ struct PathTracedRoom {
     ball: Actor,
     moving: bool,
     panning: bool,
+    /// Off for timed runs, so that touching the mouse cannot change the view.
+    interactive: bool,
     motion_time: f32,
     pan_time: f32,
     last_frame: Instant,
@@ -61,12 +64,13 @@ struct PathTracedRoom {
 }
 
 impl PathTracedRoom {
-    fn new(moving: bool, panning: bool) -> Self {
+    fn new(moving: bool, panning: bool, interactive: bool) -> Self {
         Self {
             camera_controller: FreeFlightCameraController::default().with_movement_speed(2.5),
             ball: Actor::INVALID,
             moving,
             panning,
+            interactive,
             motion_time: 0.0,
             pan_time: 0.0,
             last_frame: Instant::now(),
@@ -221,7 +225,11 @@ impl App for PathTracedRoom {
         self.last_frame = now;
         let dt = seconds.min(0.1);
 
-        let input = engine.get_resource::<InputState>().cloned().unwrap_or_default();
+        let input = if self.interactive {
+            engine.get_resource::<InputState>().cloned().unwrap_or_default()
+        } else {
+            InputState::default()
+        };
         if input.was_key_pressed("Escape") || input.quit_requested() {
             engine.stop();
         }
@@ -259,14 +267,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let flag = |name: &str| args.iter().any(|arg| arg == name);
     let value = |name: &str| args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)?.parse::<u32>().ok());
+    let interactive = value("--frames").is_none();
     AppBuilder::new()
         .insert_resource(RenderSettings {
             title: "Vetrace path traced room".into(),
             width: value("--width").unwrap_or(1280),
             height: value("--height").unwrap_or(720),
             clear_color: [0.0, 0.0, 0.0, 1.0],
-            cursor_grab: true,
-            cursor_visible: false,
+            cursor_grab: interactive,
+            cursor_visible: !interactive,
             present_mode: if flag("--immediate") { PresentModePreference::Immediate } else { PresentModePreference::default() },
             ..RenderSettings::default()
         })
@@ -274,10 +283,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         .add_plugin(RaytracingPlugin::new(RaytracingSettings {
             enabled: !flag("--raster"),
             samples_per_frame: value("--samples").unwrap_or(1),
+            mode: if flag("--raw") { RaytracingMode::Raw } else { RaytracingMode::Reference },
             ..RaytracingSettings::default()
         }))
         .run_until_stopped(
-            PathTracedRoom::new(flag("--moving"), flag("--pan")),
+            PathTracedRoom::new(flag("--moving"), flag("--pan"), interactive),
             value("--frames").map(|frames| frames as usize),
             // No frame cap, so that the frame rate can be measured.
             0.0,

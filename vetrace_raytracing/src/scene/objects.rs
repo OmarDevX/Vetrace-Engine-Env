@@ -1,4 +1,5 @@
 use glam::{Mat4, Vec3};
+use vetrace_core::Entity;
 use vetrace_render::extension::SceneGeometry;
 use vetrace_render::{
     AlphaMode, CustomShaderReflectionCaptureMode, CustomShaderRenderBucket, Material, PrimitiveShape, RenderFrame,
@@ -17,6 +18,7 @@ const MASK_INDIRECT_ONLY: u8 = 0x2;
 
 /// One object ready to become a TLAS instance.
 pub(crate) struct SceneObject {
+    pub entity: Entity,
     pub geometry: SceneGeometry,
     pub object_to_world: Mat4,
     pub mask: u8,
@@ -40,6 +42,7 @@ pub(crate) fn collect_objects(
         if triangle_count(&geometry) == 0 { continue; }
         let instance = material_instance(resources, object, textures);
         objects.push(SceneObject {
+            entity: object.entity,
             geometry,
             object_to_world,
             mask,

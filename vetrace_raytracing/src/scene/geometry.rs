@@ -29,11 +29,34 @@ struct Entry {
     revision: u64,
     first_vertex: u32,
     vertex_count: u32,
+    /// Deforming meshes keep two poses side by side, so that the previous one
+    /// is still there for motion vectors. 1 for everything else.
+    poses: u32,
+    /// Which of the two holds the current pose.
+    pose: u32,
+    /// Frame the pose last changed.
+    posed: u64,
     first_index: u32,
     index_count: u32,
     blas: wgpu::Blas,
     size: wgpu::BlasTriangleGeometrySizeDescriptor,
     last_used: u64,
+}
+
+impl Entry {
+    fn pose_start(&self, pose: u32) -> u32 { self.first_vertex + pose * self.vertex_count }
+
+    /// Vertices this mesh occupies in the shared buffer.
+    fn allocated_vertices(&self) -> u32 { self.vertex_count * self.poses }
+}
+
+/// Where a mesh currently is in the shared buffers.
+pub(crate) struct MeshLocation<'a> {
+    pub first_vertex: u32,
+    /// Where the previous frame's pose is; the current one if it did not move.
+    pub previous_first_vertex: u32,
+    pub first_index: u32,
+    pub blas: &'a wgpu::Blas,
 }
 
 /// Every mesh packed into one vertex and one index buffer, plus one bottom-level
@@ -99,11 +122,16 @@ impl GeometryStore {
     pub(crate) fn vertex_buffer(&self) -> &wgpu::Buffer { &self.vertices.buffer }
     pub(crate) fn index_buffer(&self) -> &wgpu::Buffer { &self.indices.buffer }
 
-    /// First vertex, first index, and acceleration structure of a mesh.
-    pub(crate) fn lookup(&self, geometry: &SceneGeometry, non_opaque: bool) -> Option<(u32, u32, &wgpu::Blas)> {
-        self.entries
-            .get(&(geometry.key, non_opaque))
-            .map(|entry| (entry.first_vertex, entry.first_index, &entry.blas))
+    pub(crate) fn lookup(&self, geometry: &SceneGeometry, non_opaque: bool) -> Option<MeshLocation<'_>> {
+        self.entries.get(&(geometry.key, non_opaque)).map(|entry| {
+            let moved = entry.poses == 2 && entry.posed == self.frame;
+            MeshLocation {
+                first_vertex: entry.pose_start(entry.pose),
+                previous_first_vertex: entry.pose_start(if moved { 1 - entry.pose } else { entry.pose }),
+                first_index: entry.first_index,
+                blas: &entry.blas,
+            }
+        })
     }
 
     /// Uploads new and changed meshes. Returns whether the shared buffers were
@@ -137,10 +165,14 @@ impl GeometryStore {
             let same_size = self
                 .entries
                 .get(&request.key())
-                .is_some_and(|entry| entry.vertex_count == vertex_count && entry.index_count == index_count);
+                .is_some_and(|entry| {
+                    entry.vertex_count == vertex_count
+                        && entry.index_count == index_count
+                        && entry.poses == poses(request)
+                });
             if !same_size {
                 self.entries.remove(&request.key());
-                new_vertices += vertex_count as u64;
+                new_vertices += vertex_count as u64 * poses(request) as u64;
                 new_indices += index_count as u64;
             }
         }
@@ -172,18 +204,25 @@ impl GeometryStore {
         let grown = |needed: u64, stride: u64, minimum: u64| {
             (needed + needed / 2).max(minimum).min(limit / stride).max(1)
         };
-        let vertex_capacity = grown(live(|e| e.vertex_count) + new_vertices, VERTEX_SIZE, self.vertices.capacity);
+        let vertex_capacity = grown(live(Entry::allocated_vertices) + new_vertices, VERTEX_SIZE, self.vertices.capacity);
         let index_capacity = grown(live(|e| e.index_count) + new_indices, INDEX_SIZE, self.indices.capacity);
         let mut vertices = Arena::new(device, self.vertices.label, VERTEX_SIZE, vertex_capacity);
         let mut indices = Arena::new(device, self.indices.label, INDEX_SIZE, index_capacity);
         for (key, entry) in &mut self.entries {
-            let first_vertex = vertices.allocate(entry.vertex_count as u64);
+            let first_vertex = vertices.allocate(entry.allocated_vertices() as u64);
             let first_index = indices.allocate(entry.index_count as u64);
             // Rewritten meshes are uploaded with `write_buffer`, which runs
             // before this encoder; copying them here would undo the upload.
             if !rewritten.contains(key) {
-                copy_range(encoder, &self.vertices, entry.first_vertex, &vertices, first_vertex, entry.vertex_count);
+                let count = entry.allocated_vertices();
+                copy_range(encoder, &self.vertices, entry.first_vertex, &vertices, first_vertex, count);
                 copy_range(encoder, &self.indices, entry.first_index, &indices, first_index, entry.index_count);
+            } else if entry.poses == 2 {
+                // The pose about to become the previous one still has to move.
+                // The upload writes the other half, so the two do not collide.
+                let offset = entry.pose * entry.vertex_count;
+                let (from, to) = (entry.first_vertex + offset, first_vertex + offset);
+                copy_range(encoder, &self.vertices, from, &vertices, to, entry.vertex_count);
             }
             entry.first_vertex = first_vertex;
             entry.first_index = first_index;
@@ -196,9 +235,11 @@ impl GeometryStore {
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, request: &GeometryRequest<'_>) {
         let key = request.key();
         let (vertex_count, index_count) = counts(request.geometry);
-        if !self.entries.contains_key(&key) {
+        let new = !self.entries.contains_key(&key);
+        if new {
             let limits = device.limits();
-            let too_large = !self.vertices.fits(vertex_count as u64)
+            let allocated = vertex_count as u64 * poses(request) as u64;
+            let too_large = !self.vertices.fits(allocated)
                 || !self.indices.fits(index_count as u64)
                 || index_count / 3 > limits.max_blas_primitive_count;
             if too_large {
@@ -210,7 +251,7 @@ impl GeometryStore {
             let entry = create_entry(
                 device,
                 request,
-                self.vertices.allocate(vertex_count as u64),
+                self.vertices.allocate(allocated),
                 self.indices.allocate(index_count as u64),
             );
             self.entries.insert(key, entry);
@@ -218,8 +259,16 @@ impl GeometryStore {
         let Some(entry) = self.entries.get_mut(&key) else { return; };
         entry.revision = request.geometry.revision;
         entry.last_used = self.frame;
+        if !new && entry.poses == 2 {
+            entry.pose = 1 - entry.pose;
+            entry.posed = self.frame;
+        }
         let vertices: Vec<GpuVertex> = request.geometry.vertices().iter().map(GpuVertex::from).collect();
-        self.vertices.write(queue, entry.first_vertex, bytemuck::cast_slice(&vertices));
+        // A new mesh has no earlier pose, so both halves start out the same.
+        let written = if new { 0..entry.poses } else { entry.pose..entry.pose + 1 };
+        for pose in written {
+            self.vertices.write(queue, entry.pose_start(pose), bytemuck::cast_slice(&vertices));
+        }
         match request.geometry.indices() {
             Some(indices) => {
                 self.indices.write(queue, entry.first_index, bytemuck::cast_slice(&indices[..index_count as usize]));
@@ -244,7 +293,7 @@ impl GeometryStore {
                 geometry: wgpu::BlasGeometries::TriangleGeometries(vec![wgpu::BlasTriangleGeometry {
                     size: &entry.size,
                     vertex_buffer: &self.vertices.buffer,
-                    first_vertex: entry.first_vertex,
+                    first_vertex: entry.pose_start(entry.pose),
                     vertex_stride: VERTEX_SIZE,
                     index_buffer: Some(&self.indices.buffer),
                     first_index: Some(entry.first_index),
@@ -262,6 +311,8 @@ impl GeometryStore {
 fn counts(geometry: &SceneGeometry) -> (u32, u32) {
     (geometry.vertices().len() as u32, triangle_count(geometry) as u32 * 3)
 }
+
+fn poses(request: &GeometryRequest<'_>) -> u32 { if request.dynamic { 2 } else { 1 } }
 
 fn create_entry(device: &wgpu::Device, request: &GeometryRequest<'_>, first_vertex: u32, first_index: u32) -> Entry {
     let (vertex_count, index_count) = counts(request.geometry);
@@ -290,7 +341,19 @@ fn create_entry(device: &wgpu::Device, request: &GeometryRequest<'_>, first_vert
         },
         wgpu::BlasGeometrySizeDescriptors::Triangles { descriptors: vec![size.clone()] },
     );
-    Entry { revision: 0, first_vertex, vertex_count, first_index, index_count, blas, size, last_used: 0 }
+    Entry {
+        revision: 0,
+        first_vertex,
+        vertex_count,
+        poses: poses(request),
+        pose: 0,
+        posed: 0,
+        first_index,
+        index_count,
+        blas,
+        size,
+        last_used: 0,
+    }
 }
 
 fn copy_range(encoder: &mut wgpu::CommandEncoder, from: &Arena, from_first: u32, to: &Arena, to_first: u32, count: u32) {

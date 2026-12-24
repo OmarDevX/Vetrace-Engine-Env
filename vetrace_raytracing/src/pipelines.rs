@@ -8,6 +8,8 @@ use crate::path_tracer::SceneBindingSources;
 /// Compute and resolve pipelines with their layouts.
 pub(crate) struct Pipelines {
     pub trace: wgpu::ComputePipeline,
+    /// [`Self::trace`] that also writes the split signals.
+    pub trace_split: wgpu::ComputePipeline,
     scene_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
@@ -37,16 +39,23 @@ impl Pipelines {
             bind_group_layouts: &[Some(&scene_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let trace = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("vetrace_raytracing path trace"),
-            layout: Some(&layout),
-            module: &shader,
-            entry_point: Some("trace_main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let pipeline = |split: bool| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("vetrace_raytracing path trace"),
+                layout: Some(&layout),
+                module: &shader,
+                entry_point: Some("trace_main"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("SPLIT_SIGNALS", if split { 1.0 } else { 0.0 })],
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        };
+        let (trace, trace_split) = (pipeline(false), pipeline(true));
         Self {
             trace,
+            trace_split,
             scene_layout,
             texture_layout,
             resolve_layout: resolve_layout(device),
@@ -80,6 +89,9 @@ impl Pipelines {
             (6, sources.emissive),
             (7, sources.accumulation),
             (8, sources.depth),
+            (12, sources.motion),
+            (13, sources.gbuffer),
+            (14, sources.signals),
         ]
         .into_iter()
         .map(|(binding, buffer)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })
@@ -167,6 +179,9 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             buffer_entry(6, stage, read),
             buffer_entry(7, stage, write),
             buffer_entry(8, stage, write),
+            buffer_entry(12, stage, read),
+            buffer_entry(13, stage, write),
+            buffer_entry(14, stage, write),
             cube(9),
             cube(10),
             wgpu::BindGroupLayoutEntry {

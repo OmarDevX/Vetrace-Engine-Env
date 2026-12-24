@@ -6,6 +6,10 @@ enable wgpu_binding_array;
 // Lighting units match the engine's raster materials: Lambert `base / pi`, GGX
 // specular with F0 0.04 for dielectrics, and `color * intensity / d^2` lights.
 
+// Whether to write `signals`. A pipeline constant, so that reference renders do
+// not pay for the bookkeeping inside the path loop.
+override SPLIT_SIGNALS: bool = false;
+
 const PI: f32 = 3.14159265359;
 const T_MAX: f32 = 1.0e9;
 
@@ -49,6 +53,34 @@ struct Globals {
     light_radius: f32,
     clamp_indirect: f32,
     environment_draw_sky: u32,
+    previous_view_proj: mat4x4<f32>,
+};
+
+// Where each TLAS instance was in the previous frame.
+struct Motion {
+    // Rows of the previous object-to-world matrix.
+    previous_object_to_world: mat3x4<f32>,
+    previous_first_vertex: u32,
+    object_id: u32,
+};
+
+// The surface behind each pixel centre.
+struct GBuffer {
+    normal: u32,            // octahedral, 2x16 snorm
+    depth: f32,             // view depth, 0 for sky
+    albedo_roughness: u32,  // 4x8 unorm, albedo stored as its square root
+    object_id: u32,         // 0 for sky, top bit set for glass
+    motion: vec2<f32>,      // previous minus current position, in pixels
+    previous_depth: f32,    // view depth the surface had in the previous frame
+    _pad: u32,
+};
+
+// This frame's light, split for filtering. The pixel's radiance before fog is
+// diffuse * albedo + specular + emission.
+struct Signals {
+    diffuse: vec4<f32>,     // divided by the surface albedo
+    specular: vec4<f32>,    // w: distance travelled from the first surface
+    emission: vec4<f32>,    // light seen directly: emitters and sky
 };
 
 struct Instance {
@@ -116,6 +148,9 @@ struct EmissiveTriangle {
 @group(0) @binding(9) var environment_primary: texture_cube<f32>;
 @group(0) @binding(10) var environment_secondary: texture_cube<f32>;
 @group(0) @binding(11) var environment_sampler: sampler;
+@group(0) @binding(12) var<storage, read> motion: array<Motion>;
+@group(0) @binding(13) var<storage, read_write> gbuffer: array<GBuffer>;
+@group(0) @binding(14) var<storage, read_write> signals: array<Signals>;
 
 @group(1) @binding(0) var material_textures: binding_array<texture_2d<f32>>;
 @group(1) @binding(1) var material_sampler: sampler;
@@ -211,6 +246,12 @@ fn sky_radiance(direction: vec3<f32>, camera_ray: bool) -> vec3<f32> {
 
 fn vertex_position(v: Vertex) -> vec3<f32> { return vec3<f32>(v.px, v.py, v.pz); }
 
+fn octahedral_encode(normal: vec3<f32>) -> u32 {
+    let n = normal / max(abs(normal.x) + abs(normal.y) + abs(normal.z), 1.0e-20);
+    let folded = (vec2<f32>(1.0) - abs(n.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+    return pack2x16snorm(select(folded, n.xy, n.z >= 0.0));
+}
+
 fn octahedral_decode(packed: u32) -> vec3<f32> {
     let e = unpack2x16snorm(packed);
     var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
@@ -258,6 +299,10 @@ struct Hit {
     world_to_object: mat4x3<f32>,
 };
 
+// The G-buffer ray takes blended surfaces that are mostly opaque instead of
+// choosing at random, so its depth, normal and ID do not flicker.
+var<private> deterministic_alpha: bool;
+
 fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
     var query: ray_query;
     rayQueryInitialize(&query, scene, RayDesc(RAY_FLAG_NONE, mask, 0.0, T_MAX, origin, direction));
@@ -267,7 +312,7 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
         let instance = instances[candidate.instance_custom_data];
         // Glass is only non-opaque for shadow rays.
         if ((instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND)) == 0u
-            || random() < candidate_opacity(instance, candidate.primitive_index, candidate.barycentrics)) {
+            || select(random(), 0.5, deterministic_alpha) < candidate_opacity(instance, candidate.primitive_index, candidate.barycentrics)) {
             rayQueryConfirmIntersection(&query);
         }
     }
@@ -461,6 +506,8 @@ fn specular_probability(surface: Surface, nov: f32) -> f32 {
 struct BsdfEval {
     // BSDF times cosine.
     value: vec3<f32>,
+    // The part of `value` from the diffuse lobe.
+    diffuse: vec3<f32>,
     pdf: f32,
 };
 
@@ -479,6 +526,7 @@ fn evaluate_bsdf(surface: Surface, v: vec3<f32>, l: vec3<f32>) -> BsdfEval {
     let diffuse = (vec3<f32>(1.0) - f) * (1.0 - surface.metallic) * surface.base_color / PI;
     let p = specular_probability(surface, nov);
     result.value = (diffuse + specular) * nol;
+    result.diffuse = diffuse * nol;
     result.pdf = p * d * ggx_g1(nov, a2) / (4.0 * nov) + (1.0 - p) * nol / PI;
     return result;
 }
@@ -582,43 +630,52 @@ fn sample_light(light: Light, position: vec3<f32>, u: vec2<f32>) -> LightSample 
     return result;
 }
 
+struct Direct {
+    value: vec3<f32>,
+    diffuse: vec3<f32>,
+};
+
 // Resample up to 16 lights by unshadowed contribution, then trace one shadow
 // ray. Every light is considered when the scene has 16 or fewer.
-fn direct_analytic(surface: Surface, v: vec3<f32>) -> vec3<f32> {
+fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
     let count = globals.light_count;
-    if (count == 0u) { return vec3<f32>(0.0); }
+    if (count == 0u) { return Direct(); }
     let candidates = min(count, 16u);
     let subset_scale = f32(count) / f32(candidates);
     var total = 0.0;
     var chosen_value = vec3<f32>(0.0);
+    var chosen_diffuse = vec3<f32>(0.0);
     var chosen_weight = 0.0;
     var chosen: LightSample;
     for (var i = 0u; i < candidates; i++) {
         var index = i;
         if (count > candidates) { index = min(u32(random() * f32(count)), count - 1u); }
         let light = sample_light(lights[index], surface.position, random2());
-        let value = evaluate_bsdf(surface, v, light.direction).value * light.radiance;
+        let bsdf = evaluate_bsdf(surface, v, light.direction);
+        let value = bsdf.value * light.radiance;
         let weight = luminance(value);
         if (weight <= 0.0) { continue; }
         total += weight;
         if (random() * total < weight) {
             chosen_value = value;
+            chosen_diffuse = bsdf.diffuse * light.radiance;
             chosen_weight = weight;
             chosen = light;
         }
     }
-    if (chosen_weight <= 0.0) { return vec3<f32>(0.0); }
+    if (chosen_weight <= 0.0) { return Direct(); }
     var visible = vec3<f32>(1.0);
     if (chosen.casts_shadows) {
         let origin = offset_origin(surface.shadow_position, surface.geometric_normal);
         visible = visibility(origin, chosen.direction, chosen.distance * 0.9999);
     }
-    return chosen_value * visible * (total / chosen_weight) * subset_scale;
+    let scale = total / chosen_weight;
+    return Direct(chosen_value * visible * scale * subset_scale, chosen_diffuse * visible * scale * subset_scale);
 }
 
-fn direct_emissive(surface: Surface, v: vec3<f32>) -> vec3<f32> {
+fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let count = globals.emissive_count;
-    if (count == 0u) { return vec3<f32>(0.0); }
+    if (count == 0u) { return Direct(); }
     let pick = random();
     var low = 0u;
     var high = count - 1u;
@@ -635,12 +692,12 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> vec3<f32> {
     let to_light = point - origin;
     let distance2 = dot(to_light, to_light);
     let distance = sqrt(distance2);
-    if (distance < 1.0e-5) { return vec3<f32>(0.0); }
+    if (distance < 1.0e-5) { return Direct(); }
     let l = to_light / distance;
     let cos_light = dot(normalize(cross(light.e1, light.e2)), -l);
-    if (cos_light <= 0.0 && (instance.flags & FLAG_DOUBLE_SIDED) == 0u) { return vec3<f32>(0.0); }
+    if (cos_light <= 0.0 && (instance.flags & FLAG_DOUBLE_SIDED) == 0u) { return Direct(); }
     let bsdf = evaluate_bsdf(surface, v, l);
-    if (max_component(bsdf.value) <= 0.0) { return vec3<f32>(0.0); }
+    if (max_component(bsdf.value) <= 0.0) { return Direct(); }
 
     var emitted = instance.emissive;
     if (instance.emissive_texture >= 0) {
@@ -650,7 +707,8 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> vec3<f32> {
     }
     let pdf = instance.light_pdf * distance2 / max(abs(cos_light), 1.0e-6);
     let visible = visibility(origin, l, distance * 0.9995);
-    return bsdf.value * emitted * visible * (power_heuristic(pdf, bsdf.pdf) / pdf);
+    let weight = power_heuristic(pdf, bsdf.pdf) / pdf;
+    return Direct(bsdf.value * emitted * visible * weight, bsdf.diffuse * emitted * visible * weight);
 }
 
 // ---- Integrator ----------------------------------------------------------
@@ -711,7 +769,17 @@ fn trace_camera(ray: Ray) -> Hit {
     return none;
 }
 
-fn path_radiance(primary: Ray) -> vec3<f32> {
+struct PathSample {
+    radiance: vec3<f32>,
+    // The split of `radiance` before fog; see `Signals`.
+    diffuse: vec3<f32>,
+    albedo: vec3<f32>,
+    emission: vec3<f32>,
+    unfogged: vec3<f32>,
+    specular_distance: f32,
+};
+
+fn path_radiance(primary: Ray) -> PathSample {
     var ray = primary;
     var radiance = vec3<f32>(0.0);
     var throughput = vec3<f32>(1.0);
@@ -723,12 +791,25 @@ fn path_radiance(primary: Ray) -> vec3<f32> {
     var sampled_through_glass = false;
     var blurred = false;
     var first_distance = -1.0;
+    // Diffuse light from the first surface, and the share of anything found
+    // further along the path that left it through the diffuse lobe.
+    var diffuse = vec3<f32>(0.0);
+    var diffuse_share = vec3<f32>(0.0);
+    var albedo = vec3<f32>(0.0);
+    var emission = vec3<f32>(0.0);
+    var specular_distance = 0.0;
 
     for (var bounce = 0u; bounce <= globals.max_bounces; bounce++) {
         var hit: Hit;
         if (bounce == 0u) { hit = trace_camera(ray); } else { hit = trace(ray.origin, ray.direction, MASK_ALL); }
+        if (SPLIT_SIGNALS && bounce == 1u) { specular_distance = select(hit.t, 1.0e4, hit.kind == KIND_NONE); }
         if (hit.kind == KIND_NONE) {
-            radiance += clamp_radiance(throughput * sky_radiance(ray.direction, bounce == 0u), bounce);
+            let sky = clamp_radiance(throughput * sky_radiance(ray.direction, bounce == 0u), bounce);
+            radiance += sky;
+            if (SPLIT_SIGNALS) {
+                diffuse += sky * diffuse_share;
+                if (bounce == 0u) { emission += sky; }
+            }
             break;
         }
         if (bounce == 0u) { first_distance = hit.t; }
@@ -744,7 +825,12 @@ fn path_radiance(primary: Ray) -> vec3<f32> {
                 let cosine = max(abs(dot(surface.geometric_normal, v)), 1.0e-6);
                 weight = power_heuristic(bsdf_pdf, surface.light_pdf * hit.t * hit.t / cosine);
             }
-            radiance += clamp_radiance(throughput * surface.emissive * weight, bounce);
+            let emitted = clamp_radiance(throughput * surface.emissive * weight, bounce);
+            radiance += emitted;
+            if (SPLIT_SIGNALS) {
+                diffuse += emitted * diffuse_share;
+                if (bounce == 0u) { emission += emitted; }
+            }
         }
         if (bounce == globals.max_bounces) { break; }
 
@@ -757,13 +843,22 @@ fn path_radiance(primary: Ray) -> vec3<f32> {
             ray.origin = offset_origin(surface.position, surface.geometric_normal * side);
             ray.direction = glass.direction;
         } else {
-            let direct = direct_analytic(surface, v) + direct_emissive(surface, v);
-            radiance += clamp_radiance(throughput * direct, bounce);
+            let analytic = direct_analytic(surface, v);
+            let area = direct_emissive(surface, v);
+            let direct = clamp_radiance(throughput * (analytic.value + area.value), bounce);
+            radiance += direct;
+            if (SPLIT_SIGNALS && bounce == 0u) {
+                albedo = surface.base_color * (1.0 - surface.metallic);
+                diffuse += throughput * (analytic.diffuse + area.diffuse);
+            } else if (SPLIT_SIGNALS) {
+                diffuse += direct * diffuse_share;
+            }
 
             let l = sample_bsdf(surface, v);
             let bsdf = evaluate_bsdf(surface, v, l);
             if (bsdf.pdf <= 0.0) { break; }
             throughput *= bsdf.value / bsdf.pdf;
+            if (SPLIT_SIGNALS && bounce == 0u) { diffuse_share = bsdf.diffuse / max(bsdf.value, vec3<f32>(1.0e-20)); }
             bsdf_pdf = bsdf.pdf;
             specular_bounce = false;
             sampled_through_glass = true;
@@ -781,8 +876,69 @@ fn path_radiance(primary: Ray) -> vec3<f32> {
         if (max_component(throughput) <= 0.0) { break; }
     }
 
+    let unfogged = radiance;
     if (first_distance >= 0.0) { radiance = apply_fog(radiance, primary.direction, first_distance); }
-    return radiance;
+    let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
+    return PathSample(radiance, demodulated, albedo, emission, unfogged, specular_distance);
+}
+
+// ---- G-buffer ------------------------------------------------------------
+
+fn pixel_of(clip: vec4<f32>) -> vec2<f32> {
+    let ndc = clip.xy / clip.w;
+    return (ndc * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(globals.size);
+}
+
+// Where something now at `current` was last frame, relative to it, in pixels.
+fn screen_motion(current: vec4<f32>, previous: vec4<f32>) -> vec2<f32> {
+    // Behind the previous camera: point far off screen.
+    if (previous.w <= 0.0 || current.w <= 0.0) { return vec2<f32>(1.0e6); }
+    return pixel_of(previous) - pixel_of(current);
+}
+
+// Traced through the pixel centre, so that it lines up with rasterized geometry
+// drawn on top and does not jitter.
+fn write_gbuffer(pixel: vec2<u32>, index: u32) {
+    seed_rng(pixel, 0xffffffffu);
+    let center = camera_ray(vec2<f32>(pixel) + 0.5);
+    deterministic_alpha = true;
+    let hit = trace_camera(center);
+    deterministic_alpha = false;
+
+    var texel: GBuffer;
+    var depth = 1.0;
+    if (hit.kind == KIND_NONE) {
+        // The sky is infinitely far away: only camera rotation moves it.
+        let direction = vec4<f32>(center.direction, 0.0);
+        texel.normal = octahedral_encode(-center.direction);
+        texel.albedo_roughness = pack4x8unorm(vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        texel.motion = screen_motion(globals.view_proj * direction, globals.previous_view_proj * direction);
+    } else {
+        let surface = load_surface(hit, center.direction, 0.0);
+        let instance = instances[hit.instance];
+        let previous = motion[hit.instance];
+        let first = instance.first_index + hit.primitive * 3u;
+        let tri = vec3<u32>(indices[first], indices[first + 1u], indices[first + 2u])
+            + vec3<u32>(previous.previous_first_vertex);
+        let w = vec3<f32>(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics.x, hit.barycentrics.y);
+        let local_before = vertex_position(vertices[tri.x]) * w.x + vertex_position(vertices[tri.y]) * w.y
+            + vertex_position(vertices[tri.z]) * w.z;
+        let before = vec4<f32>(local_before, 1.0) * previous.previous_object_to_world;
+
+        let clip = globals.view_proj * vec4<f32>(surface.position, 1.0);
+        let previous_clip = globals.previous_view_proj * vec4<f32>(before, 1.0);
+        depth = clamp(clip.z / clip.w, 0.0, 1.0);
+        let albedo = surface.base_color * (1.0 - surface.metallic);
+        let glass = (surface.flags & FLAG_GLASS) != 0u;
+        texel.normal = octahedral_encode(surface.normal);
+        texel.depth = clip.w;
+        texel.albedo_roughness = pack4x8unorm(vec4<f32>(sqrt(albedo), sqrt(surface.alpha)));
+        texel.object_id = previous.object_id | select(0u, 0x80000000u, glass);
+        texel.motion = screen_motion(clip, previous_clip);
+        texel.previous_depth = previous_clip.w;
+    }
+    gbuffer[index] = texel;
+    scene_depth[index] = depth;
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -791,28 +947,38 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let pixel = id.xy;
     let index = pixel.y * globals.size.x + pixel.x;
 
-    if (globals.sample_index == 0u) {
-        // Depth for whatever is composited on top; it uses the pixel centre so
-        // it lines up with rasterized geometry.
-        seed_rng(pixel, 0xffffffffu);
-        let center = camera_ray(vec2<f32>(pixel) + 0.5);
-        let hit = trace_camera(center);
-        var depth = 1.0;
-        if (hit.kind != KIND_NONE) {
-            let clip = globals.view_proj * vec4<f32>(center.origin + center.direction * hit.t, 1.0);
-            depth = clamp(clip.z / clip.w, 0.0, 1.0);
-        }
-        scene_depth[index] = depth;
-    }
+    if (globals.sample_index == 0u) { write_gbuffer(pixel, index); }
 
     var sum = vec3<f32>(0.0);
+    var diffuse = vec3<f32>(0.0);
+    var specular = vec3<f32>(0.0);
+    var emission = vec3<f32>(0.0);
+    var specular_distance = 0.0;
     for (var i = 0u; i < globals.samples_per_frame; i++) {
         seed_rng(pixel, globals.sample_index + i);
-        let radiance = path_radiance(camera_ray(vec2<f32>(pixel) + random2()));
+        let path = path_radiance(camera_ray(vec2<f32>(pixel) + random2()));
+        let radiance = path.radiance;
         // A single NaN would stay in the running average forever.
-        if (all(radiance >= vec3<f32>(0.0)) && all(radiance < vec3<f32>(1.0e8))) { sum += radiance; }
+        if (all(radiance >= vec3<f32>(0.0)) && all(radiance < vec3<f32>(1.0e8))) {
+            sum += radiance;
+        }
+        if (SPLIT_SIGNALS && all(radiance >= vec3<f32>(0.0)) && all(radiance < vec3<f32>(1.0e8))) {
+            diffuse += path.diffuse;
+            emission += path.emission;
+            specular += max(path.unfogged - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
+            specular_distance += path.specular_distance;
+        }
     }
     var previous = vec4<f32>(0.0);
     if (globals.sample_index > 0u) { previous = accumulation[index]; }
     accumulation[index] = previous + vec4<f32>(sum, f32(globals.samples_per_frame));
+
+    if (SPLIT_SIGNALS) {
+        let scale = 1.0 / f32(globals.samples_per_frame);
+        signals[index] = Signals(
+            vec4<f32>(diffuse * scale, 0.0),
+            vec4<f32>(specular * scale, specular_distance * scale),
+            vec4<f32>(emission * scale, 0.0),
+        );
+    }
 }
