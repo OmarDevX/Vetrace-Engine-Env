@@ -18,12 +18,6 @@ impl Default for Outline {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-pub struct CameraAttachment {
-    pub camera: Option<vetrace_core::Entity>,
-    pub offset: Vec3,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bloom {
     pub enabled: bool,
@@ -35,20 +29,6 @@ pub struct Bloom {
 impl Default for Bloom {
     fn default() -> Self {
         Self { enabled: false, threshold: 1.0, intensity: 0.5, radius: 1.0 }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct DepthOfField {
-    pub enabled: bool,
-    pub focus_distance: f32,
-    pub aperture: f32,
-    pub focal_length: f32,
-}
-
-impl Default for DepthOfField {
-    fn default() -> Self {
-        Self { enabled: false, focus_distance: 10.0, aperture: 2.8, focal_length: 50.0 }
     }
 }
 
