@@ -316,16 +316,20 @@ pub(super) fn shape_signature(shape: Option<&Shape>) -> u64 {
         return u64::MAX;
     };
     let kind = match shape.primitive {
-        PrimitiveShape::Cube => 1_u64,
+        PrimitiveShape::Cube => 1_u32,
         PrimitiveShape::Sphere => 2,
         PrimitiveShape::Capsule => 3,
         PrimitiveShape::Plane => 4,
         PrimitiveShape::Quad => 5,
     };
-    let sx = (shape.size.x.to_bits() as u64) & 0xffff;
-    let sy = (shape.size.y.to_bits() as u64) & 0xffff;
-    let sz = (shape.size.z.to_bits() as u64) & 0xffff;
-    kind | (sx << 8) | (sy << 24) | (sz << 40)
+    // Every bit of the size matters: round values such as 1.0 and 10.0 have
+    // identical low mantissa bits, so a truncated key would mix up meshes.
+    fnv1a64(bytemuck::cast_slice(&[
+        kind,
+        shape.size.x.to_bits(),
+        shape.size.y.to_bits(),
+        shape.size.z.to_bits(),
+    ]))
 }
 
 pub(super) fn pipeline_signature(pipeline: &PipelineKind) -> u64 {
@@ -393,5 +397,40 @@ mod shadow_distance_tests {
         assert_ne!(geometry_cache_key(&a, None), geometry_cache_key(&object(8, Some(0.0)), None));
         assert_eq!(geometry_cache_key(&object(7, None), None), geometry_cache_key(&object(9, None), None),
             "static meshes stay shared between entities");
+    }
+}
+
+#[cfg(test)]
+mod shape_cache_key_tests {
+    use super::*;
+
+    #[test]
+    fn differently_sized_primitives_never_share_a_mesh() {
+        // Round sizes such as 1.0, 1.5, and 10.0 only differ in the high bits
+        // of their float representation.
+        let sizes = [0.5_f32, 1.0, 1.5, 2.0, 4.0, 10.0];
+        let key = |size: Vec3| {
+            geometry_cache_key(&RenderObject {
+                entity: vetrace_core::Entity(1),
+                name: None,
+                transform: vetrace_core::GlobalTransform::default(),
+                shape: Some(Shape { primitive: PrimitiveShape::Plane, size }),
+                mesh: None,
+                material: Material::default(),
+                custom_shader: None,
+                outline: None,
+                skin: None,
+                geometry_revision: 0,
+                render_layers: u32::MAX,
+                baked_lightmap: None,
+                baked_probes: None,
+            }, None)
+        };
+        let mut keys = HashSet::new();
+        for x in sizes {
+            for z in sizes {
+                assert!(keys.insert(key(Vec3::new(x, 0.0, z))), "plane {x}x{z} reuses another plane's mesh");
+            }
+        }
     }
 }
