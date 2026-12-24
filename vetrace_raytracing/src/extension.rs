@@ -32,6 +32,8 @@ impl RenderExtension for PathTracerExtension {
             return;
         }
         request.features |= required_features();
+        // Optional: only the timing statistics need it.
+        request.features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         request.limits = required_limits(adapter, request.limits.clone(), self.max_textures);
         // SAFETY: opts in to wgpu's ray query API, which is marked experimental
         // because validation may be incomplete. The shaders only use the ray

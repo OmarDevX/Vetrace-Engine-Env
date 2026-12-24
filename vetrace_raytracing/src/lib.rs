@@ -23,8 +23,9 @@ mod pipelines;
 mod plugin;
 mod scene;
 mod settings;
+mod timing;
 
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};
 pub use plugin::RaytracingPlugin;
-pub use settings::{RaytracingSettings, RaytracingStats, RaytracingStatus};
+pub use settings::{RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};

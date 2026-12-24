@@ -24,7 +24,10 @@ Try it:
 cargo run --release -p vetrace_raytracing --example path_traced_room
 ```
 
-R switches between path tracing and the normal renderer.
+Fly with WASD and the mouse. R switches between path tracing and the normal
+renderer, V between the two view modes, and M starts a moving object. An overlay
+shows the frame rate and the GPU time of each pass. The top of
+`examples/path_traced_room.rs` lists the remaining keys and flags.
 
 ## Requirements
 
@@ -43,6 +46,7 @@ Change the `RaytracingSettings` resource at any time.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Off returns to the normal renderer |
+| `mode` | `Reference` | `Reference` accumulates until something changes, `Raw` shows one sample with no history |
 | `samples_per_frame` | 1 | Paths per pixel each frame |
 | `max_samples` | 4096 | Stop refining here, 0 never stops |
 | `max_bounces` | 6 | Bounces after the first hit |
@@ -51,6 +55,28 @@ Change the `RaytracingSettings` resource at any time.
 | `sun_angular_radius` | 0.005 | Softness of directional light shadows, in radians |
 | `light_radius` | 0.05 | Softness of point and spot light shadows, in world units |
 | `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
+
+`RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
+the GPU time of the trace and resolve passes.
+
+## Performance
+
+The example room on an RTX 4050 Laptop GPU (NVIDIA 620.85, Vulkan, release
+build), one sample per pixel and six bounces, averaged over 1470 frames:
+
+| Size | Scene | fps | Frame | Path trace | Resolve |
+| --- | --- | --- | --- | --- | --- |
+| 1280x720 | still | 191 | 5.23 ms | 5.08 ms | 0.05 ms |
+| 1280x720 | camera and object moving | 188 | 5.33 ms | 5.13 ms | 0.05 ms |
+| 1920x1080 | still | 87 | 11.57 ms | 11.08 ms | 0.32 ms |
+| 1920x1080 | camera and object moving | 84 | 11.86 ms | 11.31 ms | 0.33 ms |
+
+To repeat a row, with `--pan --moving` for the moving ones:
+
+```bash
+cargo run --release -p vetrace_raytracing --example path_traced_room -- \
+    --immediate --width 1920 --height 1080 --frames 1500
+```
 
 ## What it renders
 
@@ -90,6 +116,7 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `extension.rs` | Connects to `vetrace_render::RenderExtension` |
 | `path_tracer.rs` | Frame logic, usable without a window |
 | `pipelines.rs` | Pipelines and bind groups |
+| `timing.rs` | GPU timestamps of the two passes |
 | `scene/` | Meshes, materials, lights, and sky as GPU tables |
 | `shaders/path_trace.wgsl` | The integrator |
 | `shaders/resolve.wgsl` | Tone mapping and depth output |

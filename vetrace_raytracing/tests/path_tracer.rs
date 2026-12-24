@@ -418,3 +418,21 @@ fn lights_without_shadows_shine_through_their_lamp() {
     assert_eq!(brightness(ShadowMode::Hard, false), 0.0);
     assert_eq!(brightness(ShadowMode::None, true), 0.0);
 }
+
+#[test]
+fn raw_mode_keeps_no_history() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.5, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 40.0);
+    scene.add(PrimitiveShape::Cube, Vec3::ONE, Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+    let reference = exact(2);
+    let raw = RaytracingSettings { mode: RaytracingMode::Raw, ..exact(2) };
+    harness.render(&scene, &reference, 16, 32);
+    let first = harness.render(&scene, &raw, 16, 1);
+    let second = harness.render(&scene, &raw, 16, 1);
+    assert_eq!(harness.tracer.stats().accumulated_samples, 1);
+    assert_ne!(first, second, "each frame needs its own noise");
+    // Going back starts over instead of averaging onto the last raw frame.
+    let restarted = harness.render(&scene, &reference, 16, 32);
+    let fresh = Harness::new().unwrap().render(&scene, &reference, 16, 32);
+    assert_eq!(restarted, fresh);
+}

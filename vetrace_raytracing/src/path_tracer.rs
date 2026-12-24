@@ -4,7 +4,8 @@ use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderOb
 
 use crate::pipelines::{Pipelines, SceneBindings};
 use crate::scene::*;
-use crate::{RaytracingSettings, RaytracingStats, RaytracingStatus};
+use crate::timing::GpuTimer;
+use crate::{RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
 
 /// GPU features the path tracer cannot work without.
 pub fn required_features() -> wgpu::Features {
@@ -74,6 +75,9 @@ pub struct PathTracer {
     image_signature: u64,
     sample_index: u32,
     samples_this_frame: u32,
+    /// Frames drawn in raw mode, so each one gets different noise.
+    raw_frame: u32,
+    timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
 
@@ -168,6 +172,8 @@ impl PathTracer {
             image_signature: 0,
             sample_index: 0,
             samples_this_frame: 0,
+            raw_frame: 0,
+            timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
             queue: queue.clone(),
@@ -192,6 +198,11 @@ impl PathTracer {
         view_projection: Mat4,
         background: [f32; 4],
     ) {
+        if let Some(timer) = self.timer.as_mut() {
+            timer.collect(&self.device);
+            (self.stats.trace_us, self.stats.resolve_us) = (timer.trace_us, timer.resolve_us);
+        }
+        self.stats.size = size;
         self.textures.begin_frame();
         let mut objects = collect_objects(resources, frame, &mut self.textures);
         objects.truncate(self.device.limits().max_tlas_instance_count as usize);
@@ -351,6 +362,15 @@ impl PathTracer {
             self.sample_index = 0;
         }
 
+        if settings.mode == RaytracingMode::Raw {
+            self.raw_frame = self.raw_frame.wrapping_add(1);
+            self.sample_index = 0;
+            globals.samples_per_frame = 1;
+            globals.seed = self.raw_frame;
+            // Returning to reference mode must not average onto this frame.
+            self.image_signature = !signature;
+        }
+
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
         self.samples_this_frame = globals.samples_per_frame.min(limit.saturating_sub(self.sample_index));
         globals.samples_per_frame = self.samples_this_frame;
@@ -363,15 +383,18 @@ impl PathTracer {
     /// Adds this frame's samples to the image.
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some(bindings) = self.bindings.as_ref() else { return; };
-        if self.samples_this_frame > 0 {
+        // The pass runs even when converged, so that its timestamps are written.
+        {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("vetrace_raytracing path trace"),
-                timestamp_writes: None,
+                timestamp_writes: self.timer.as_ref().map(GpuTimer::trace_writes),
             });
             pass.set_pipeline(&self.pipelines.trace);
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
-            pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+            if self.samples_this_frame > 0 {
+                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+            }
         }
         self.sample_index += self.samples_this_frame;
         self.samples_this_frame = 0;
@@ -412,13 +435,15 @@ impl PathTracer {
                     .has_stencil_aspect()
                     .then_some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: self.timer.as_ref().map(GpuTimer::resolve_writes),
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bindings.resolve, &[]);
         pass.draw(0..3, 0..1);
+        drop(pass);
+        if let Some(timer) = self.timer.as_mut() { timer.read_back(encoder); }
     }
 }
 
