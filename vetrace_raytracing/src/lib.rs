@@ -27,6 +27,11 @@ macro_rules! profile_scope {
 }
 
 mod denoise;
+#[cfg(all(feature = "dlss", not(feature = "dlss-stub")))]
+mod dlss;
+#[cfg(not(all(feature = "dlss", not(feature = "dlss-stub"))))]
+#[path = "dlss_off.rs"]
+mod dlss;
 mod extension;
 mod path_tracer;
 mod pipelines;
@@ -39,4 +44,4 @@ pub use denoise::DENOISE_PASSES;
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};
 pub use plugin::RaytracingPlugin;
-pub use settings::{RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
+pub use settings::{DlssSupport, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};

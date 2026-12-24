@@ -532,7 +532,8 @@ impl PathTracer {
             self.sample_index = 0;
         }
 
-        self.denoising = settings.mode == RaytracingMode::Denoised;
+        // Without DLSS, its mode is the denoiser's.
+        self.denoising = matches!(settings.mode, RaytracingMode::Denoised | RaytracingMode::Dlss);
         // Raw and denoised frames stand alone as far as the trace is concerned.
         if settings.mode != RaytracingMode::Reference {
             self.raw_frame = self.raw_frame.wrapping_add(1);

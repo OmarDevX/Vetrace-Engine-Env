@@ -25,7 +25,8 @@ use std::time::Instant;
 use glam::Vec3;
 use vetrace_core::{Actor, App, AppBuilder, DebugTextOverlayPanel, Engine, InputState, Transform};
 use vetrace_raytracing::{
-    RaytracingMode, RaytracingPlugin, RaytracingSettings, RaytracingStats, RaytracingStatus, DENOISE_PASSES,
+    DlssSupport, RaytracingMode, RaytracingPlugin, RaytracingSettings, RaytracingStats, RaytracingStatus,
+    DENOISE_PASSES,
 };
 use vetrace_render::{
     Camera, FreeFlightCameraController, PresentModePreference, RenderPlugin, RenderSettings,
@@ -128,6 +129,11 @@ impl PathTracedRoom {
         panel.subtitle = match stats.status {
             RaytracingStatus::Active if settings.mode == RaytracingMode::Raw => "Raw, 1 sample".into(),
             RaytracingStatus::Active if settings.mode == RaytracingMode::Denoised => "Denoised".into(),
+            RaytracingStatus::Active if settings.mode == RaytracingMode::Dlss => match stats.dlss {
+                DlssSupport::Supported => "DLSS not drawing yet: denoised".into(),
+                DlssSupport::Unsupported => "DLSS unsupported: denoised".into(),
+                DlssSupport::NotBuilt => "Built without DLSS: denoised".into(),
+            },
             RaytracingStatus::Active => format!("Reference, {} samples", stats.accumulated_samples),
             RaytracingStatus::Unsupported => "No ray queries: normal renderer".into(),
             _ => "Normal renderer".into(),
@@ -186,7 +192,8 @@ impl App for PathTracedRoom {
             if input.was_key_pressed("V") {
                 settings.mode = match settings.mode {
                     RaytracingMode::Reference => RaytracingMode::Denoised,
-                    RaytracingMode::Denoised => RaytracingMode::Raw,
+                    RaytracingMode::Denoised => RaytracingMode::Dlss,
+                    RaytracingMode::Dlss => RaytracingMode::Raw,
                     RaytracingMode::Raw => RaytracingMode::Reference,
                 };
             }
@@ -240,6 +247,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             samples_per_frame: value("--samples").unwrap_or(1),
             mode: if flag("--raw") {
                 RaytracingMode::Raw
+            } else if flag("--dlss") {
+                RaytracingMode::Dlss
             } else if flag("--denoised") {
                 RaytracingMode::Denoised
             } else {

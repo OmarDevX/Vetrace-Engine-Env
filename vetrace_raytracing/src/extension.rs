@@ -2,8 +2,9 @@ use vetrace_core::Engine;
 use vetrace_render::extension::{wgpu, DeviceRequest, SceneContext, SceneGeometry};
 use vetrace_render::{RenderExtension, RenderFrame, RenderObject, TextureHandle};
 
+use crate::dlss::Dlss;
 use crate::path_tracer::{required_features, required_limits, SceneResources, TraceTarget};
-use crate::{PathTracer, RaytracingSettings, RaytracingStats, RaytracingStatus};
+use crate::{PathTracer, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
 
 /// Connects [`PathTracer`] to the engine's renderer.
 pub struct PathTracerExtension {
@@ -11,6 +12,7 @@ pub struct PathTracerExtension {
     max_textures: u32,
     tracer: Option<PathTracer>,
     status: RaytracingStatus,
+    dlss: Dlss,
 }
 
 impl PathTracerExtension {
@@ -20,12 +22,25 @@ impl PathTracerExtension {
             max_textures,
             tracer: None,
             status: RaytracingStatus::Waiting,
+            dlss: Dlss::default(),
         }
     }
 }
 
 impl RenderExtension for PathTracerExtension {
     fn name(&self) -> &'static str { "raytracing" }
+
+    fn create_instance(&mut self, descriptor: &wgpu::InstanceDescriptor) -> Option<wgpu::Instance> {
+        self.dlss.create_instance(descriptor)
+    }
+
+    fn create_device(
+        &mut self,
+        adapter: &wgpu::Adapter,
+        descriptor: &wgpu::DeviceDescriptor<'_>,
+    ) -> Option<Result<(wgpu::Device, wgpu::Queue), String>> {
+        self.dlss.create_device(adapter, descriptor)
+    }
 
     fn configure_device(&mut self, adapter: &wgpu::Adapter, request: &mut DeviceRequest) {
         if !adapter.features().contains(required_features()) {
@@ -42,6 +57,7 @@ impl RenderExtension for PathTracerExtension {
     }
 
     fn attach(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.dlss.attach(device);
         if device.features().contains(required_features()) {
             self.tracer = Some(PathTracer::new(device, queue, self.max_textures));
         } else {
@@ -66,6 +82,10 @@ impl RenderExtension for PathTracerExtension {
             _ => RaytracingStats::default(),
         };
         stats.status = self.status;
+        if self.settings.enabled && self.settings.mode == RaytracingMode::Dlss {
+            self.dlss.start();
+        }
+        stats.dlss = self.dlss.support();
         engine.insert_resource(stats);
     }
 

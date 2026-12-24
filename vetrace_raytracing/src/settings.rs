@@ -13,6 +13,10 @@ pub enum RaytracingMode {
     /// One sample per pixel, filtered over space and time. Stays usable while
     /// the camera and objects move, at the price of some blur and lag.
     Denoised,
+    /// Denoised and upscaled by NVIDIA DLSS Ray Reconstruction. Needs the
+    /// `dlss` feature and a GPU that supports it; otherwise this is
+    /// [`Self::Denoised`]. See [`RaytracingStats::dlss`].
+    Dlss,
 }
 
 /// Runtime controls, stored as an engine resource.
@@ -70,10 +74,22 @@ pub enum RaytracingStatus {
     Unsupported,
 }
 
+/// Whether [`RaytracingMode::Dlss`] can use DLSS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DlssSupport {
+    /// Built without the `dlss` feature.
+    #[default]
+    NotBuilt,
+    /// The GPU, driver or DLSS libraries do not allow it.
+    Unsupported,
+    Supported,
+}
+
 /// Published every frame as an engine resource.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RaytracingStats {
     pub status: RaytracingStatus,
+    pub dlss: DlssSupport,
     /// Samples per pixel in the current image. Restarts when anything moves.
     pub accumulated_samples: u32,
     pub instances: u32,
@@ -89,6 +105,6 @@ pub struct RaytracingStats {
     /// Same for the tone mapping pass.
     pub resolve_us: Option<u32>,
     /// Same for each denoiser pass, in [`crate::DENOISE_PASSES`] order.
-    /// `None` outside [`RaytracingMode::Denoised`].
+    /// `None` unless the denoiser ran.
     pub denoise_us: Option<[u32; crate::DENOISE_PASSES.len()]>,
 }

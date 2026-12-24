@@ -329,10 +329,9 @@ impl WgpuRenderer {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
         }
 
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|err| format!("failed to create WGPU surface: {err}"))?;
+        let mut extensions = extensions;
+        let (instance, surface) =
+            create_window_instance(&window, adapter_preference, &mut extensions.0).await?;
         let mut renderer = Self::from_surface_with_extensions(
             instance,
             surface,

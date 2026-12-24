@@ -45,6 +45,19 @@ pub struct DeviceRequest {
 pub trait RenderExtension: 'static {
     fn name(&self) -> &'static str;
 
+    /// Creates the GPU instance, for APIs that need instance extensions of
+    /// their own. Only asked for windows the engine opens itself. `None` leaves
+    /// it to the engine, as does an instance that cannot draw to the window.
+    fn create_instance(&mut self, _descriptor: &wgpu::InstanceDescriptor) -> Option<wgpu::Instance> { None }
+
+    /// Creates the device and queue, for APIs that need device extensions of
+    /// their own. `None` or an error leaves it to the engine.
+    fn create_device(
+        &mut self,
+        _adapter: &wgpu::Adapter,
+        _descriptor: &wgpu::DeviceDescriptor<'_>,
+    ) -> Option<Result<(wgpu::Device, wgpu::Queue), String>> { None }
+
     /// Called once with the chosen adapter, before the device exists.
     fn configure_device(&mut self, _adapter: &wgpu::Adapter, _request: &mut DeviceRequest) {}
 
