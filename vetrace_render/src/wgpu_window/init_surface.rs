@@ -43,14 +43,15 @@ pub(super) fn configure_initial_surface(
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
+        color_space: wgpu::SurfaceColorSpace::default(),
         width: width.max(1),
         height: height.max(1),
         present_mode,
         alpha_mode,
         // Browser canvas textures are most portable when rendered through
-        // their configured format directly. In particular, wgpu 0.20's
+        // their configured format directly. In particular, the
         // WebGPU backend can configure an alternate sRGB surface view that
-        // current browsers accept during setup but later reject when the view
+        // browsers accept during setup but later reject when the view
         // is used as a render attachment, invalidating the command encoder.
         // Native surfaces already select an sRGB format when available.
         view_formats: Vec::new(),
@@ -64,7 +65,7 @@ pub(super) fn render_view_format(surface_format: wgpu::TextureFormat) -> wgpu::T
     // Keep the render-pipeline target identical to the configured surface
     // format. Desktop selects an sRGB surface format when one is available;
     // browser WebGPU normally exposes an unorm canvas format and must not be
-    // reinterpreted through an alternate view on the wgpu 0.20 web backend.
+    // reinterpreted through an alternate view on the web backend.
     surface_format
 }
 

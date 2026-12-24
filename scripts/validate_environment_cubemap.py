@@ -127,7 +127,7 @@ def main() -> int:
 
     require(
         pipeline,
-        "bind_group_layouts: &[material_layout, camera_layout, environment_layout]",
+        "bind_group_layouts: &[Some(material_layout), Some(camera_layout), Some(environment_layout)]",
         "object pipeline routing",
     )
     require(scene_pass, "pass.set_bind_group(2, &self.environment.environment_bind_group, &[]);", "scene pass")

@@ -62,6 +62,10 @@ pub struct ProfilerReport {
     pub system_memory_available_bytes: Option<u64>,
     pub frame_history_ms: Vec<f32>,
     pub timings: Vec<ProfileTiming>,
+    /// The same scopes nested, with self time.
+    pub tree: Vec<ProfileNode>,
+    /// Frame rate of the slowest 1% of the frames in the history window.
+    pub one_percent_low_fps: f32,
     pub counters: Vec<ProfileCounter>,
     pub notes: Vec<String>,
 }

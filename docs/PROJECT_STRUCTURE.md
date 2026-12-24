@@ -6,6 +6,7 @@ The repository is a Cargo workspace. Each major engine capability is isolated in
 Vetrace/
 ├── vetrace_core/          Actor, ECS, queries, commands, events, scheduling
 ├── vetrace_render/        WGPU renderer and Actor render extensions
+├── vetrace_raytracing/    Optional path tracing plugin, not used by any engine crate
 ├── vetrace_physics/       Rapier integration and Actor physics extensions
 ├── vetrace_net/           Networking, RPC, and replication
 ├── vetrace_ui/            Runtime UI

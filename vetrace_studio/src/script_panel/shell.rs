@@ -50,7 +50,7 @@ impl ScriptEditorPanel {
             );
             ui.separator();
             egui::ScrollArea::vertical()
-                .id_source("vetrace_script_diagnostics_scroll")
+                .id_salt("vetrace_script_diagnostics_scroll")
                 .max_height(diagnostics_height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| self.diagnostics_ui(ui, state, active_index));

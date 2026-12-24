@@ -1,0 +1,260 @@
+# vetrace_raytracing
+
+Hardware ray traced path tracing for Vetrace, as an optional plugin. No engine
+crate depends on it: a game that does not add it does not compile or ship it.
+
+```toml
+[dependencies]
+vetrace_raytracing = { path = "../vetrace_raytracing" }
+```
+
+```rust
+AppBuilder::new()
+    .add_plugin(RenderPlugin::new())
+    .add_plugin(RaytracingPlugin::default())
+```
+
+Projects that use `vetrace_runtime` add it with
+`VetraceRuntimeBuilder::add_plugin`. The prebuilt `vetrace_player` does not
+include it.
+
+Try it:
+
+```bash
+cargo run --release -p vetrace_raytracing --example path_traced_room
+```
+
+Fly with WASD and the mouse. R switches between path tracing and the normal
+renderer, V between the view modes, and M starts and stops the
+rolling ball and the tumbling box. An overlay
+shows the frame rate and the GPU time of each pass. The top of
+`examples/path_traced_room.rs` lists the remaining keys and flags.
+
+## Requirements
+
+- A GPU and driver with Vulkan ray queries (`VK_KHR_ray_query`), such as an RTX
+  card or an AMD RX 6000 or newer. Integrated RDNA 2 and newer also work, but slowly.
+- On a laptop with two GPUs, `RenderSettings::adapter_preference` picks which one
+  is used. The default asks for the faster one.
+
+Without support, including in the browser, the plugin prints one line and the
+normal renderer keeps running. `RaytracingStats::status` reports which case applies.
+
+## Settings
+
+Change the `RaytracingSettings` resource at any time.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Off returns to the normal renderer |
+| `mode` | `Reference` | `Reference` accumulates until something changes, `Denoised` filters one sample a frame and stays usable in motion, `Raw` shows one sample with no history, `Dlss` is described [below](#dlss-ray-reconstruction) |
+| `dlss_view` | `Output` | In `Dlss` mode, shows one of DLSS's input textures instead |
+| `samples_per_frame` | 1 | Paths per pixel each frame |
+| `max_samples` | 4096 | Stop refining here, 0 never stops |
+| `max_bounces` | 6 | Bounces after the first hit |
+| `firefly_clamp` | 10.0 | Limits very bright bounced samples, 0 is unbiased |
+| `sky_light` | 1.0 | How much the sky or background lights the scene |
+| `sun_angular_radius` | 0.005 | Softness of directional light shadows, in radians |
+| `light_radius` | 0.05 | Softness of point and spot light shadows, in world units |
+| `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
+
+`RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
+the GPU time of the trace, resolve, denoiser and DLSS passes. With the `profiler`
+feature the plugin also reports its CPU work and those passes to
+`vetrace_profiler`.
+
+## Data for denoising
+
+`PathTracer::gbuffer_buffer` holds the surface behind each pixel centre: normal,
+view depth, roughness, albedo, an object ID that stays with the entity, and the
+motion since the previous frame, from the camera, the object, and skinning. It
+is written when a new image starts, so every frame in raw and denoised mode.
+
+`PathTracer::signal_buffer`, written in raw and denoised mode, splits the frame's light into
+diffuse (divided by albedo), specular with its travel distance, and directly
+seen emission and sky. `diffuse * albedo + specular + emission` is the pixel
+before fog.
+
+For glass in raw mode, the G-buffer describes the pane itself and marks its object
+ID, and all light through it counts as specular. A blended surface is in the
+G-buffer and depth output when it is more than half opaque there.
+
+In denoised mode the first hit on glass or a near-perfect mirror is followed to
+the first rough surface, and the G-buffer describes that one, with virtual depth
+and motion (primary surface replacement). Glass traces its reflection and its
+refraction separately: the reflection is in the specular signal and the light
+through the pane in the diffuse one. The depth given to the engine stays that of
+the glass itself.
+
+## Denoiser
+
+`RaytracingMode::Denoised` follows SVGF: reproject the previous frames' light,
+filter it with an edge-aware a-trous wavelet guided by the noise left, then
+multiply the albedo back and apply temporal anti-aliasing. History is dropped on
+a resize, a camera jump, or `PathTracer::reset_history`.
+
+- **History length.** It grows to 96 frames where nothing changes, and stays near
+  8 where new samples drift away from it, under moving objects' shadows, or when
+  lights change. A first pass checks for that once per 8x8 block of pixels.
+- **Reflections** are reprojected to where the reflected surface appears,
+  allowing for curved mirrors. On glossy surfaces the filter widens with
+  roughness and distance, and lone bright samples are clamped.
+
+What still differs from the reference:
+
+- Soft shadows of moving objects arrive a few frames late.
+- Glossy reflections are softer, especially while the camera moves.
+- Faint low-frequency blotches show on dimly lit surfaces.
+
+`cargo run --release -p vetrace_raytracing --example denoise_capture -- DIR`
+renders what reference and denoised mode show while nothing moves, during motion
+and camera movement, as a light switches off, and as the ball passes behind the
+glass, each next to a converged reference. It prints the mean difference, the
+difference between block averages (stains), the flicker and the glass sparkle.
+
+## DLSS Ray Reconstruction
+
+`RaytracingMode::Dlss` traces at two thirds of the output size and lets NVIDIA's
+DLSS Ray Reconstruction denoise and upscale the result (its "quality" ratio,
+1280x720 for 1920x1080). It is optional, behind the `dlss` feature, which is off
+by default.
+
+To build it you need the [DLSS SDK](https://github.com/NVIDIA/DLSS) (tested with
+310.9.1), the Vulkan headers, and clang for the bindings. `DLSS_SDK` points at the
+SDK and `VULKAN_SDK` at the directory whose `include` holds the headers:
+
+```bash
+DLSS_SDK=$HOME/sdk/DLSS VULKAN_SDK=/usr cargo run --release \
+    -p vetrace_raytracing --features dlss --example path_traced_room -- --dlss
+```
+
+`DLSS_SDK` is also read **when the program runs**: NVIDIA's library is loaded from
+`$DLSS_SDK/lib/Linux_x86_64/rel` (`Windows_x86_64` on Windows). Shipping it with
+a game is subject to the SDK's license. Only Linux has been tested.
+
+Without a supported GPU and driver (an NVIDIA RTX card on Vulkan), or without the
+library, the mode draws as `Denoised` and prints why. `RaytracingStats::dlss`
+says which case applies.
+
+**Update check.** The first time the mode is used in a run, the `dlss_wgpu` crate
+starts a background thread that asks NVIDIA's library to look for newer DLSS
+models for Super Resolution and Ray Reconstruction (`NVSDK_NGX_UpdateFeature`),
+which contacts NVIDIA's servers. The crate has no switch for it. A program that
+never selects the mode does not start it.
+
+The `dlss-stub` feature builds with `dlss` on and no SDK, leaving DLSS out, for
+checks that turn every feature on (`cargo check --all-features`).
+
+`--view N` in the example, or the N key, shows the inputs: noisy colour, diffuse
+and specular albedo, normals, roughness, depth, motion and specular motion. Glass
+and mirrors give DLSS the denoiser's guides, which describe what is seen in them.
+
+Measured at 1920x1080 output on the machine below, against a converged reference
+(higher PSNR and SSIM are closer to it):
+
+| Scene | | Denoised | DLSS |
+| --- | --- | --- | --- |
+| Room, still | PSNR / SSIM | 40.0 / 0.958 | 41.3 / 0.960 |
+| Room, moving | PSNR / SSIM | 36.0 / 0.914 | 38.2 / 0.919 |
+| Town, still | PSNR / SSIM | 40.4 / 0.982 | 41.7 / 0.984 |
+| Town, moving | PSNR / SSIM | 38.5 / 0.978 | 40.0 / 0.982 |
+| Room | fps | 36 | 74 |
+| Room | GPU: trace + denoise or DLSS | 15.7 + 11.5 ms | 7.4 + 5.2 ms |
+| Town, moving | fps (1% low) | 27 (8) | 53 (43) |
+| Town, moving | GPU: trace + denoise or DLSS | 23.7 + 10.7 ms | 10.2 + 5.2 ms |
+
+The town is Last Lantern's menu scene. Outlines drawn by custom shaders are
+rasterized at the output resolution over depth traced below it, so they are a
+little more stair-stepped at object edges than in `Denoised` mode.
+
+## Performance
+
+The example room on an RTX 4050 Laptop GPU (NVIDIA 620.85, Vulkan, release
+build), one sample per pixel and six bounces, 1470 frames a run. Runs vary by
+about 5%.
+
+| Size | Scene | Mode | fps | Path trace | Resolve |
+| --- | --- | --- | --- | --- | --- |
+| 1280x720 | still | reference | 181 | 5.37 ms | 0.06 ms |
+| 1280x720 | camera and object moving | reference | 162 | 5.91 ms | 0.13 ms |
+| 1280x720 | still | raw | 157 | 6.14 ms | 0.14 ms |
+| 1280x720 | camera and object moving | raw | 148 | 6.48 ms | 0.14 ms |
+| 1920x1080 | still | reference | 84 | 11.45 ms | 0.31 ms |
+| 1920x1080 | camera and object moving | reference | 81 | 11.85 ms | 0.33 ms |
+| 1920x1080 | still | raw | 75 | 12.88 ms | 0.34 ms |
+| 1920x1080 | camera and object moving | raw | 71 | 13.59 ms | 0.34 ms |
+
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 36
+fps: 16 ms of path tracing and 11.6 ms of denoising. At 1280x720 it runs at 75
+fps. Add `--denoised` to measure.
+
+Raw mode does what a denoised frame will need before filtering: it rewrites the
+G-buffer and splits the lighting every frame. Before motion data existed,
+reference mode ran at 191 and 188 fps (720p, still and moving) and 87 and 84 fps
+(1080p).
+
+To repeat a row, with `--pan --moving` for the moving ones and `--raw` for raw:
+
+```bash
+cargo run --release -p vetrace_raytracing --example path_traced_room -- \
+    --immediate --width 1920 --height 1080 --frames 1500
+```
+
+## What it renders
+
+Existing scenes work without changes: primitives, glTF and skinned meshes, all
+material textures, alpha cutout and blending, directional, point, and spot lights,
+sky cubemaps, fog, exposure, and tone mapping.
+
+- **Emissive materials light the scene.** `EmissiveLightEmitter` point lights are
+  ignored, since the surface itself is traced.
+- **Lights follow their `shadow_mode`**, and `ShadowMode::None` is the default. Point
+  and spot lights set to `Hard` or `Soft` cast traced shadows here even though the
+  normal renderer only shadows directional lights.
+- **`Material::is_glass`** refracts using `ior`. A `Plane` or `Quad` is a thin pane.
+- **Custom shader objects** are still rasterized on top of the traced image.
+  Reflections and shadows see their standard `Material`.
+- **Baked lighting, reflection probes, and ambient occlusion** are not used,
+  because the path tracer computes those effects.
+
+## Limits
+
+- In reference mode the image is noisy while anything moves and sharpens once it
+  stops. Denoised mode trades that noise for some blur and lag; see below.
+- `Sprite3D` billboards are not traced, and the toon shading settings are ignored.
+- The flat ambient light of the normal renderer is replaced by light from the sky or
+  background colour, so scenes with a dark background come out darker. Raise
+  `sky_light` or add lights.
+- Skies are only sampled by bounced rays, so a small bright sun painted into an HDR
+  cubemap is noisy. Use a `DirectionalLight` for the sun.
+- Focused light (caustics) from point and directional lights through glass is
+  approximated by tinted shadows.
+
+## Layout
+
+| File | Contents |
+| --- | --- |
+| `plugin.rs`, `settings.rs` | Plugin, settings, and statistics |
+| `extension.rs` | Connects to `vetrace_render::RenderExtension` |
+| `path_tracer.rs` | Frame logic, usable without a window |
+| `pipelines.rs` | Pipelines and bind groups |
+| `denoise.rs`, `shaders/denoise.wgsl` | Denoiser buffers and passes |
+| `timing.rs` | GPU timestamps of every pass |
+| `upscale.rs`, `shaders/dlss_inputs.wgsl` | The textures DLSS reads |
+| `dlss.rs` | DLSS device setup and evaluation (`dlss_off.rs` without it) |
+| `scene/motion.rs` | Previous transforms and poses for motion vectors |
+| `scene/` | Meshes, materials, lights, and sky as GPU tables |
+| `shaders/path_trace.wgsl` | The integrator |
+| `shaders/resolve.wgsl` | Tone mapping and depth output |
+
+## Tests
+
+`cargo test -p vetrace_raytracing` compares renders with results worked out
+separately: reflectance formulas, numeric integration of an area light, and energy
+conservation. They need ray queries and skip themselves otherwise. Mesa's CPU
+driver is enough:
+
+```bash
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+VETRACE_REQUIRE_RAY_QUERY=1 cargo test -p vetrace_raytracing
+```

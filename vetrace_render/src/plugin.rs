@@ -51,7 +51,8 @@ impl RenderPlugin {
         Self {
             backend_factory: Box::new(move |engine| {
                 let settings = engine.get_resource::<RenderSettings>().cloned().unwrap_or_default();
-                match SceneRenderBackend::wgpu_window_with_settings(settings) {
+                let extensions = crate::extension::RenderExtensions::take(engine);
+                match SceneRenderBackend::wgpu_window_with_extensions(settings, extensions) {
                     Ok(backend) => Box::new(backend),
                     Err(err) => {
                         eprintln!("vetrace_render: failed to create WGPU render target: {err}; falling back to headless renderer");
@@ -66,11 +67,24 @@ impl RenderPlugin {
     pub fn wgpu_window(title: impl Into<String>, width: u32, height: u32) -> Self {
         let title = title.into();
         Self {
-            backend_factory: Box::new(move |_engine| match SceneRenderBackend::wgpu_window(title.clone(), width, height) {
-                Ok(backend) => Box::new(backend),
-                Err(err) => {
-                    eprintln!("vetrace_render: failed to create WGPU render target: {err}; falling back to headless renderer");
-                    Box::new(SceneRenderBackend::headless())
+            backend_factory: Box::new(move |engine| {
+                let settings = RenderSettings {
+                    title: title.clone(),
+                    width,
+                    height,
+                    present_mode: Default::default(),
+                    adapter_preference: Default::default(),
+                    cursor_grab: true,
+                    cursor_visible: false,
+                    ..RenderSettings::default()
+                };
+                let extensions = crate::extension::RenderExtensions::take(engine);
+                match SceneRenderBackend::wgpu_window_with_extensions(settings, extensions) {
+                    Ok(backend) => Box::new(backend),
+                    Err(err) => {
+                        eprintln!("vetrace_render: failed to create WGPU render target: {err}; falling back to headless renderer");
+                        Box::new(SceneRenderBackend::headless())
+                    }
                 }
             }),
         }

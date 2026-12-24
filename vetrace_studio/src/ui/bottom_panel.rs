@@ -15,16 +15,24 @@ impl StudioEguiTool {
         let max_height = (frame.screen_size_points.y * 0.62)
             .max(180.0)
             .min((frame.screen_size_points.y - 140.0).max(180.0));
-        egui::TopBottomPanel::bottom("vetrace_studio_bottom")
-            .default_height(default_height.min(max_height))
-            .min_height(110.0)
-            .max_height(max_height)
-            .resizable(true)
-            .show(ctx, |ui| {
-                self.draw_bottom_tabs(ui, snapshot);
-                ui.separator();
-                self.draw_bottom_content(ui, snapshot);
-            })
+        ctx.root_ui(|root| {
+            // The tab row can be wider than the space between the side panels.
+            // Keep the panel's separator from running across the inspector.
+            let clip = root.clip_rect();
+            root.set_clip_rect(clip.intersect(root.available_rect_before_wrap()));
+            let response = egui::Panel::bottom("vetrace_studio_bottom")
+                .default_size(default_height.min(max_height))
+                .min_size(110.0)
+                .max_size(max_height)
+                .resizable(true)
+                .show(root, |ui| {
+                    self.draw_bottom_tabs(ui, snapshot);
+                    ui.separator();
+                    self.draw_bottom_content(ui, snapshot);
+                });
+            root.set_clip_rect(clip);
+            response
+        })
     }
 
     fn draw_bottom_tabs(&mut self, ui: &mut egui::Ui, snapshot: &StudioSnapshot) {

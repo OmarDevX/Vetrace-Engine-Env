@@ -84,6 +84,26 @@ AppBuilder::new()
 
 Core timers run at `FixedUpdate`. Core transform propagation is installed by `Engine::new`; apps do not need an optional hierarchy plugin.
 
+## Plugin startup
+
+`PluginManager` sorts plugins by dependency, calls `Plugin::configure` on all of
+them, then `Plugin::initialize` on all of them. `configure` is for registering
+things that another plugin reads while it initializes.
+
+## Renderer extensions
+
+A crate outside the engine can draw the 3D scene by implementing
+`vetrace_render::RenderExtension` and registering it from `Plugin::configure`:
+
+- `configure_device` asks for optional GPU features before the device exists. If
+  the adapter refuses them, the renderer starts without them.
+- `sync` runs each frame with access to the `Engine`, for settings and statistics.
+- `replaces_scene` and `render_scene` draw the main view in place of the raster
+  scene pass. The extension writes colour and depth, and the engine then draws
+  custom-shader objects, outlines, post-processing, 2D, and UI on top.
+
+`vetrace_raytracing` is built this way.
+
 ## Events
 
 `Events<T>` is a typed channel stored as a resource:

@@ -35,6 +35,7 @@ impl DepthTarget {
             mip_level_count: Some(1),
             base_array_layer: 0,
             array_layer_count: Some(1),
+            usage: None,
         });
         Self { _texture: texture, view, sample_view }
     }
@@ -166,6 +167,7 @@ impl EvsmMomentTarget {
             mip_level_count: Some(1),
             base_array_layer: 0,
             array_layer_count: Some(layers),
+            usage: None,
         });
         let mut layer_views = Vec::with_capacity(layers as usize);
         for layer in 0..layers {
@@ -178,6 +180,7 @@ impl EvsmMomentTarget {
                 mip_level_count: Some(1),
                 base_array_layer: layer,
                 array_layer_count: Some(1),
+                usage: None,
             }));
         }
         Self { _texture: texture, view, layer_views }
@@ -207,6 +210,7 @@ impl ShadowTarget {
             mip_level_count: Some(1),
             base_array_layer: 0,
             array_layer_count: Some(layers),
+            usage: None,
         });
         let mut layer_views = Vec::with_capacity(layers as usize);
         for layer in 0..layers {
@@ -219,6 +223,7 @@ impl ShadowTarget {
                 mip_level_count: Some(1),
                 base_array_layer: layer,
                 array_layer_count: Some(1),
+                usage: None,
             }));
         }
         Self { _texture: texture, view, layer_views, evsm_moments_a: None, evsm_moments_b: None, size, layers }

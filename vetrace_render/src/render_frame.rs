@@ -116,6 +116,9 @@ pub struct RenderPointLight {
     pub intensity: f32,
     pub range: Option<f32>,
     pub shadow_mode: ShadowMode,
+    /// Stands in for an `EmissiveLightEmitter` surface. Renderers that light
+    /// the scene from emissive geometry itself skip these.
+    pub emissive_proxy: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -133,13 +136,14 @@ pub struct RenderSpotLight {
 
 #[derive(Clone, Debug)]
 pub struct RenderSkin {
-    pub joint_matrices: Vec<Mat4>,
+    /// Shared by the parts of a model that hang on the same skeleton.
+    pub joint_matrices: std::sync::Arc<[Mat4]>,
 }
 
 impl RenderSkin {
     pub fn signature(&self) -> u64 {
         let mut hash = 0xcbf29ce484222325_u64;
-        for matrix in &self.joint_matrices {
+        for matrix in self.joint_matrices.iter() {
             for value in matrix.to_cols_array() {
                 hash ^= value.to_bits() as u64;
                 hash = hash.wrapping_mul(0x100000001b3);

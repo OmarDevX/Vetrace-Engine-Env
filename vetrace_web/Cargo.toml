@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 vetrace_core = { path = "../vetrace_core" }
 vetrace_render = { path = "../vetrace_render", features = ["wgpu_render", "egui_render"] }
 glam = { workspace = true }
-wgpu = "0.20.1"
+wgpu = "30"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 uuid = { workspace = true, features = ["js"] }

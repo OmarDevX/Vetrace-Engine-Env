@@ -38,7 +38,7 @@ impl WgpuRenderer {
                 None
             };
 
-            egui::Area::new(egui::Id::new(("vetrace_world_ui", element.entity.0, element.slot)))
+            egui::Area::new(egui::Id::unique(("vetrace_world_ui", element.entity.0, element.slot)))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Self::anchor_to_align2(element.placement.anchor))

@@ -16,7 +16,31 @@ impl WgpuRenderer {
         present_mode_preference: PresentModePreference,
         adapter_preference: AdapterPreference,
     ) -> Result<Self, String> {
-        let initial_device = request_initial_device(&instance, &surface, adapter_preference).await?;
+        Self::from_surface_with_extensions(
+            instance,
+            surface,
+            width,
+            height,
+            present_mode_preference,
+            adapter_preference,
+            crate::extension::RenderExtensions::default(),
+        )
+        .await
+    }
+
+    /// [`Self::from_surface`] plus renderer features from other crates.
+    pub async fn from_surface_with_extensions(
+        instance: wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+        present_mode_preference: PresentModePreference,
+        adapter_preference: AdapterPreference,
+        extensions: crate::extension::RenderExtensions,
+    ) -> Result<Self, String> {
+        let mut extensions = extensions.0;
+        let initial_device =
+            request_initial_device(&instance, &surface, adapter_preference, &mut extensions).await?;
         #[cfg(feature = "profiler")]
         let gpu_timestamp_profiler = initial_device.gpu_timestamp_profiler;
         let adapter = initial_device.adapter;
@@ -30,6 +54,9 @@ impl WgpuRenderer {
         };
         let device = initial_device.device;
         let queue = initial_device.queue;
+        for extension in &mut extensions {
+            extension.attach(&device, &queue);
+        }
         let config = configure_initial_surface(
             &surface,
             &adapter,
@@ -50,9 +77,9 @@ impl WgpuRenderer {
         let canvas_2d = Canvas2DRendererState::new(&device, surface_view_format);
 
         #[cfg(feature = "egui_render")]
-        let egui_ctx = egui::Context::default();
+        let egui_ctx = new_egui_context();
         #[cfg(feature = "egui_render")]
-        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_view_format, None, 1);
+        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_view_format, egui_renderer_options());
 
         Ok(Self {
             core: WgpuCoreState {
@@ -79,6 +106,7 @@ impl WgpuRenderer {
                 shadow_sampler: gpu_assets.shadow_sampler,
                 dummy_evsm_moments: gpu_assets.dummy_evsm_moments,
                 shadow_cache_frame: 0,
+                shadow_material_cache: HashMap::new(),
             },
             environment: EnvironmentRendererState {
                 environment_layout: layouts.environment_layout,
@@ -178,6 +206,7 @@ impl WgpuRenderer {
                 #[cfg(all(feature = "egui_render", feature = "profiler", feature = "wgpu_window"))]
                 detached_profiler_closed_by_user: false,
             },
+            extensions,
             #[cfg(feature = "render_2d")]
             canvas_2d,
             #[cfg(feature = "wgpu_window")]
@@ -207,6 +236,14 @@ impl WgpuRenderer {
     /// Construct a desktop WGPU target while honoring the complete
     /// window/cursor policy supplied by `RenderSettings`.
     pub fn new_from_render_settings(settings: RenderSettings) -> Result<Self, String> {
+        Self::new_from_render_settings_with_extensions(settings, Default::default())
+    }
+
+    #[cfg(feature = "wgpu_window")]
+    pub fn new_from_render_settings_with_extensions(
+        settings: RenderSettings,
+        extensions: crate::extension::RenderExtensions,
+    ) -> Result<Self, String> {
         let RenderSettings {
             title,
             width,
@@ -225,6 +262,7 @@ impl WgpuRenderer {
             adapter_preference,
             cursor_grab,
             cursor_visible,
+            extensions,
         ))
     }
 
@@ -259,6 +297,7 @@ impl WgpuRenderer {
             adapter_preference,
             true,
             false,
+            Default::default(),
         ))
     }
 
@@ -271,6 +310,7 @@ impl WgpuRenderer {
         adapter_preference: AdapterPreference,
         cursor_grab: bool,
         cursor_visible: bool,
+        extensions: crate::extension::RenderExtensions,
     ) -> Result<Self, String> {
         let event_loop = EventLoop::new().map_err(|err| err.to_string())?;
         let window = Arc::new(
@@ -289,17 +329,17 @@ impl WgpuRenderer {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
         }
 
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|err| format!("failed to create WGPU surface: {err}"))?;
-        let mut renderer = Self::from_surface(
+        let mut extensions = extensions;
+        let (instance, surface) =
+            create_window_instance(&window, adapter_preference, &mut extensions.0).await?;
+        let mut renderer = Self::from_surface_with_extensions(
             instance,
             surface,
             width,
             height,
             present_mode_preference,
             adapter_preference,
+            extensions,
         )
         .await?;
         renderer.set_pixel_scale_factor(window.scale_factor() as f32);

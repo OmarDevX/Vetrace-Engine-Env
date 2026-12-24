@@ -242,7 +242,7 @@ impl EguiTool for EditorEguiGizmoTool {
         // resource. Standalone editor users that do not publish bounds keep the
         // previous full-window behavior through the `full_rect` fallback.
         let host_rect = interaction_rect;
-        egui::Area::new(egui::Id::new("vetrace_editor_egui_gizmo"))
+        egui::Area::new(egui::Id::unique("vetrace_editor_egui_gizmo"))
             .order(egui::Order::Background)
             .fixed_pos(host_rect.min)
             .movable(false)

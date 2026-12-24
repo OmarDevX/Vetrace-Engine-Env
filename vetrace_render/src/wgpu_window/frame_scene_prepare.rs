@@ -17,12 +17,18 @@ impl WgpuRenderer {
         pending_draws: Vec<PendingDraw<'_>>,
         shadow_info: &ShadowInfo,
         scene_frame: u64,
+        scene_replaced: bool,
     ) -> PreparedSceneDraws {
         let mut opaque_draws = Vec::new();
         let mut transparent_draws = Vec::new();
         let mut overlay_draws = Vec::new();
         let mut outline_draws = Vec::new();
         for pending in pending_draws {
+            // Already drawn by a scene extension; only its outline is left.
+            let drawn_by_extension = scene_replaced && !pending.use_custom_material;
+            if drawn_by_extension && !pending.object.outline.as_ref().is_some_and(|outline| outline.enabled) {
+                continue;
+            }
             let custom_material = if pending.use_custom_material { pending.object.custom_shader.as_ref() } else { None };
             let mut uniform = material_uniform_from_material(&pending.object.material, custom_material, frame);
             uniform.set_shadow_cascades(
@@ -88,6 +94,7 @@ impl WgpuRenderer {
             let (reflection_probe_indices, reflection_probe_count) =
                 self.selected_reflection_probe_indices(frame, &pending, scene_frame);
             uniform.set_reflection_probes(reflection_probe_indices, reflection_probe_count);
+            profile_scope!("scene.prepare_draw");
             let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, scene_frame);
             let signature = scene_draw_signature(&pending, 0);
             let draw = self.prepare_draw(
@@ -103,7 +110,9 @@ impl WgpuRenderer {
                 pending.sort_depth,
                 scene_frame,
             );
-            if is_overlay_pipeline(&draw.pipeline) {
+            if drawn_by_extension {
+                // Outline passes below still need this object's geometry.
+            } else if is_overlay_pipeline(&draw.pipeline) {
                 overlay_draws.push(draw);
             } else if is_transparent_pipeline(&draw.pipeline) {
                 transparent_draws.push(draw);

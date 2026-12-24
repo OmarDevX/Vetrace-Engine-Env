@@ -23,14 +23,24 @@ impl WgpuRenderer {
             // so mutating texture/material caches inside the pass would fail the
             // borrow checker and can also invalidate bindings on some backends.
             let mut shadow_draws: Vec<PreparedShadowDraw> = Vec::with_capacity(shadow_candidates.len());
+            #[cfg(feature = "profiler")]
+            let prepare_timer = vetrace_profiler::ScopeTimer::new("shadow.prepare_draws");
+            let cascades = &shadow_info.view_proj[..shadow_info.cascade_count.min(SHADOW_CASCADE_COUNT)];
             for candidate in shadow_candidates {
+                // Nothing to upload or prepare for a caster no cascade draws.
+                if !cascades.iter().any(|view_proj| bounds_visible_in_cascade(candidate.bounds_min, candidate.bounds_max, *view_proj)) {
+                    continue;
+                }
                 let pending = &pending_draws[candidate.index];
                 let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, shadow_frame);
                 if buffers.draw_count() > 0 {
-                    shadow_draws.push(self.prepare_shadow_draw(pending, buffers, *candidate, frame, assets));
+                    shadow_draws.push(self.prepare_shadow_draw(pending, buffers, *candidate, frame, assets, shadow_frame));
                 }
             }
 
+            #[cfg(feature = "profiler")]
+            drop(prepare_timer);
+            profile_scope!("shadow.encode");
             for cascade_index in 0..shadow_info.cascade_count.min(self.shadows.shadow_camera_buffers.len()) {
                 let shadow_camera_uniform = CameraUniform {
                     view_proj: shadow_info.view_proj[cascade_index].to_cols_array_2d(),
@@ -58,6 +68,7 @@ impl WgpuRenderer {
                     }),
                     timestamp_writes: shadow_timestamp_writes,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 shadow_pass.set_pipeline(&self.shadows.shadow_pipeline);
                 shadow_pass.set_bind_group(1, &self.shadows.shadow_camera_bind_groups[cascade_index], &[]);

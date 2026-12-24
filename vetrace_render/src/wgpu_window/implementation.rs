@@ -146,6 +146,8 @@ use frame_scene_pass::*;
 mod render_texture_views;
 #[allow(unused_imports)]
 use render_texture_views::*;
+#[path = "extension_host.rs"]
+pub(in crate::wgpu_window) mod extension_host;
 #[path = "frame_render.rs"]
 mod frame_render;
 #[allow(unused_imports)]

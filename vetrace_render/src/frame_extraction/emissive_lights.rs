@@ -44,6 +44,7 @@ pub(super) fn push_emissive_point_lights(
             intensity,
             range: Some(emitter.range),
             shadow_mode: ShadowMode::None,
+            emissive_proxy: true,
         });
     }
 }

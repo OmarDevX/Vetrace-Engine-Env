@@ -1,0 +1,142 @@
+use glam::{Mat4, Vec3};
+use vetrace_core::Entity;
+use vetrace_render::extension::SceneGeometry;
+use vetrace_render::{
+    AlphaMode, CustomShaderReflectionCaptureMode, CustomShaderRenderBucket, Material, PrimitiveShape, RenderFrame,
+    RenderObject,
+};
+
+use super::gpu_types::*;
+use super::TextureTable;
+use crate::path_tracer::SceneResources;
+
+/// TLAS mask for objects the tracer draws itself.
+const MASK_DRAWN: u8 = 0x1;
+/// TLAS mask for custom-shader objects, which the engine rasterizes on top.
+/// Bounces and shadows still see them through their standard material.
+const MASK_INDIRECT_ONLY: u8 = 0x2;
+
+/// One object ready to become a TLAS instance.
+pub(crate) struct SceneObject {
+    pub entity: Entity,
+    pub geometry: SceneGeometry,
+    pub object_to_world: Mat4,
+    pub mask: u8,
+    /// Hits need the shader's alpha or glass test.
+    pub non_opaque: bool,
+    pub dynamic: bool,
+    pub instance: GpuInstance,
+}
+
+pub(crate) fn collect_objects(
+    resources: &mut impl SceneResources,
+    frame: &RenderFrame,
+    textures: &mut TextureTable,
+) -> Vec<SceneObject> {
+    let mut objects = Vec::with_capacity(frame.objects.len());
+    for object in &frame.objects {
+        let Some(mask) = instance_mask(object) else { continue; };
+        let object_to_world = object_matrix(object);
+        if !object_to_world.is_finite() { continue; }
+        let Some(geometry) = resources.geometry(object) else { continue; };
+        if triangle_count(&geometry) == 0 { continue; }
+        let instance = material_instance(resources, object, textures);
+        objects.push(SceneObject {
+            entity: object.entity,
+            geometry,
+            object_to_world,
+            mask,
+            non_opaque: instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND | FLAG_GLASS) != 0,
+            dynamic: object.skin.is_some(),
+            instance,
+        });
+    }
+    objects
+}
+
+pub(crate) fn triangle_count(geometry: &SceneGeometry) -> usize {
+    geometry.indices().map_or(geometry.vertices().len(), <[u32]>::len) / 3
+}
+
+fn instance_mask(object: &RenderObject) -> Option<u8> {
+    let Some(custom) = object.custom_shader.as_ref() else { return Some(MASK_DRAWN); };
+    // Transparent and overlay shells (water, clouds, highlights) would show up
+    // as solid blocks in reflections and shadows.
+    let solid = matches!(custom.render_bucket, CustomShaderRenderBucket::Opaque)
+        && !matches!(custom.reflection_capture_mode, CustomShaderReflectionCaptureMode::Exclude);
+    solid.then_some(MASK_INDIRECT_ONLY)
+}
+
+fn object_matrix(object: &RenderObject) -> Mat4 {
+    // Acceleration structures need invertible transforms, but flattened
+    // objects with a zero scale axis are valid in the engine.
+    let axis = |v: f32| if v.abs() < 1.0e-5 { 1.0e-5_f32.copysign(v) } else { v };
+    let scale = object.transform.scale;
+    Mat4::from_scale_rotation_translation(
+        Vec3::new(axis(scale.x), axis(scale.y), axis(scale.z)),
+        object.transform.rotation,
+        object.transform.translation,
+    )
+}
+
+/// Row-major 3x4 matrix as the TLAS expects it.
+pub(crate) fn instance_transform(m: &Mat4) -> [f32; 12] {
+    let rows = m.transpose();
+    let mut out = [0.0; 12];
+    out[..4].copy_from_slice(&rows.x_axis.to_array());
+    out[4..8].copy_from_slice(&rows.y_axis.to_array());
+    out[8..].copy_from_slice(&rows.z_axis.to_array());
+    out
+}
+
+fn material_instance(
+    resources: &mut impl SceneResources,
+    object: &RenderObject,
+    textures: &mut TextureTable,
+) -> GpuInstance {
+    let material = &object.material;
+    let uv_scale = material.uv_scale.max(glam::Vec2::splat(0.0001));
+    GpuInstance {
+        base_color: material.base_color.clamp(Vec3::ZERO, Vec3::ONE).to_array(),
+        alpha: material.alpha.clamp(0.0, 1.0),
+        emissive: material.emissive.max(Vec3::ZERO).to_array(),
+        roughness: material.roughness.clamp(0.0, 1.0),
+        uv_scale: uv_scale.to_array(),
+        metallic: material.metallic.clamp(0.0, 1.0),
+        normal_scale: material.normal_scale.max(0.0),
+        // Filled in once the geometry has a place in the shared buffers.
+        first_vertex: 0,
+        first_index: 0,
+        flags: material_flags(object, material),
+        alpha_cutoff: material.alpha_cutoff.clamp(0.0, 1.0),
+        base_texture: textures.slot(resources, material.base_color_texture, true),
+        normal_texture: textures.slot(resources, material.normal_texture, false),
+        metallic_roughness_texture: textures.slot(resources, material.metallic_roughness_texture, false),
+        emissive_texture: textures.slot(resources, material.emissive_texture, true),
+        ior: material.ior.clamp(1.0, 4.0),
+        light_pdf: 0.0,
+        _pad: [0.0; 2],
+    }
+}
+
+fn material_flags(object: &RenderObject, material: &Material) -> u32 {
+    let mut flags = 0;
+    if material.double_sided { flags |= FLAG_DOUBLE_SIDED; }
+    if material.is_glass {
+        flags |= FLAG_GLASS;
+        let flat = object.mesh.is_none()
+            && object.shape.as_ref().is_some_and(|shape| {
+                matches!(shape.primitive, PrimitiveShape::Plane | PrimitiveShape::Quad)
+            });
+        if flat { flags |= FLAG_THIN; }
+        return flags;
+    }
+    // Same rule the raster renderer uses to pick its transparent pipeline.
+    match material.alpha_mode {
+        AlphaMode::Mask => flags |= FLAG_ALPHA_MASK,
+        AlphaMode::Blend => flags |= FLAG_ALPHA_BLEND,
+        AlphaMode::Opaque if material.alpha < 0.999 => flags |= FLAG_ALPHA_BLEND,
+        AlphaMode::Opaque => {}
+    }
+    flags
+}

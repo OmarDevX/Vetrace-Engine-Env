@@ -1,0 +1,34 @@
+[package]
+name = "vetrace_raytracing"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware ray traced path tracer plugin for Vetrace"
+
+[dependencies]
+bytemuck = { version = "1.14", features = ["derive"] }
+glam = { workspace = true }
+half = "2"
+rayon = "1"
+serde = { workspace = true }
+vetrace_core = { path = "../vetrace_core" }
+vetrace_render = { path = "../vetrace_render", features = ["wgpu_render"] }
+vetrace_profiler = { path = "../vetrace_profiler", optional = true }
+dlss_wgpu = { version = "=6.0.1", optional = true }
+uuid = { version = "1", optional = true }
+
+[features]
+# Reports the CPU work and the GPU passes to `vetrace_profiler`.
+profiler = ["dep:vetrace_profiler", "vetrace_render/profiler"]
+# DLSS Ray Reconstruction. Needs the DLSS SDK and the Vulkan headers to build.
+dlss = ["dep:dlss_wgpu", "dep:uuid"]
+# Builds everything without the SDK and leaves DLSS out, for checks that turn
+# every feature on.
+dlss-stub = ["dlss_wgpu?/mock"]
+
+[dev-dependencies]
+pollster = "0.3"
+vetrace_render = { path = "../vetrace_render", features = ["wgpu_window"] }
+
+[[example]]
+name = "path_traced_room"
+path = "examples/path_traced_room.rs"

@@ -19,9 +19,14 @@ impl WgpuRenderer {
             ..Default::default()
         });
         let clear = clear_color_for_frame(frame);
-        let shadow_light = primary_shadow_light(frame);
+        // An extension may draw every object that has no custom shader. The
+        // remaining raster work is only needed when custom shaders are visible.
+        let scene_extension = self.scene_extension_for(frame);
+        let scene_replaced = scene_extension.is_some();
+        let raster_needed = !scene_replaced || frame.objects.iter().any(|object| object.custom_shader.is_some());
+        let shadow_light = primary_shadow_light(frame).filter(|_| raster_needed);
         let (ssao_enabled, post_process_enabled, mut encoder) =
-            self.prepare_transient_frame_targets(frame, shadow_light.is_some());
+            self.prepare_transient_frame_targets(frame, shadow_light.is_some(), scene_replaced);
         let scene_frame = self.sync_frame_gpu_resources(frame, assets);
         let shadow_vertex_limit = frame.settings.shadow_max_vertices as usize;
 
@@ -49,12 +54,14 @@ impl WgpuRenderer {
         // Reflection captures may render their own camera-relative shadow maps.
         // Encode them first, then restore the main-camera shadow target before
         // render textures and the visible scene sample it.
-        self.render_reflection_probe_capture_work(
-            &mut encoder,
-            frame,
-            assets,
-            scene_frame,
-        );
+        if raster_needed {
+            self.render_reflection_probe_capture_work(
+                &mut encoder,
+                frame,
+                assets,
+                scene_frame,
+            );
+        }
         self.render_directional_shadow_passes(&mut encoder, frame, assets, &pending_draws, &shadow_info, &shadow_candidates);
         self.render_texture_views_for_frame(
             &mut encoder,
@@ -67,7 +74,7 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         let PreparedSceneDraws { opaque_draws, mut transparent_draws, mut overlay_draws, outline_draws } =
-            self.prepare_scene_draws_for_frame(frame, assets, pending_draws, &shadow_info, scene_frame);
+            self.prepare_scene_draws_for_frame(frame, assets, pending_draws, &shadow_info, scene_frame, scene_replaced);
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.prepare_scene_draws", started.elapsed());
 
@@ -79,7 +86,13 @@ impl WgpuRenderer {
             SceneOutputTarget::Surface(&view)
         };
 
-        self.render_scene_draws(&mut encoder, scene_output, clear, &opaque_draws, &mut transparent_draws, &mut overlay_draws);
+        if let Some(index) = scene_extension {
+            self.render_scene_extension(index, &mut encoder, frame, assets, scene_output, clear);
+        }
+        if !scene_replaced || !(opaque_draws.is_empty() && transparent_draws.is_empty() && overlay_draws.is_empty()) {
+            let start = if scene_replaced { SceneStart::Continue } else { SceneStart::Clear(clear) };
+            self.render_scene_draws(&mut encoder, scene_output, start, &opaque_draws, &mut transparent_draws, &mut overlay_draws);
+        }
         self.render_outline_draws(&mut encoder, scene_output, &outline_draws);
         if Self::surface_buffer_needed_for_frame(frame) {
             self.render_surface_buffer(&mut encoder, &opaque_draws);
@@ -143,7 +156,7 @@ impl WgpuRenderer {
 
         #[cfg(feature = "profiler")]
         let started = Instant::now();
-        surface_texture.present();
+        self.core.queue.present(surface_texture);
         #[cfg(feature = "profiler")]
         {
             vetrace_profiler::record_timing("wgpu.game.present", started.elapsed());

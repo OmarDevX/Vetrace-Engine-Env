@@ -65,9 +65,9 @@ pub(super) struct PendingDraw<'a> {
     pub(super) bounds_max: Vec3,
 }
 
-pub(super) struct IndexedGeometry {
-    pub(super) vertices: Vec<GpuVertex>,
-    pub(super) indices: Option<Vec<u32>>,
+pub(crate) struct IndexedGeometry {
+    pub(crate) vertices: Vec<GpuVertex>,
+    pub(crate) indices: Option<Vec<u32>>,
 }
 
 impl IndexedGeometry {
@@ -82,6 +82,17 @@ pub(super) struct CachedGeometryBuffers {
     pub(super) index_buffer: Option<Arc<wgpu::Buffer>>,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
+    /// What the index buffer holds, so that a new pose does not upload it again.
+    pub(super) indices: Vec<u32>,
+    pub(super) last_used_frame: u64,
+}
+
+/// A shadow caster's material, kept between frames.
+pub(super) struct CachedShadowMaterial {
+    pub(super) uniform: CustomShaderUniform,
+    pub(super) uniform_buffer: wgpu::Buffer,
+    pub(super) base_color_view: wgpu::TextureView,
+    pub(super) bind_group: wgpu::BindGroup,
     pub(super) last_used_frame: u64,
 }
 

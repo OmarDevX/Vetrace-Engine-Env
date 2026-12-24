@@ -19,16 +19,16 @@ pub(super) fn create_outline_mask_pipeline(
     let label = "vetrace outline stencil mask pipeline";
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(&format!("{label} layout")),
-        bind_group_layouts: &[material_layout, camera_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(material_layout), Some(camera_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &vertex,
-            entry_point: "vs_main",
-            buffers: &[GpuVertex::layout()],
+            entry_point: Some("vs_main"),
+            buffers: &[Some(GpuVertex::layout())],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState {
@@ -39,8 +39,8 @@ pub(super) fn create_outline_mask_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::Always,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
             stencil: wgpu::StencilState {
                 front: wgpu::StencilFaceState {
                     compare: wgpu::CompareFunction::Always,
@@ -62,7 +62,7 @@ pub(super) fn create_outline_mask_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &fragment,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface.format,
                 blend: None,
@@ -70,7 +70,8 @@ pub(super) fn create_outline_mask_pipeline(
             })],
             compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -90,16 +91,16 @@ pub(super) fn create_outline_overlay_pipeline(
     let label = "vetrace through-depth outline pipeline";
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(&format!("{label} layout")),
-        bind_group_layouts: &[material_layout, camera_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(material_layout), Some(camera_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &vertex,
-            entry_point: "vs_main",
-            buffers: &[GpuVertex::layout()],
+            entry_point: Some("vs_main"),
+            buffers: &[Some(GpuVertex::layout())],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState {
@@ -110,8 +111,8 @@ pub(super) fn create_outline_overlay_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: false,
-            depth_compare: wgpu::CompareFunction::Always,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
             stencil: wgpu::StencilState {
                 front: wgpu::StencilFaceState {
                     compare: wgpu::CompareFunction::NotEqual,
@@ -133,7 +134,7 @@ pub(super) fn create_outline_overlay_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &fragment,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface.format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -141,6 +142,7 @@ pub(super) fn create_outline_overlay_pipeline(
             })],
             compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }

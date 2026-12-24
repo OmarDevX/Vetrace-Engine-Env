@@ -39,7 +39,7 @@ impl ScriptAssetUi {
         let Some(mut dialog) = self.assignment.take() else { return commands; };
         let mut keep_open = true;
         egui::Window::new("Assign Lua Script")
-            .id(egui::Id::new("vetrace_studio_assign_lua_script"))
+            .id(egui::Id::unique("vetrace_studio_assign_lua_script"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

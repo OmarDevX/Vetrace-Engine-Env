@@ -20,6 +20,12 @@ struct ProfilerInner {
     current_timings: HashMap<String, TimingAccum>,
     rolling_totals: HashMap<String, VecDeque<Duration>>,
     counters: HashMap<String, ProfileCounter>,
+    /// This frame's spans, their names, and each node's recent frames.
+    spans: Vec<Span>,
+    names: Vec<String>,
+    name_ids: HashMap<String, u32>,
+    frame_thread: std::thread::ThreadId,
+    node_history: HashMap<Vec<u32>, VecDeque<NodeFrame>>,
     process_sampler: ProcessSampler,
     report: ProfilerReport,
 }
@@ -33,6 +39,11 @@ impl ProfilerInner {
             current_timings: HashMap::new(),
             rolling_totals: HashMap::new(),
             counters: HashMap::new(),
+            spans: Vec::new(),
+            names: Vec::new(),
+            name_ids: HashMap::new(),
+            frame_thread: std::thread::current().id(),
+            node_history: HashMap::new(),
             process_sampler: ProcessSampler::default(),
             report: ProfilerReport {
                 notes: profiler_notes(),
@@ -45,6 +56,8 @@ impl ProfilerInner {
         if !self.config.enabled { return; }
         self.frame_start = Some(Instant::now());
         self.current_timings.clear();
+        self.spans.clear();
+        self.frame_thread = std::thread::current().id();
     }
 
     fn end_frame(&mut self) {
@@ -82,13 +95,64 @@ impl ProfilerInner {
         self.report.fps = if average_frame.as_secs_f32() > 0.0 { 1.0 / average_frame.as_secs_f32() } else { 0.0 };
         self.report.frame_history_ms = self.frame_times.iter().copied().map(duration_ms).collect();
         self.report.timings = timings;
+        self.report.tree = self.update_tree();
+        self.report.one_percent_low_fps = one_percent_low_fps(self.frame_times.iter().copied());
         self.report.counters = counters;
         self.report.notes = profiler_notes();
     }
 
     fn record_timing(&mut self, name: &str, duration: Duration) {
+        let end = Instant::now();
+        self.record_span(name, end.checked_sub(duration).unwrap_or(end), end, std::thread::current().id());
+    }
+
+    fn record_span(&mut self, name: &str, start: Instant, end: Instant, thread: std::thread::ThreadId) {
         if !self.config.enabled { return; }
-        self.current_timings.entry(name.to_string()).or_default().add(duration);
+        let duration = end - start;
+        let id = match self.name_ids.get(name) {
+            Some(&id) => id,
+            None => {
+                let id = self.names.len() as u32;
+                self.names.push(name.to_string());
+                self.name_ids.insert(name.to_string(), id);
+                id
+            }
+        };
+        self.spans.push(Span { name: id, thread, start, end });
+        match self.current_timings.get_mut(name) {
+            Some(accum) => accum.add(duration),
+            None => self.current_timings.entry(name.to_string()).or_default().add(duration),
+        }
+    }
+
+    fn update_tree(&mut self) -> Vec<ProfileNode> {
+        let window = self.config.history_frames.max(1);
+        let mut frame = aggregate(&mut self.spans, &self.names, self.frame_thread);
+        // Every known node gets an entry each frame, so that averages are per
+        // frame and scopes that stopped running fade out.
+        for path in frame.keys() {
+            self.node_history.entry(path.clone()).or_default();
+        }
+        let mut nodes = Vec::new();
+        self.node_history.retain(|path, history| {
+            history.push_back(frame.remove(path).unwrap_or_default());
+            trim_deque(history, window);
+            if history.iter().all(|entry| entry.calls == 0) { return false; }
+            let count = history.len() as f32;
+            let mean = |pick: fn(&NodeFrame) -> Duration| history.iter().map(|e| duration_ms(pick(e))).sum::<f32>() / count;
+            let latest = history.back().cloned().unwrap_or_default();
+            nodes.push((path.clone(), ProfileNode {
+                name: self.names[path[path.len() - 1] as usize].clone(),
+                depth: path.len() - 1,
+                calls: latest.calls,
+                elapsed_ms: mean(|e| e.elapsed),
+                self_ms: mean(|e| e.own),
+                thread_ms: mean(|e| e.total),
+                threads: latest.threads,
+            }));
+            true
+        });
+        flatten(nodes)
     }
 
     fn record_counter(&mut self, name: &str, value: f64, unit: &'static str) {
@@ -116,7 +180,8 @@ impl ScopeTimer {
 
 impl Drop for ScopeTimer {
     fn drop(&mut self) {
-        record_timing(self.name, self.start.elapsed());
+        let (start, end, thread) = (self.start, Instant::now(), std::thread::current().id());
+        with_global(|inner| inner.record_span(self.name, start, end, thread));
     }
 }
 

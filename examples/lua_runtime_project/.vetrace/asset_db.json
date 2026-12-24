@@ -10,7 +10,7 @@
       "status": "ready",
       "source_hash": "b7f4331835cb6f5a38416690e001d84dcd2d041527d614604e6b127e4573e88a",
       "source_size": 6352,
-      "modified_unix_ms": 1784361912000,
+      "modified_unix_ms": 1798113340971,
       "importer": {
         "id": "vetrace.scene",
         "version": 1
@@ -36,7 +36,7 @@
       "status": "ready",
       "source_hash": "b61c9712435f3a594d77a08a50b52d7508cd0d8f474495fbac657307e4becc2b",
       "source_size": 1715,
-      "modified_unix_ms": 1784361912000,
+      "modified_unix_ms": 1798113340971,
       "importer": {
         "id": "vetrace.lua",
         "version": 1
@@ -56,7 +56,7 @@
       "status": "ready",
       "source_hash": "ddf9ce3f21daf79e96966aab6f82179c2db8e66f9002e358cead984b4c90deca",
       "source_size": 672,
-      "modified_unix_ms": 1784361912000,
+      "modified_unix_ms": 1798113340971,
       "importer": {
         "id": "vetrace.lua",
         "version": 1

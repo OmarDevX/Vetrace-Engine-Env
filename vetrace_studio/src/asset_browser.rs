@@ -26,7 +26,7 @@ impl AssetBrowserState {
         ui.horizontal(|ui| {
             ui.label("Filter");
             ui.add(egui::TextEdit::singleline(&mut self.filter).desired_width(180.0));
-            egui::ComboBox::from_id_source("vetrace_asset_kind_filter")
+            egui::ComboBox::from_id_salt("vetrace_asset_kind_filter")
                 .selected_text(self.kind_filter.as_ref().map(AssetKind::label).unwrap_or("All types"))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.kind_filter, None, "All types");
@@ -39,7 +39,7 @@ impl AssetBrowserState {
                         ui.selectable_value(&mut self.kind_filter, Some(kind), label);
                     }
                 });
-            egui::ComboBox::from_id_source("vetrace_asset_status_filter")
+            egui::ComboBox::from_id_salt("vetrace_asset_status_filter")
                 .selected_text(self.status_filter.map(asset_status_label).unwrap_or("All states"))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.status_filter, None, "All states");
@@ -63,15 +63,15 @@ impl AssetBrowserState {
             ui.menu_button("Cache", |ui| {
                 if ui.button("Reimport all").clicked() {
                     commands.push(StudioCommand::ReimportAllAssets);
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Prune orphan cache").clicked() {
                     commands.push(StudioCommand::PruneAssetCache);
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Clear and rebuild cache").clicked() {
                     commands.push(StudioCommand::ClearAssetCache);
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             ui.separator();
@@ -95,7 +95,7 @@ impl AssetBrowserState {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.set_min_width((ui.available_width() * 0.58).max(360.0));
-                egui::ScrollArea::vertical().id_source("vetrace_asset_list").show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("vetrace_asset_list").show(ui, |ui| {
                     egui::Grid::new("vetrace_asset_grid")
                         .striped(true)
                         .min_col_width(80.0)

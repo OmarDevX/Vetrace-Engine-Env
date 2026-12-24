@@ -20,7 +20,7 @@ fn profiler_panel_from_report(report: &ProfilerReport, top_n: usize) -> DebugTex
     if !report.frame_history_ms.is_empty() {
         lines.push(format!("frame graph: {}", sparkline(&report.frame_history_ms, 40)));
     }
-    lines.push(format!("fps: {:.1}", report.fps));
+    lines.push(format!("fps: {:.1} average, {:.1} 1% low", report.fps, report.one_percent_low_fps));
     lines.push(format!("cpu: {cpu}"));
     lines.push(format!("ram: {ram} ({system_memory})"));
 
@@ -83,11 +83,12 @@ fn print_report(report: &ProfilerReport, top_n: usize) {
     };
 
     println!(
-        "\n[vetrace_profiler] frame={} {:.2} ms avg {:.2} ms ({:.1} FPS) cpu={} ram={} ({})",
+        "\n[vetrace_profiler] frame={} {:.2} ms avg {:.2} ms ({:.1} FPS, 1% low {:.1}) cpu={} ram={} ({})",
         report.frame_index,
         report.latest_frame_ms,
         report.average_frame_ms,
         report.fps,
+        report.one_percent_low_fps,
         cpu,
         ram,
         available,
@@ -121,6 +122,13 @@ fn print_report(report: &ProfilerReport, top_n: usize) {
                 timing.total_ms,
                 timing.calls,
             );
+        }
+    }
+
+    if !report.tree.is_empty() {
+        println!("  call tree, ms per frame:");
+        for line in format_profile_tree(&report.tree, 0.05) {
+            println!("    {line}");
         }
     }
 

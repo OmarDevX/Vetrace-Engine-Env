@@ -124,7 +124,7 @@ impl GpuTimestampProfiler {
 
     pub(super) fn poll_results(&mut self, device: &wgpu::Device) {
         let Some(pending) = self.pending.as_ref() else { return; };
-        device.poll(wgpu::Maintain::Poll);
+        let _ = device.poll(wgpu::PollType::Poll);
         match pending.receiver.try_recv() {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
@@ -142,7 +142,11 @@ impl GpuTimestampProfiler {
         let Some(pending) = self.pending.take() else {
             return;
         };
-        let mapped = self.readback_buffer.slice(0..pending.bytes).get_mapped_range();
+        let Ok(mapped) = self.readback_buffer.slice(0..pending.bytes).get_mapped_range() else {
+            vetrace_profiler::record_counter("wgpu.gpu.timestamp_readback_failed", 1.0, "");
+            self.readback_buffer.unmap();
+            return;
+        };
         let values = mapped
             .chunks_exact(std::mem::size_of::<u64>())
             .map(|bytes| {

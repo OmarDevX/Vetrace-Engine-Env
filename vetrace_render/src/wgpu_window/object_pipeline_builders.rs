@@ -59,16 +59,16 @@ pub(super) fn create_object_pipeline_from_modules(
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(&format!("{label} layout")),
-        bind_group_layouts: &[material_layout, camera_layout, environment_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(material_layout), Some(camera_layout), Some(environment_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: vertex,
-            entry_point: "vs_main",
-            buffers: &[GpuVertex::layout()],
+            entry_point: Some("vs_main"),
+            buffers: &[Some(GpuVertex::layout())],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState {
@@ -79,15 +79,15 @@ pub(super) fn create_object_pipeline_from_modules(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: depth_write,
-            depth_compare,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(depth_compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: fragment,
-            entry_point: "fs_main",
+            entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: surface.format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -95,6 +95,7 @@ pub(super) fn create_object_pipeline_from_modules(
             })],
             compilation_options: Default::default(),
         }),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }

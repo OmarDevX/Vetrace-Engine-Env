@@ -40,6 +40,7 @@ impl WgpuRenderer {
             ui.strong(format!("{display_fps:.1} FPS"));
             ui.label(format!("game latest {:.2} ms", game_latest_ms));
             ui.label(format!("game avg {:.2} ms", game_average_ms));
+            ui.label(format!("1% low {:.1} FPS", report.one_percent_low_fps));
         });
         Self::frame_budget_bar(ui, "game frame", game_latest_ms, 16.667);
         Self::frame_budget_bar(ui, "game average", game_average_ms, 16.667);
@@ -113,6 +114,14 @@ impl WgpuRenderer {
                 ui.label(format!("active/readback: {}", if enabled { "yes" } else { "no" }));
                 ui.label("GPU rows appear under the wgpu.gpu group with a one-frame/readback delay.");
                 ui.label("These are real GPU pass timestamps, not CPU encode times, but still per pass/bucket rather than WGSL line-by-line.");
+            });
+
+        egui::CollapsingHeader::new("Call tree (ms per frame)")
+            .default_open(false)
+            .show(ui, |ui| {
+                for line in vetrace_profiler::format_profile_tree(&report.tree, 0.05) {
+                    ui.monospace(line);
+                }
             });
 
         if !report.notes.is_empty() {
