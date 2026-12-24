@@ -1,0 +1,67 @@
+use serde::{Deserialize, Serialize};
+
+/// Runtime controls, stored as an engine resource.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RaytracingSettings {
+    /// Off keeps the normal renderer.
+    pub enabled: bool,
+    /// Paths traced per pixel each frame. Higher is smoother and slower.
+    pub samples_per_frame: u32,
+    /// Stop refining after this many samples per pixel; 0 never stops.
+    pub max_samples: u32,
+    /// Bounces after the first hit. 1 is direct light plus one bounce.
+    pub max_bounces: u32,
+    /// Brightest value one bounced path may add to a pixel, which removes
+    /// fireflies at the cost of slightly darker highlights. 0 turns it off.
+    pub firefly_clamp: f32,
+    /// Scales how much the sky or background colour lights the scene.
+    pub sky_light: f32,
+    /// Sun size as a radius in radians. Larger gives softer shadows.
+    pub sun_angular_radius: f32,
+    /// Radius in world units used for point and spot light shadows.
+    pub light_radius: f32,
+    /// Trace shadows even for lights whose `shadow_mode` is `None`.
+    pub force_light_shadows: bool,
+}
+
+impl Default for RaytracingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            samples_per_frame: 1,
+            max_samples: 4096,
+            max_bounces: 6,
+            firefly_clamp: 10.0,
+            sky_light: 1.0,
+            sun_angular_radius: 0.005,
+            light_radius: 0.05,
+            force_light_shadows: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RaytracingStatus {
+    /// The renderer has not created a GPU device yet, or it runs headless.
+    #[default]
+    Waiting,
+    /// Supported, but switched off in [`RaytracingSettings`].
+    Disabled,
+    Active,
+    /// The GPU, driver, or platform cannot ray trace.
+    Unsupported,
+}
+
+/// Published every frame as an engine resource.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RaytracingStats {
+    pub status: RaytracingStatus,
+    /// Samples per pixel in the current image. Restarts when anything moves.
+    pub accumulated_samples: u32,
+    pub instances: u32,
+    pub triangles: u64,
+    pub emissive_triangles: u32,
+    pub lights: u32,
+    pub textures: u32,
+}

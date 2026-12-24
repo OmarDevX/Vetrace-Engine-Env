@@ -1,0 +1,464 @@
+use glam::{Mat4, Vec3};
+use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
+use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
+
+use crate::pipelines::{Pipelines, SceneBindings};
+use crate::scene::*;
+use crate::{RaytracingSettings, RaytracingStats, RaytracingStatus};
+
+/// GPU features the path tracer cannot work without.
+pub fn required_features() -> wgpu::Features {
+    wgpu::Features::EXPERIMENTAL_RAY_QUERY
+        | wgpu::Features::TEXTURE_BINDING_ARRAY
+        | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING
+}
+
+/// Raises `limits` to what the tracer can make use of on `adapter`.
+pub fn required_limits(adapter: &wgpu::Adapter, limits: wgpu::Limits, max_textures: u32) -> wgpu::Limits {
+    let available = adapter.limits();
+    wgpu::Limits {
+        max_buffer_size: available.max_buffer_size.max(limits.max_buffer_size),
+        max_storage_buffer_binding_size: available
+            .max_storage_buffer_binding_size
+            .max(limits.max_storage_buffer_binding_size),
+        max_binding_array_elements_per_shader_stage: available
+            .max_binding_array_elements_per_shader_stage
+            .min(max_textures.max(1))
+            .max(limits.max_binding_array_elements_per_shader_stage),
+        max_blas_primitive_count: available.max_blas_primitive_count,
+        max_blas_geometry_count: available.max_blas_geometry_count,
+        max_tlas_instance_count: available.max_tlas_instance_count,
+        max_acceleration_structures_per_shader_stage: available.max_acceleration_structures_per_shader_stage,
+        max_buffers_and_acceleration_structures_per_shader_stage: available
+            .max_buffers_and_acceleration_structures_per_shader_stage,
+        ..limits
+    }
+}
+
+/// Where the tracer gets scene data from. The engine implements this on its
+/// renderer; tests implement it without a window.
+pub trait SceneResources {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
+    fn geometry(&mut self, object: &RenderObject) -> Option<SceneGeometry>;
+    fn texture(&mut self, handle: TextureHandle, srgb: bool) -> Option<wgpu::TextureView>;
+}
+
+/// Colour and depth attachments that receive the finished image.
+pub struct TraceTarget {
+    pub color: wgpu::TextureView,
+    pub color_format: wgpu::TextureFormat,
+    pub depth: wgpu::TextureView,
+}
+
+/// Progressive path tracer over the engine's extracted frame.
+///
+/// Call [`Self::prepare`], [`Self::trace`], and [`Self::resolve`] in order each
+/// frame. While nothing changes, samples accumulate and the image sharpens.
+pub struct PathTracer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipelines: Pipelines,
+    geometry: GeometryStore,
+    textures: TextureTable,
+    environment: EnvironmentMaps,
+    tlas: wgpu::Tlas,
+    instances: TableBuffer,
+    lights: TableBuffer,
+    emissive: TableBuffer,
+    globals: wgpu::Buffer,
+    resolve_uniform: wgpu::Buffer,
+    image: ImageBuffers,
+    bindings: Option<SceneBindings>,
+    bound_textures: Vec<wgpu::TextureView>,
+    scene_signature: u64,
+    image_signature: u64,
+    sample_index: u32,
+    samples_this_frame: u32,
+    stats: RaytracingStats,
+}
+
+struct ImageBuffers {
+    size: (u32, u32),
+    accumulation: wgpu::Buffer,
+    depth: wgpu::Buffer,
+}
+
+/// Storage buffer that only grows.
+struct TableBuffer {
+    buffer: wgpu::Buffer,
+    label: &'static str,
+}
+
+impl TableBuffer {
+    fn new(device: &wgpu::Device, label: &'static str, size: u64) -> Self {
+        Self { buffer: storage_buffer(device, label, size), label }
+    }
+
+    /// Returns whether the buffer was replaced.
+    fn write<T: bytemuck::Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) -> bool {
+        let bytes: &[u8] = bytemuck::cast_slice(items);
+        let grow = bytes.len() as u64 > self.buffer.size();
+        if grow {
+            self.buffer = storage_buffer(device, self.label, (bytes.len() as u64).next_power_of_two());
+        }
+        if !bytes.is_empty() { queue.write_buffer(&self.buffer, 0, bytes); }
+        grow
+    }
+}
+
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    })
+}
+
+fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn create_tlas(device: &wgpu::Device, capacity: u32) -> wgpu::Tlas {
+    device.create_tlas(&wgpu::CreateTlasDescriptor {
+        label: Some("vetrace_raytracing scene"),
+        max_instances: capacity,
+        flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+    })
+}
+
+impl ImageBuffers {
+    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let pixels = size.0.max(1) as u64 * size.1.max(1) as u64;
+        Self {
+            size,
+            accumulation: storage_buffer(device, "vetrace_raytracing accumulation", pixels * 16),
+            depth: storage_buffer(device, "vetrace_raytracing depth", pixels * 4),
+        }
+    }
+}
+
+impl PathTracer {
+    /// `device` must have been created with [`required_features`].
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, max_textures: u32) -> Self {
+        let max_textures = max_textures
+            .min(device.limits().max_binding_array_elements_per_shader_stage)
+            .max(1);
+        Self {
+            pipelines: Pipelines::new(device, max_textures),
+            geometry: GeometryStore::new(device),
+            textures: TextureTable::new(max_textures),
+            environment: EnvironmentMaps::new(device, queue),
+            tlas: create_tlas(device, 64),
+            instances: TableBuffer::new(device, "vetrace_raytracing instances", 64 * size_of::<GpuInstance>() as u64),
+            lights: TableBuffer::new(device, "vetrace_raytracing lights", 16 * size_of::<GpuLight>() as u64),
+            emissive: TableBuffer::new(device, "vetrace_raytracing emissive triangles", 4096),
+            globals: uniform_buffer(device, "vetrace_raytracing globals", size_of::<GpuGlobals>()),
+            resolve_uniform: uniform_buffer(device, "vetrace_raytracing resolve", size_of::<GpuResolve>()),
+            image: ImageBuffers::new(device, (1, 1)),
+            bindings: None,
+            bound_textures: Vec::new(),
+            scene_signature: 0,
+            image_signature: 0,
+            sample_index: 0,
+            samples_this_frame: 0,
+            stats: RaytracingStats::default(),
+            device: device.clone(),
+            queue: queue.clone(),
+        }
+    }
+
+    pub fn stats(&self) -> RaytracingStats { self.stats }
+
+    /// Sum of all samples in RGB and their count in A, one `vec4<f32>` per pixel.
+    pub fn accumulation_buffer(&self) -> &wgpu::Buffer { &self.image.accumulation }
+
+    /// Uploads whatever changed since the last frame and decides how many
+    /// samples to take.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(
+        &mut self,
+        resources: &mut impl SceneResources,
+        frame: &RenderFrame,
+        assets: Option<&RenderAssets>,
+        settings: &RaytracingSettings,
+        size: (u32, u32),
+        view_projection: Mat4,
+        background: [f32; 4],
+    ) {
+        self.textures.begin_frame();
+        let mut objects = collect_objects(resources, frame, &mut self.textures);
+        objects.truncate(self.device.limits().max_tlas_instance_count as usize);
+        let scene_changed = self.sync_scene(resources.encoder(), &mut objects, frame, settings);
+        let environment_changed = self.environment.sync(&self.device, &self.queue, frame, assets);
+        if environment_changed { self.bindings = None; }
+        if self.image.size != size {
+            self.image = ImageBuffers::new(&self.device, size);
+            self.bindings = None;
+        }
+        if self.bound_textures != self.textures.views() {
+            self.bound_textures = self.textures.views().to_vec();
+            self.bindings = None;
+        }
+        if self.bindings.is_none() {
+            self.bindings = Some(self.pipelines.bind_scene(&self.device, SceneBindingSources {
+                globals: &self.globals,
+                tlas: &self.tlas,
+                instances: &self.instances.buffer,
+                vertices: self.geometry.vertex_buffer(),
+                indices: self.geometry.index_buffer(),
+                lights: &self.lights.buffer,
+                emissive: &self.emissive.buffer,
+                accumulation: &self.image.accumulation,
+                depth: &self.image.depth,
+                environment: self.environment.views(),
+                environment_sampler: &self.environment.sampler,
+                textures: &self.bound_textures,
+                resolve: &self.resolve_uniform,
+            }));
+        }
+        self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
+    }
+
+    /// Uploads instances, lights, and meshes. Returns whether anything visible
+    /// to rays is different from the previous frame.
+    fn sync_scene(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        objects: &mut Vec<SceneObject>,
+        frame: &RenderFrame,
+        settings: &RaytracingSettings,
+    ) -> bool {
+        let requests: Vec<GeometryRequest<'_>> = objects
+            .iter()
+            .map(|object| GeometryRequest {
+                geometry: &object.geometry,
+                non_opaque: object.non_opaque,
+                dynamic: object.dynamic,
+            })
+            .collect();
+        if self.geometry.sync(&self.device, &self.queue, encoder, &requests) { self.bindings = None; }
+        objects.retain_mut(|object| {
+            let Some((first_vertex, first_index, _)) = self.geometry.lookup(&object.geometry, object.non_opaque) else {
+                return false;
+            };
+            object.instance.first_vertex = first_vertex;
+            object.instance.first_index = first_index;
+            true
+        });
+
+        let mut lights = collect_lights(frame, settings.force_light_shadows);
+        let mut signature = Signature::new();
+        for object in objects.iter() {
+            signature.mix(object.geometry.key);
+            signature.mix(object.geometry.revision);
+            signature.mix(object.mask as u64);
+            signature.mix_bytes(bytemuck::bytes_of(&object.object_to_world.to_cols_array()));
+            signature.mix_bytes(bytemuck::bytes_of(&object.instance));
+        }
+        signature.mix_bytes(bytemuck::cast_slice(&lights));
+        signature.mix(frame.environment.is_some() as u64);
+        let signature = signature.finish();
+        let textures_changed = self.bound_textures != self.textures.views();
+        if signature == self.scene_signature { return textures_changed; }
+        self.scene_signature = signature;
+
+        let emissive = EmissiveList::build(objects);
+        let unlit = frame.directional_lights.is_empty() && frame.point_lights.is_empty() && frame.spot_lights.is_empty();
+        if unlit && emissive.triangles.is_empty() && frame.environment.is_none() { lights.push(fallback_sun()); }
+        self.write_tables(objects, &lights, &emissive);
+        self.write_instances(objects);
+        self.geometry.build(encoder, &self.tlas);
+
+        self.stats.instances = objects.len() as u32;
+        self.stats.triangles = objects.iter().map(|object| triangle_count(&object.geometry) as u64).sum();
+        self.stats.emissive_triangles = emissive.triangles.len() as u32;
+        self.stats.lights = lights.len() as u32;
+        true
+    }
+
+    fn write_tables(&mut self, objects: &[SceneObject], lights: &[GpuLight], emissive: &EmissiveList) {
+        let instances: Vec<GpuInstance> = objects.iter().map(|object| object.instance).collect();
+        let replaced = self.instances.write(&self.device, &self.queue, &instances)
+            | self.lights.write(&self.device, &self.queue, lights)
+            | self.emissive.write(&self.device, &self.queue, &emissive.triangles);
+        if replaced { self.bindings = None; }
+    }
+
+    fn write_instances(&mut self, objects: &[SceneObject]) {
+        let capacity = self.tlas.get().len();
+        if objects.len() > capacity {
+            let limit = self.device.limits().max_tlas_instance_count;
+            let grown = (objects.len() as u32).next_power_of_two().min(limit);
+            self.tlas = create_tlas(&self.device, grown);
+            self.bindings = None;
+        }
+        for (index, slot) in (0..self.tlas.get().len()).zip(0_u32..) {
+            let instance = objects.get(index).and_then(|object| {
+                let (_, _, blas) = self.geometry.lookup(&object.geometry, object.non_opaque)?;
+                Some(wgpu::TlasInstance::new(blas, instance_transform(&object.object_to_world), slot, object.mask))
+            });
+            if instance.is_none() && self.tlas.get()[index].is_none() { continue; }
+            self.tlas[index] = instance;
+        }
+    }
+
+    fn schedule_samples(
+        &mut self,
+        frame: &RenderFrame,
+        settings: &RaytracingSettings,
+        size: (u32, u32),
+        view_projection: Mat4,
+        background: [f32; 4],
+        scene_changed: bool,
+    ) {
+        let environment = frame.environment.as_ref();
+        let (fog, fog_sun_direction, fog_sun_color) = fog_terms(frame);
+        let mut globals = GpuGlobals {
+            inverse_view_proj: view_projection.inverse().to_cols_array_2d(),
+            view_proj: view_projection.to_cols_array_2d(),
+            camera_position: frame.camera.position.extend(1.0).to_array(),
+            background: [background[0], background[1], background[2], settings.sky_light.max(0.0)],
+            environment: environment.map_or([0.0; 4], |e| [e.transition, e.intensity, e.rotation_radians, 1.0]),
+            fog,
+            fog_sun_direction,
+            fog_sun_color,
+            size: [size.0, size.1],
+            sample_index: 0,
+            samples_per_frame: settings.samples_per_frame.clamp(1, 64),
+            max_bounces: settings.max_bounces.min(32),
+            light_count: self.stats.lights,
+            emissive_count: self.stats.emissive_triangles,
+            seed: 0,
+            sun_radius: settings.sun_angular_radius.clamp(0.0, 1.0),
+            light_radius: settings.light_radius.max(0.0),
+            clamp_indirect: settings.firefly_clamp.max(0.0),
+            environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
+        };
+        // Everything else in the uniform changes the image, so it doubles as
+        // the "did the view change" check.
+        let mut signature = Signature::new();
+        signature.mix_bytes(bytemuck::bytes_of(&globals));
+        let signature = signature.finish();
+        if scene_changed || signature != self.image_signature {
+            self.image_signature = signature;
+            self.sample_index = 0;
+        }
+
+        let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
+        self.samples_this_frame = globals.samples_per_frame.min(limit.saturating_sub(self.sample_index));
+        globals.samples_per_frame = self.samples_this_frame;
+        globals.sample_index = self.sample_index;
+        if self.samples_this_frame > 0 {
+            self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        }
+    }
+
+    /// Adds this frame's samples to the image.
+    pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some(bindings) = self.bindings.as_ref() else { return; };
+        if self.samples_this_frame > 0 {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("vetrace_raytracing path trace"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipelines.trace);
+            pass.set_bind_group(0, &bindings.scene, &[]);
+            pass.set_bind_group(1, &bindings.textures, &[]);
+            pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+        }
+        self.sample_index += self.samples_this_frame;
+        self.samples_this_frame = 0;
+        self.stats.accumulated_samples = self.sample_index;
+        self.stats.textures = self.bound_textures.len() as u32;
+        self.stats.status = RaytracingStatus::Active;
+    }
+
+    /// Tone maps the current image into `target` and writes scene depth.
+    pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &RenderFrame, target: &TraceTarget) {
+        let Some(bindings) = self.bindings.as_ref() else { return; };
+        let post = &frame.post_processing;
+        self.queue.write_buffer(&self.resolve_uniform, 0, bytemuck::bytes_of(&GpuResolve {
+            size: [self.image.size.0, self.image.size.1],
+            tone_mapper: match post.tone_mapper {
+                ToneMapper::Off => 0,
+                ToneMapper::Aces => 1,
+                ToneMapper::Neutral => 2,
+                ToneMapper::Reinhard => 3,
+            },
+            exposure: post.exposure,
+            gamma: post.gamma,
+            _pad: [0.0; 3],
+        }));
+        let pipeline = self.pipelines.resolve_for(&self.device, target.color_format);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("vetrace_raytracing resolve"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: SCENE_DEPTH_FORMAT
+                    .has_stencil_aspect()
+                    .then_some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bindings.resolve, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// Everything the bind groups point at.
+pub(crate) struct SceneBindingSources<'a> {
+    pub globals: &'a wgpu::Buffer,
+    pub tlas: &'a wgpu::Tlas,
+    pub instances: &'a wgpu::Buffer,
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub lights: &'a wgpu::Buffer,
+    pub emissive: &'a wgpu::Buffer,
+    pub accumulation: &'a wgpu::Buffer,
+    pub depth: &'a wgpu::Buffer,
+    pub environment: [&'a wgpu::TextureView; 2],
+    pub environment_sampler: &'a wgpu::Sampler,
+    pub textures: &'a [wgpu::TextureView],
+    pub resolve: &'a wgpu::Buffer,
+}
+
+/// Fog inputs matching the raster materials: colour and density, direction to
+/// the sun with anisotropy, and sun colour with the ambient level.
+fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
+    let Some(fog) = frame.fog.as_ref().filter(|fog| fog.enabled && fog.density > 0.0) else {
+        return ([0.0; 4], [0.0, 1.0, 0.0, 0.0], [0.0; 4]);
+    };
+    let sun = frame.directional_lights.first();
+    let ambient = match (frame.post_processing.gi_mode, sun, &frame.atmosphere) {
+        (GlobalIlluminationMode::Off, ..) => 0.0,
+        (_, None, _) => 0.50,
+        (_, Some(_), Some(_)) => 0.22,
+        (_, Some(_), None) => 0.28,
+    } * frame.settings.ambient_fallback_scale.clamp(0.0, 1.0);
+    let to_sun = sun
+        .and_then(|light| (-light.direction).try_normalize())
+        .unwrap_or_else(|| Vec3::new(0.35, 1.0, 0.25).normalize());
+    let sun_color = sun.map_or(Vec3::ZERO, |light| light.color.max(Vec3::ZERO) * light.intensity.max(0.0));
+    (
+        fog.color.max(Vec3::ZERO).extend(fog.density).to_array(),
+        to_sun.extend(fog.anisotropy).to_array(),
+        sun_color.extend(ambient).to_array(),
+    )
+}

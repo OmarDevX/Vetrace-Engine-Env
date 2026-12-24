@@ -3812,6 +3812,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vetrace_raytracing"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.24.2",
+ "half",
+ "pollster 0.3.0",
+ "serde",
+ "vetrace_core",
+ "vetrace_render",
+]
+
+[[package]]
 name = "vetrace_render"
 version = "0.1.0"
 dependencies = [

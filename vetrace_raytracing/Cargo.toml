@@ -1,0 +1,21 @@
+[package]
+name = "vetrace_raytracing"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware ray traced path tracer plugin for Vetrace"
+
+[dependencies]
+bytemuck = { version = "1.14", features = ["derive"] }
+glam = { workspace = true }
+half = "2"
+serde = { workspace = true }
+vetrace_core = { path = "../vetrace_core" }
+vetrace_render = { path = "../vetrace_render", features = ["wgpu_render"] }
+
+[dev-dependencies]
+pollster = "0.3"
+vetrace_render = { path = "../vetrace_render", features = ["wgpu_window"] }
+
+[[example]]
+name = "path_traced_room"
+path = "examples/path_traced_room.rs"
