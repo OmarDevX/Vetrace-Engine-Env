@@ -18,7 +18,14 @@ pub fn ball_position(time: f32) -> Vec3 {
     Vec3::new(-0.75 + (time * 1.5).sin() * 1.1, 0.3, 0.9)
 }
 
-fn spawn(engine: &mut Engine, name: &str, primitive: PrimitiveShape, size: Vec3, at: Vec3, turn: Quat, material: Material) {
+/// How the tall box is turned after `time` seconds of moving: 30 degrees a
+/// second. Its corners stay 0.64 from its axis, well clear of the walls, the
+/// capsule and the ball's path.
+pub fn box_rotation(time: f32) -> Quat {
+    Quat::from_rotation_y(0.4 + time * 30.0_f32.to_radians())
+}
+
+fn spawn(engine: &mut Engine, name: &str, primitive: PrimitiveShape, size: Vec3, at: Vec3, turn: Quat, material: Material) -> Actor {
     engine
         .spawn_actor(name)
         .with(Transform { translation: at, rotation: turn, scale: Vec3::ONE })
@@ -27,7 +34,7 @@ fn spawn(engine: &mut Engine, name: &str, primitive: PrimitiveShape, size: Vec3,
             material,
             renderable: Renderable { visible: true, ..Renderable::default() },
         })
-        .build();
+        .build()
 }
 
 fn paint(color: [f32; 3], roughness: f32) -> Material {
@@ -44,8 +51,15 @@ fn checker_texture(engine: &mut Engine) -> Option<vetrace_render::TextureHandle>
     Some(assets.insert_texture(TextureAsset { name: "checker".into(), width: size, height: size, rgba8, revision: 0 }))
 }
 
-/// Spawns the room and returns the object that can move.
-pub fn build(engine: &mut Engine) -> Actor {
+/// The objects that can move.
+pub struct Movers {
+    pub ball: Actor,
+    #[allow(dead_code)] // `denoise_capture` leaves it still.
+    pub tall_box: Actor,
+}
+
+/// Spawns the room.
+pub fn build(engine: &mut Engine) -> Movers {
     engine.insert_resource(Camera {
         position: CAMERA_START,
         target: CAMERA_TARGET,
@@ -75,7 +89,7 @@ pub fn build(engine: &mut Engine) -> Actor {
     spawn(engine, "Gold sphere", Sphere, Vec3::splat(1.3), Vec3::new(-1.35, 0.65, -1.0), Quat::IDENTITY, gold);
     let glass = Material { base_color: Vec3::new(0.97, 1.0, 0.98), is_glass: true, roughness: 0.0, alpha: 0.35, ..Material::default() };
     spawn(engine, "Glass sphere", Sphere, Vec3::splat(1.0), Vec3::new(0.45, 0.5, 0.1), Quat::IDENTITY, glass);
-    spawn(engine, "Tall box", Cube, Vec3::new(0.9, 1.9, 0.9), Vec3::new(1.25, 0.95, -1.35), Quat::from_rotation_y(0.4), white);
+    let tall_box = spawn(engine, "Tall box", Cube, Vec3::new(0.9, 1.9, 0.9), Vec3::new(1.25, 0.95, -1.35), box_rotation(0.0), white);
     let ball = engine
         .spawn_actor("Clay ball")
         .with(Transform { translation: Vec3::new(-0.75, 0.3, 0.35), ..Transform::default() })
@@ -85,5 +99,5 @@ pub fn build(engine: &mut Engine) -> Actor {
             renderable: Renderable { visible: true, ..Renderable::default() },
         })
         .build();
-    ball
+    Movers { ball, tall_box }
 }

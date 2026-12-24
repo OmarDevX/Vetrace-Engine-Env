@@ -8,12 +8,12 @@
 //! - Shift: movement boost; wheel: change flight speed
 //! - R: switch between path tracing and the normal renderer
 //! - V: cycle reference (accumulating), denoised, and raw 1 sample
-//! - M: start or stop the moving object
+//! - M: start or stop the moving ball and the turning box
 //! - Up / Down: more or fewer samples per frame
 //! - Escape: quit
 //!
 //! `--raster` starts with the normal renderer. `--frames N` quits after N frames
-//! and ignores input, leaving the cursor free. For repeatable measurements, `--moving` starts the object moving,
+//! and ignores input, leaving the cursor free. For repeatable measurements, `--moving` starts the ball and box moving,
 //! `--pan` sways the camera, `--denoised` or `--raw` starts in that
 //! view mode, and
 //! `--immediate` asks for uncapped presentation.
@@ -35,7 +35,7 @@ use vetrace_render::{
 
 #[path = "room/scene.rs"]
 mod room;
-use room::{ball_position, CAMERA_START, CAMERA_TARGET};
+use room::{ball_position, box_rotation, CAMERA_START, CAMERA_TARGET};
 
 /// Frames left out of the averages while the window and pipelines settle.
 const WARM_UP_FRAMES: u32 = 30;
@@ -56,6 +56,7 @@ struct Timings {
 struct PathTracedRoom {
     camera_controller: FreeFlightCameraController,
     ball: Actor,
+    tall_box: Actor,
     moving: bool,
     panning: bool,
     /// Off for timed runs, so that touching the mouse cannot change the view.
@@ -74,6 +75,7 @@ impl PathTracedRoom {
         Self {
             camera_controller: FreeFlightCameraController::default().with_movement_speed(2.5),
             ball: Actor::INVALID,
+            tall_box: Actor::INVALID,
             moving,
             panning,
             interactive,
@@ -97,11 +99,14 @@ impl PathTracedRoom {
         }
     }
 
-    fn move_ball(&mut self, engine: &mut Engine, dt: f32) {
+    fn move_objects(&mut self, engine: &mut Engine, dt: f32) {
         if !self.moving || !self.ball.is_alive(engine) { return; }
         self.motion_time += dt;
         if let Some(transform) = engine.raw_world_mut().get_mut::<Transform>(self.ball.entity()) {
             transform.translation = ball_position(self.motion_time);
+        }
+        if let Some(transform) = engine.raw_world_mut().get_mut::<Transform>(self.tall_box.entity()) {
+            transform.rotation = box_rotation(self.motion_time);
         }
     }
 
@@ -163,7 +168,7 @@ impl PathTracedRoom {
         panel.controls = vec![
             "WASD + mouse: fly, Shift: boost".into(),
             "R: path tracing, V: view mode, N: DLSS input".into(),
-            "M: moving object, Up/Down: samples".into(),
+            "M: moving objects, Up/Down: samples".into(),
             "Esc: quit".into(),
         ];
     }
@@ -172,17 +177,20 @@ impl PathTracedRoom {
 
 impl App for PathTracedRoom {
     fn setup(&mut self, engine: &mut Engine) {
-        self.ball = room::build(engine);
+        let movers = room::build(engine);
+        (self.ball, self.tall_box) = (movers.ball, movers.tall_box);
         engine.insert_resource(DebugTextOverlayPanel::default());
         self.last_frame = Instant::now();
     }
 
     fn update(&mut self, engine: &mut Engine, _dt: f32) {
-        // The loop runs uncapped, so motion follows the clock.
+        // The loop runs uncapped, so motion follows the clock. Timed runs step
+        // by a sixtieth of a second instead, so that each frame of one shows
+        // the same as that frame of another.
         let now = Instant::now();
         let seconds = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
-        let dt = seconds.min(0.1);
+        let dt = if self.interactive { seconds.min(0.1) } else { 1.0 / 60.0 };
 
         let input = if self.interactive {
             engine.get_resource::<InputState>().cloned().unwrap_or_default()
@@ -211,7 +219,7 @@ impl App for PathTracedRoom {
             if input.was_key_pressed("ArrowDown") { settings.samples_per_frame = (settings.samples_per_frame / 2).max(1); }
         }
         self.update_camera(engine, &input, dt);
-        self.move_ball(engine, dt);
+        self.move_objects(engine, dt);
         self.report(engine, seconds);
     }
 

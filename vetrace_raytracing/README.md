@@ -25,7 +25,8 @@ cargo run --release -p vetrace_raytracing --example path_traced_room
 ```
 
 Fly with WASD and the mouse. R switches between path tracing and the normal
-renderer, V between the view modes, and M starts a moving object. An overlay
+renderer, V between the view modes, and M starts and stops the
+rolling ball and the turning box. An overlay
 shows the frame rate and the GPU time of each pass. The top of
 `examples/path_traced_room.rs` lists the remaining keys and flags.
 

@@ -97,7 +97,7 @@ impl Shot {
     fn new(script: Script) -> Result<Self, Box<dyn Error>> {
         let mut engine = Engine::new();
         RenderPlugin::headless().initialize(&mut engine)?;
-        let ball = room::build(&mut engine);
+        let ball = room::build(&mut engine).ball;
         // Lower than the example's starting view, to keep the whole ball and
         // the floor behind it in frame. The still shot keeps that view, which
         // shows the ceiling.
