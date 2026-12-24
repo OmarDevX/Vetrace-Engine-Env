@@ -1,3 +1,4 @@
+use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
 use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
@@ -6,7 +7,8 @@ use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState,
 use crate::pipelines::{Pipelines, SceneBindings};
 use crate::scene::*;
 use crate::timing::GpuTimer;
-use crate::{RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
+use crate::upscale::{GpuInputs, InputSources, UpscalePipelines, UpscaleTargets};
+use crate::{DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
 
 /// GPU features the path tracer cannot work without.
 pub fn required_features() -> wgpu::Features {
@@ -90,6 +92,13 @@ pub struct PathTracer {
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
     denoising: bool,
+    /// The render resolution, when the output is larger and DLSS's to make.
+    render_size: Option<(u32, u32)>,
+    upscale_pipelines: UpscalePipelines,
+    upscale: Option<UpscaleTargets>,
+    /// This frame's view for the DLSS path, and its inputs' parameters.
+    upscaling: Option<(DlssView, GpuInputs)>,
+    output_size: (u32, u32),
     /// Whether the previous frame left history to build on.
     history_valid: bool,
     previous_camera: (Vec3, Vec3),
@@ -272,6 +281,11 @@ impl PathTracer {
             denoise_pipelines: DenoisePipelines::new(device),
             denoiser: None,
             denoising: false,
+            render_size: None,
+            upscale_pipelines: UpscalePipelines::new(device),
+            upscale: None,
+            upscaling: None,
+            output_size: (1, 1),
             history_valid: false,
             previous_camera: (Vec3::ZERO, Vec3::ZERO),
             frame_number: 0,
@@ -306,6 +320,13 @@ impl PathTracer {
         self.history_valid = false;
     }
 
+    /// Traces [`RaytracingMode::Dlss`] frames at `render_size` and prepares
+    /// DLSS's inputs from them. With `None` that mode draws as
+    /// [`RaytracingMode::Denoised`].
+    pub fn set_upscaling(&mut self, render_size: Option<(u32, u32)>) {
+        self.render_size = render_size;
+    }
+
     /// Uploads whatever changed since the last frame and decides how many
     /// samples to take.
     #[allow(clippy::too_many_arguments)]
@@ -324,6 +345,10 @@ impl PathTracer {
             (self.stats.trace_us, self.stats.resolve_us) = (timer.trace_us, timer.resolve_us);
             self.stats.denoise_us = timer.denoise_us;
         }
+        self.output_size = size;
+        let upscaled = self.render_size.filter(|_| settings.mode == RaytracingMode::Dlss);
+        let size = upscaled.unwrap_or(size);
+        self.upscaling = upscaled.map(|_| (settings.dlss_view, GpuInputs::zeroed()));
         self.stats.size = size;
         self.textures.begin_frame();
         let mut objects = {
@@ -339,6 +364,7 @@ impl PathTracer {
             self.previous_view_proj = None;
             self.history_valid = false;
             self.denoiser = None;
+            self.upscale = None;
             self.bindings = None;
         }
         if self.bound_textures != self.textures.views() {
@@ -533,7 +559,8 @@ impl PathTracer {
         }
 
         // Without DLSS, its mode is the denoiser's.
-        self.denoising = matches!(settings.mode, RaytracingMode::Denoised | RaytracingMode::Dlss);
+        self.denoising = matches!(settings.mode, RaytracingMode::Denoised | RaytracingMode::Dlss)
+            && self.upscaling.is_none();
         // Raw and denoised frames stand alone as far as the trace is concerned.
         if settings.mode != RaytracingMode::Reference {
             self.raw_frame = self.raw_frame.wrapping_add(1);
@@ -549,6 +576,8 @@ impl PathTracer {
         self.split_signals = settings.mode != RaytracingMode::Reference;
         if self.denoising {
             self.prepare_denoiser(&mut globals, view_projection);
+        } else if self.upscaling.is_some() {
+            self.prepare_upscaling(&mut globals, view_projection);
         } else {
             self.history_valid = false;
         }
@@ -569,14 +598,8 @@ impl PathTracer {
         globals.jitter = [halton(step, 2) - 0.5, halton(step, 3) - 0.5];
         globals.fixed_jitter = 1;
 
-        // Rays through the screen, scaled to unit view depth.
-        let inverse = view_projection.inverse();
         let camera = Vec3::from_slice(&globals.camera_position);
-        let ray = |x, y| inverse.project_point3(Vec3::new(x, y, 1.0)) - camera;
-        let forward = ray(0.0, 0.0);
-        let depth = forward.length().max(1.0e-6);
-        let (right, up) = ((ray(1.0, 0.0) - forward) / depth, (ray(0.0, 1.0) - forward) / depth);
-        let forward = forward / depth;
+        let [forward, right, up] = screen_rays(view_projection, camera);
 
         // After a jump to somewhere else, nothing from before is worth keeping.
         let (position_before, forward_before) = self.previous_camera;
@@ -608,6 +631,29 @@ impl PathTracer {
         self.history_valid = true;
     }
 
+    fn prepare_upscaling(&mut self, globals: &mut GpuGlobals, view_projection: Mat4) {
+        self.frame_number = self.frame_number.wrapping_add(1);
+        // At least 32 jitter positions, as the integration guide asks.
+        let step = self.frame_number % 32 + 1;
+        globals.jitter = [halton(step, 2) - 0.5, halton(step, 3) - 0.5];
+        globals.fixed_jitter = 1;
+        self.history_valid = false;
+
+        let camera = Vec3::from_slice(&globals.camera_position);
+        let [forward, right, up] = screen_rays(view_projection, camera);
+        let Some((_, params)) = self.upscaling.as_mut() else { return; };
+        *params = GpuInputs {
+            view_proj: globals.view_proj,
+            previous_view_proj: globals.previous_view_proj,
+            camera_position: globals.camera_position,
+            forward: forward.extend(0.0).to_array(),
+            right: right.extend(0.0).to_array(),
+            up: up.extend(0.0).to_array(),
+            size: globals.size,
+            jitter: globals.jitter,
+        };
+    }
+
     /// Adds this frame's samples to the image.
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some(bindings) = self.bindings.as_ref() else { return; };
@@ -617,7 +663,9 @@ impl PathTracer {
                 label: Some("vetrace_raytracing path trace"),
                 timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(0)),
             });
-            pass.set_pipeline(match (self.split_signals, self.denoising) {
+            // DLSS reads the same guides as the denoiser.
+            let guided = self.denoising || self.upscaling.is_some();
+            pass.set_pipeline(match (self.split_signals, guided) {
                 (false, _) => &self.pipelines.trace,
                 (true, false) => &self.pipelines.trace_split,
                 (true, true) => &self.pipelines.trace_denoised,
@@ -629,11 +677,28 @@ impl PathTracer {
             }
         }
         self.denoise(encoder);
+        self.prepare_inputs(encoder);
         self.sample_index += self.samples_this_frame;
         self.samples_this_frame = 0;
         self.stats.accumulated_samples = self.sample_index;
         self.stats.textures = self.bound_textures.len() as u32;
         self.stats.status = RaytracingStatus::Active;
+    }
+
+    fn prepare_inputs(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some((_, params)) = self.upscaling.as_ref() else { return; };
+        let image = &self.image;
+        let targets = self.upscale.get_or_insert_with(|| {
+            let sources = InputSources {
+                gbuffer: &image.gbuffer,
+                signals: &image.signals,
+                accumulation: &image.accumulation,
+            };
+            self.upscale_pipelines.targets(&self.device, sources, image.size)
+        });
+        if self.samples_this_frame > 0 {
+            self.upscale_pipelines.encode(&self.queue, encoder, targets, params);
+        }
     }
 
     fn denoise(&self, encoder: &mut wgpu::CommandEncoder) {
@@ -658,8 +723,10 @@ impl PathTracer {
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &RenderFrame, target: &TraceTarget) {
         let Some(bindings) = self.bindings.as_ref() else { return; };
         let post = &frame.post_processing;
+        let upscaling = self.upscaling.as_ref().map(|(view, _)| *view);
+        let size = if upscaling.is_some() { self.output_size } else { self.image.size };
         self.queue.write_buffer(&self.resolve_uniform, 0, bytemuck::bytes_of(&GpuResolve {
-            size: [self.image.size.0, self.image.size.1],
+            size: [size.0, size.1],
             tone_mapper: match post.tone_mapper {
                 ToneMapper::Off => 0,
                 ToneMapper::Aces => 1,
@@ -668,9 +735,20 @@ impl PathTracer {
             },
             exposure: post.exposure,
             gamma: post.gamma,
-            _pad: [0.0; 3],
+            view: upscaling.map_or(0, DlssView::shown_as),
+            render_size: [self.image.size.0, self.image.size.1],
         }));
-        let pipeline = self.pipelines.resolve_for(&self.device, target.color_format);
+        let (pipeline, group) = match (upscaling, self.upscale.as_ref()) {
+            (Some(view), Some(targets)) => self.upscale_pipelines.show(
+                &self.device,
+                target.color_format,
+                &self.resolve_uniform,
+                &self.image.depth,
+                targets,
+                view,
+            ),
+            _ => (self.pipelines.resolve_for(&self.device, target.color_format), bindings.resolve.clone()),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vetrace_raytracing resolve"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -691,7 +769,7 @@ impl PathTracer {
             multiview_mask: None,
         });
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &bindings.resolve, &[]);
+        pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
         if let Some(timer) = self.timer.as_mut() { timer.read_back(encoder, self.denoising); }
@@ -751,4 +829,15 @@ fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
         to_sun.extend(fog.anisotropy).to_array(),
         sun_color.extend(ambient).to_array(),
     )
+}
+
+/// Rays through the screen, scaled to unit view depth: forward through the
+/// centre, and how it changes to the right and up edges.
+fn screen_rays(view_projection: Mat4, camera: Vec3) -> [Vec3; 3] {
+    let inverse = view_projection.inverse();
+    let ray = |x, y| inverse.project_point3(Vec3::new(x, y, 1.0)) - camera;
+    let forward = ray(0.0, 0.0);
+    let depth = forward.length().max(1.0e-6);
+    let (right, up) = ((ray(1.0, 0.0) - forward) / depth, (ray(0.0, 1.0) - forward) / depth);
+    [forward / depth, right, up]
 }

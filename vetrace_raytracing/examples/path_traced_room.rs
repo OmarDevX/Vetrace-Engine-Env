@@ -25,7 +25,7 @@ use std::time::Instant;
 use glam::Vec3;
 use vetrace_core::{Actor, App, AppBuilder, DebugTextOverlayPanel, Engine, InputState, Transform};
 use vetrace_raytracing::{
-    DlssSupport, RaytracingMode, RaytracingPlugin, RaytracingSettings, RaytracingStats, RaytracingStatus,
+    DlssSupport, DlssView, RaytracingMode, RaytracingPlugin, RaytracingSettings, RaytracingStats, RaytracingStatus,
     DENOISE_PASSES,
 };
 use vetrace_render::{
@@ -130,7 +130,7 @@ impl PathTracedRoom {
             RaytracingStatus::Active if settings.mode == RaytracingMode::Raw => "Raw, 1 sample".into(),
             RaytracingStatus::Active if settings.mode == RaytracingMode::Denoised => "Denoised".into(),
             RaytracingStatus::Active if settings.mode == RaytracingMode::Dlss => match stats.dlss {
-                DlssSupport::Supported => "DLSS not drawing yet: denoised".into(),
+                DlssSupport::Supported => format!("DLSS inputs: {:?}", settings.dlss_view),
                 DlssSupport::Unsupported => "DLSS unsupported: denoised".into(),
                 DlssSupport::NotBuilt => "Built without DLSS: denoised".into(),
             },
@@ -156,7 +156,7 @@ impl PathTracedRoom {
         }
         panel.controls = vec![
             "WASD + mouse: fly, Shift: boost".into(),
-            "R: path tracing, V: view mode".into(),
+            "R: path tracing, V: view mode, N: DLSS input".into(),
             "M: moving object, Up/Down: samples".into(),
             "Esc: quit".into(),
         ];
@@ -188,6 +188,10 @@ impl App for PathTracedRoom {
         }
         if input.was_key_pressed("M") { self.moving = !self.moving; }
         if let Some(settings) = engine.get_resource_mut::<RaytracingSettings>() {
+            if input.was_key_pressed("N") {
+                let next = DlssView::ALL.iter().position(|view| *view == settings.dlss_view).map_or(0, |i| i + 1);
+                settings.dlss_view = DlssView::ALL[next % DlssView::ALL.len()];
+            }
             if input.was_key_pressed("R") { settings.enabled = !settings.enabled; }
             if input.was_key_pressed("V") {
                 settings.mode = match settings.mode {
@@ -254,6 +258,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 RaytracingMode::Reference
             },
+            dlss_view: value("--view").map_or(DlssView::Output, |i| DlssView::ALL[i as usize % DlssView::ALL.len()]),
             ..RaytracingSettings::default()
         }))
         .run_until_stopped(

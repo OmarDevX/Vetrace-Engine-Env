@@ -19,6 +19,63 @@ pub enum RaytracingMode {
     Dlss,
 }
 
+/// What [`RaytracingMode::Dlss`] puts on screen: its picture, or one of the
+/// textures DLSS is given, to check them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DlssView {
+    #[default]
+    Output,
+    /// The noisy colour traced this frame.
+    Color,
+    DiffuseAlbedo,
+    SpecularAlbedo,
+    Normals,
+    Roughness,
+    Depth,
+    Motion,
+    SpecularMotion,
+}
+
+impl DlssView {
+    pub const ALL: [Self; 9] = [
+        Self::Output,
+        Self::Color,
+        Self::DiffuseAlbedo,
+        Self::SpecularAlbedo,
+        Self::Normals,
+        Self::Roughness,
+        Self::Depth,
+        Self::Motion,
+        Self::SpecularMotion,
+    ];
+
+    /// Which input texture shows this view.
+    pub(crate) fn input(self) -> usize {
+        match self {
+            Self::Output | Self::Color => 0,
+            Self::DiffuseAlbedo => 1,
+            Self::SpecularAlbedo => 2,
+            Self::Normals | Self::Roughness => 3,
+            Self::Depth => 4,
+            Self::Motion => 5,
+            Self::SpecularMotion => 6,
+        }
+    }
+
+    /// How `resolve.wgsl` is to draw that texture.
+    pub(crate) fn shown_as(self) -> u32 {
+        match self {
+            Self::Output | Self::Color => 0,
+            Self::DiffuseAlbedo | Self::SpecularAlbedo => 1,
+            Self::Normals => 2,
+            Self::Roughness => 3,
+            Self::Depth => 4,
+            Self::Motion | Self::SpecularMotion => 5,
+        }
+    }
+}
+
 /// Runtime controls, stored as an engine resource.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -26,6 +83,7 @@ pub struct RaytracingSettings {
     /// Off keeps the normal renderer.
     pub enabled: bool,
     pub mode: RaytracingMode,
+    pub dlss_view: DlssView,
     /// Paths traced per pixel each frame. Higher is smoother and slower.
     pub samples_per_frame: u32,
     /// Stop refining after this many samples per pixel; 0 never stops.
@@ -50,6 +108,7 @@ impl Default for RaytracingSettings {
         Self {
             enabled: true,
             mode: RaytracingMode::Reference,
+            dlss_view: DlssView::Output,
             samples_per_frame: 1,
             max_samples: 4096,
             max_bounces: 6,

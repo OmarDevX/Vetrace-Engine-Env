@@ -18,5 +18,6 @@ impl Dlss {
 
     pub fn attach(&mut self, _device: &wgpu::Device) {}
     pub fn start(&mut self) {}
+    pub fn ready(&self) -> bool { false }
     pub fn support(&self) -> DlssSupport { DlssSupport::NotBuilt }
 }

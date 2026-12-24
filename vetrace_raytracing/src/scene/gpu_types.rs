@@ -119,7 +119,9 @@ pub(crate) struct GpuResolve {
     pub tone_mapper: u32,
     pub exposure: f32,
     pub gamma: f32,
-    pub _pad: [f32; 3],
+    /// What a texture drawn by `fs_texture` holds.
+    pub view: u32,
+    pub render_size: [u32; 2],
 }
 
 impl From<&SceneVertex> for GpuVertex {

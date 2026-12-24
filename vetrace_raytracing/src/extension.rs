@@ -101,6 +101,10 @@ impl RenderExtension for PathTracerExtension {
         let background = context.background();
         let size = context.size();
         let view_projection = context.view_projection();
+        // Two thirds of the output each way: DLSS's "quality" ratio.
+        tracer.set_upscaling(
+            self.dlss.ready().then(|| ((size.0 * 2 + 1) / 3, (size.1 * 2 + 1) / 3)),
+        );
         {
             #[cfg(feature = "profiler")]
             let _scope = vetrace_profiler::ScopeTimer::new("raytracing.prepare_scene");

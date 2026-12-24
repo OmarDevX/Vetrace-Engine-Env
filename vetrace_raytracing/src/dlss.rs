@@ -91,6 +91,9 @@ impl Dlss {
         }
     }
 
+    /// Whether frames can be given to DLSS.
+    pub fn ready(&self) -> bool { self.sdk.is_some() && self.support() == DlssSupport::Supported }
+
     pub fn support(&self) -> DlssSupport {
         let extensions = self.support.ray_reconstruction_supported && self.support.super_resolution_supported;
         let device = !self.attached || self.device.is_some();

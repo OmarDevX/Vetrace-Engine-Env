@@ -81,7 +81,7 @@ struct GBuffer {
     object_id: u32,         // 0 for sky; see ID_GLASS and ID_THROUGH
     motion: vec2<f32>,      // previous minus current position, in pixels
     previous_depth: f32,    // view depth the surface had in the previous frame
-    _pad: u32,
+    specular_f0: u32,       // 4x8 unorm, stored as its square root; denoised only
 };
 
 // This frame's light, split for filtering. The pixel's radiance before fog is
@@ -1050,6 +1050,7 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
 
         var albedo = vec3<f32>(1.0);
         var roughness = 1.0;
+        var f0 = vec3<f32>(0.0);
         var clip: vec4<f32>;
         var previous_clip: vec4<f32>;
         if (guide.hit.kind == KIND_NONE) {
@@ -1073,6 +1074,7 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
             texel.normal = octahedral_encode(guide.surface.normal);
             albedo = guide.surface.base_color * (1.0 - guide.surface.metallic);
             roughness = sqrt(guide.surface.alpha);
+            f0 = mix(vec3<f32>(0.04), guide.surface.base_color, guide.surface.metallic) * guide.tint;
             if (guide.through) {
                 // Light seen through is divided by this, so it must not vanish.
                 albedo *= guide.tint;
@@ -1085,6 +1087,7 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
         }
         texel.depth = clip.w;
         texel.albedo_roughness = pack4x8unorm(vec4<f32>(sqrt(albedo), roughness));
+        if (DENOISING) { texel.specular_f0 = pack4x8unorm(vec4<f32>(sqrt(f0), 0.0)); }
         texel.motion = screen_motion(clip, previous_clip);
         texel.previous_depth = previous_clip.w;
     }

@@ -39,9 +39,10 @@ mod plugin;
 mod scene;
 mod settings;
 mod timing;
+mod upscale;
 
 pub use denoise::DENOISE_PASSES;
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};
 pub use plugin::RaytracingPlugin;
-pub use settings::{DlssSupport, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
+pub use settings::{DlssSupport, DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
