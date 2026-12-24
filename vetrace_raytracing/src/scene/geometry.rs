@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
+use rayon::prelude::*;
 use vetrace_render::extension::{wgpu, SceneGeometry};
+use wgpu::util::DeviceExt;
 
 use super::gpu_types::GpuVertex;
 use super::objects::triangle_count;
@@ -38,6 +40,9 @@ struct Entry {
     posed: u64,
     first_index: u32,
     index_count: u32,
+    /// What the index buffer holds, so that a new pose does not upload it
+    /// again. Empty when it has to be written.
+    indices: Vec<u32>,
     blas: wgpu::Blas,
     size: wgpu::BlasTriangleGeometrySizeDescriptor,
     last_used: u64,
@@ -182,8 +187,37 @@ impl GeometryStore {
             replaced = self.repack(device, encoder, &rewritten, new_vertices, new_indices);
         }
 
+        // Converting vertices is most of the work, so every mesh that changed
+        // is converted at once across the CPU cores, into one staging buffer:
+        // a `write_buffer` per mesh costs far more than the copies.
+        let total: usize = changed.iter().map(|request| request.geometry.vertices().len()).sum();
+        let mut staged = vec![<GpuVertex as bytemuck::Zeroable>::zeroed(); total];
+        {
+            profile_scope!("raytracing.convert_vertices");
+            let mut rest = staged.as_mut_slice();
+            let mut parts = Vec::with_capacity(changed.len());
+            for request in &changed {
+                let (part, after) = rest.split_at_mut(request.geometry.vertices().len());
+                parts.push((part, request.geometry.vertices()));
+                rest = after;
+            }
+            parts.into_par_iter().for_each(|(part, source)| {
+                for (vertex, source) in part.iter_mut().zip(source) {
+                    *vertex = GpuVertex::from(source);
+                }
+            });
+        }
+        profile_scope!("raytracing.write_meshes");
+        let staging = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vetrace_raytracing vertex staging"),
+            contents: bytemuck::cast_slice(&staged),
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+        let mut offset = 0;
         for request in changed {
-            self.upload(device, queue, request);
+            let source = (&staging, offset);
+            offset += request.geometry.vertices().len() as u64 * VERTEX_SIZE;
+            self.upload(device, queue, encoder, request, source);
         }
         replaced
     }
@@ -211,9 +245,13 @@ impl GeometryStore {
         for (key, entry) in &mut self.entries {
             let first_vertex = vertices.allocate(entry.allocated_vertices() as u64);
             let first_index = indices.allocate(entry.index_count as u64);
-            // Rewritten meshes are uploaded with `write_buffer`, which runs
-            // before this encoder; copying them here would undo the upload.
-            if !rewritten.contains(key) {
+            // Rewritten meshes get their new contents from an upload, and
+            // their indices with a `write_buffer` that runs before this
+            // encoder; copying them here would undo that.
+            let kept = !rewritten.contains(key);
+            // A rewritten mesh is not copied, so its indices are written again.
+            if !kept { entry.indices.clear(); }
+            if kept {
                 let count = entry.allocated_vertices();
                 copy_range(encoder, &self.vertices, entry.first_vertex, &vertices, first_vertex, count);
                 copy_range(encoder, &self.indices, entry.first_index, &indices, first_index, entry.index_count);
@@ -232,7 +270,15 @@ impl GeometryStore {
         true
     }
 
-    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, request: &GeometryRequest<'_>) {
+    /// Places one mesh and records the copy of its vertices out of `staging`.
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        request: &GeometryRequest<'_>,
+        (staging, offset): (&wgpu::Buffer, u64),
+    ) {
         let key = request.key();
         let (vertex_count, index_count) = counts(request.geometry);
         let new = !self.entries.contains_key(&key);
@@ -263,20 +309,27 @@ impl GeometryStore {
             entry.pose = 1 - entry.pose;
             entry.posed = self.frame;
         }
-        let vertices: Vec<GpuVertex> = request.geometry.vertices().iter().map(GpuVertex::from).collect();
         // A new mesh has no earlier pose, so both halves start out the same.
         let written = if new { 0..entry.poses } else { entry.pose..entry.pose + 1 };
         for pose in written {
-            self.vertices.write(queue, entry.pose_start(pose), bytemuck::cast_slice(&vertices));
+            let target = entry.pose_start(pose) as u64 * VERTEX_SIZE;
+            let size = vertex_count as u64 * VERTEX_SIZE;
+            encoder.copy_buffer_to_buffer(staging, offset, &self.vertices.buffer, target, size);
         }
         match request.geometry.indices() {
             Some(indices) => {
-                self.indices.write(queue, entry.first_index, bytemuck::cast_slice(&indices[..index_count as usize]));
+                let indices = &indices[..index_count as usize];
+                if entry.indices != indices {
+                    self.indices.write(queue, entry.first_index, bytemuck::cast_slice(indices));
+                    entry.indices = indices.to_vec();
+                }
             }
-            None => {
+            None if entry.indices.len() != index_count as usize => {
                 let sequence: Vec<u32> = (0..index_count).collect();
                 self.indices.write(queue, entry.first_index, bytemuck::cast_slice(&sequence));
+                entry.indices = sequence;
             }
+            None => {}
         }
         self.pending.push(key);
     }
@@ -350,6 +403,7 @@ fn create_entry(device: &wgpu::Device, request: &GeometryRequest<'_>, first_vert
         posed: 0,
         first_index,
         index_count,
+        indices: Vec::new(),
         blas,
         size,
         last_used: 0,

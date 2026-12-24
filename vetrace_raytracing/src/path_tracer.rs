@@ -114,6 +114,8 @@ struct Lighting {
     signature: u64,
     /// Summed brightness of each light, emitter and the sky.
     sources: Vec<f32>,
+    /// Emitters already measured, by mesh, revision and scale.
+    areas: std::collections::HashMap<(u64, u64, [u32; 3]), f32>,
     changed: bool,
     /// How much of the total brightness appeared or vanished, 0 to 1.
     change: f32,
@@ -127,10 +129,23 @@ impl Lighting {
         for object in objects {
             let emissive = object.instance.emissive;
             // Every object has a slot, so that one going dark stays in place.
-            sources.push(emissive.iter().sum::<f32>() * triangle_area(object));
+            let brightness = emissive.iter().sum::<f32>();
+            let area = if brightness == 0.0 && object.instance.emissive_texture < 0 {
+                1.0
+            } else {
+                // A new pose hardly changes a mesh's size, and this is only a
+                // weight, so posed meshes are measured once.
+                let revision = if object.dynamic { 0 } else { object.geometry.revision };
+                let scale = object.object_to_world.to_scale_rotation_translation().0;
+                let key = (object.geometry.key, revision, scale.to_array().map(f32::to_bits));
+                *self.areas.entry(key).or_insert_with(|| triangle_area(object))
+            };
+            sources.push(brightness * area);
             signature.mix_bytes(bytemuck::cast_slice(&emissive));
             signature.mix(object.instance.emissive_texture as u64);
         }
+        // An emitter whose scale animates would leave an entry every frame.
+        if self.areas.len() > 4096 { self.areas.clear(); }
         signature.mix(frame.environment.is_some() as u64);
         sources.push(settings.sky_light);
         signature.mix(settings.sky_light.to_bits() as u64);
@@ -151,7 +166,6 @@ impl Lighting {
 
 /// Rough size of an emitter, so that a large panel outweighs a small lamp.
 fn triangle_area(object: &SceneObject) -> f32 {
-    if object.instance.emissive == [0.0; 3] && object.instance.emissive_texture < 0 { return 1.0; }
     let vertices = object.geometry.vertices();
     let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
     for vertex in vertices {
@@ -312,7 +326,10 @@ impl PathTracer {
         }
         self.stats.size = size;
         self.textures.begin_frame();
-        let mut objects = collect_objects(resources, frame, &mut self.textures);
+        let mut objects = {
+            profile_scope!("raytracing.collect_objects");
+            collect_objects(resources, frame, &mut self.textures)
+        };
         objects.truncate(self.device.limits().max_tlas_instance_count as usize);
         let scene_changed = self.sync_scene(resources.encoder(), &mut objects, frame, settings);
         let environment_changed = self.environment.sync(&self.device, &self.queue, frame, assets);
@@ -329,6 +346,7 @@ impl PathTracer {
             self.bindings = None;
         }
         if self.bindings.is_none() {
+            profile_scope!("raytracing.bind_scene");
             self.bindings = Some(self.pipelines.bind_scene(&self.device, SceneBindingSources {
                 globals: &self.globals,
                 tlas: &self.tlas,
@@ -368,7 +386,10 @@ impl PathTracer {
                 dynamic: object.dynamic,
             })
             .collect();
-        if self.geometry.sync(&self.device, &self.queue, encoder, &requests) { self.bindings = None; }
+        {
+            profile_scope!("raytracing.upload_meshes");
+            if self.geometry.sync(&self.device, &self.queue, encoder, &requests) { self.bindings = None; }
+        }
         objects.retain_mut(|object| {
             let Some(mesh) = self.geometry.lookup(&object.geometry, object.non_opaque) else { return false; };
             object.instance.first_vertex = mesh.first_vertex;
@@ -376,10 +397,16 @@ impl PathTracer {
             true
         });
         // Before the early return: an object that stops must stop reporting motion.
-        self.sync_motion(objects);
+        {
+            profile_scope!("raytracing.motion");
+            self.sync_motion(objects);
+        }
 
         let mut lights = collect_lights(frame, settings.force_light_shadows);
-        self.lighting.advance(&lights, objects, frame, settings);
+        {
+            profile_scope!("raytracing.lighting_changes");
+            self.lighting.advance(&lights, objects, frame, settings);
+        }
         let mut signature = Signature::new();
         for object in objects.iter() {
             signature.mix(object.geometry.key);
@@ -395,12 +422,24 @@ impl PathTracer {
         if signature == self.scene_signature { return textures_changed; }
         self.scene_signature = signature;
 
-        let emissive = EmissiveList::build(objects);
+        let emissive = {
+            profile_scope!("raytracing.emissive_list");
+            EmissiveList::build(objects)
+        };
         let unlit = frame.directional_lights.is_empty() && frame.point_lights.is_empty() && frame.spot_lights.is_empty();
         if unlit && emissive.triangles.is_empty() && frame.environment.is_none() { lights.push(fallback_sun()); }
-        self.write_tables(objects, &lights, &emissive);
-        self.write_instances(objects);
-        self.geometry.build(encoder, &self.tlas);
+        {
+            profile_scope!("raytracing.write_tables");
+            self.write_tables(objects, &lights, &emissive);
+        }
+        {
+            profile_scope!("raytracing.write_instances");
+            self.write_instances(objects);
+        }
+        {
+            profile_scope!("raytracing.encode_builds");
+            self.geometry.build(encoder, &self.tlas);
+        }
 
         self.stats.instances = objects.len() as u32;
         self.stats.triangles = objects.iter().map(|object| triangle_count(&object.geometry) as u64).sum();

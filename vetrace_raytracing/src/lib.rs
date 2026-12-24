@@ -17,6 +17,15 @@
 //! [`RaytracingStats`] to see whether the GPU supports it. Unsupported GPUs and
 //! the web build keep the normal renderer.
 
+/// Times the rest of the enclosing block. Without the `profiler` feature this
+/// is no code at all.
+macro_rules! profile_scope {
+    ($name:literal) => {
+        #[cfg(feature = "profiler")]
+        let _profile_scope = vetrace_profiler::ScopeTimer::new($name);
+    };
+}
+
 mod denoise;
 mod extension;
 mod path_tracer;

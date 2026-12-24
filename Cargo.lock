@@ -3819,6 +3819,7 @@ dependencies = [
  "glam 0.24.2",
  "half",
  "pollster 0.3.0",
+ "rayon",
  "serde",
  "vetrace_core",
  "vetrace_profiler",
