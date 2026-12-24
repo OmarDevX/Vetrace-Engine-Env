@@ -11,6 +11,11 @@ half = "2"
 serde = { workspace = true }
 vetrace_core = { path = "../vetrace_core" }
 vetrace_render = { path = "../vetrace_render", features = ["wgpu_render"] }
+vetrace_profiler = { path = "../vetrace_profiler", optional = true }
+
+[features]
+# Reports the CPU work and the GPU passes to `vetrace_profiler`.
+profiler = ["dep:vetrace_profiler", "vetrace_render/profiler"]
 
 [dev-dependencies]
 pollster = "0.3"

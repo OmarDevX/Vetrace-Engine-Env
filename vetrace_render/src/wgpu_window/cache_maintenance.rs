@@ -90,7 +90,11 @@ impl WgpuRenderer {
             shape: shape_signature(object.shape.as_ref()), scale: outline_scale_signature(object, None),
         });
         self.scene.cpu_geometry_cache.prepare(identity, self.scene.scene_cache_frame, || {
-            let geometry = object_geometry(object, assets, None)?;
+            let geometry = {
+                profile_scope!("geometry.build");
+                object_geometry(object, assets, None)?
+            };
+            profile_scope!("geometry.bounds");
             let local_bounds = vertex_bounds(&geometry.vertices);
             let signature = geometry_buffer_signature(object, &geometry, None);
             Some(PreparedCpuGeometry { key, signature, geometry: Arc::new(geometry), local_bounds })
@@ -112,6 +116,7 @@ impl WgpuRenderer {
                 && entry.vertex_count == geometry.vertices.len() as u32
                 && entry.index_count == geometry.indices.as_ref().map_or(0, |indices| indices.len() as u32);
             if entry.signature != signature && same_layout {
+                profile_scope!("geometry.upload");
                 self.core.queue.write_buffer(&entry.vertex_buffer, 0, bytemuck::cast_slice(&geometry.vertices));
                 if let (Some(buffer), Some(indices)) = (&entry.index_buffer, &geometry.indices) {
                     self.core.queue.write_buffer(buffer, 0, bytemuck::cast_slice(indices));
@@ -129,6 +134,7 @@ impl WgpuRenderer {
             }
         }
 
+        profile_scope!("geometry.create_buffers");
         let vertex_buffer = Arc::new(self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("vetrace cached indexed geometry vertices"),
             contents: bytemuck::cast_slice(&geometry.vertices),

@@ -6,6 +6,15 @@
 //! software fallback/debug target. The old monolithic renderer has been removed
 //! from this crate; active rendering goes through this backend/target path.
 
+/// Times the rest of the enclosing block. Without the `profiler` feature this
+/// is no code at all.
+macro_rules! profile_scope {
+    ($name:literal) => {
+        #[cfg(feature = "profiler")]
+        let _profile_scope = vetrace_profiler::ScopeTimer::new($name);
+    };
+}
+
 pub mod actor_ext;
 pub mod backend;
 pub mod baked_lighting;

@@ -94,6 +94,7 @@ impl WgpuRenderer {
             let (reflection_probe_indices, reflection_probe_count) =
                 self.selected_reflection_probe_indices(frame, &pending, scene_frame);
             uniform.set_reflection_probes(reflection_probe_indices, reflection_probe_count);
+            profile_scope!("scene.prepare_draw");
             let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, scene_frame);
             let signature = scene_draw_signature(&pending, 0);
             let draw = self.prepare_draw(

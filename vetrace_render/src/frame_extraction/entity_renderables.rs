@@ -112,8 +112,14 @@ fn extract_render_object(
         .get::<CustomShaderMaterial>(entity)
         .cloned();
     let outline = engine.raw_world().get::<Outline>(entity).cloned();
-    let skin = render_skin_for(engine, entity, &transform);
-    let mut geometry_revision = skin.as_ref().map(RenderSkin::signature).unwrap_or(0);
+    let skin = {
+        profile_scope!("frame.skeleton");
+        render_skin_for(engine, entity, &transform)
+    };
+    let mut geometry_revision = {
+        profile_scope!("frame.skeleton_hash");
+        skin.as_ref().map(RenderSkin::signature).unwrap_or(0)
+    };
     if let Some(mesh_asset) = mesh.and_then(|handle| assets.and_then(|assets| assets.meshes.get(&handle.0))) {
         geometry_revision ^= mesh_asset.revision.rotate_left(17);
     }
@@ -148,6 +154,7 @@ fn extract_render_object(
         baked_lightmap: None,
         baked_probes: None,
     };
+    profile_scope!("frame.baked_lighting");
     let (baked_lightmap, baked_probes) = render_baked_lighting_for_object(
         baked_lighting,
         &object,

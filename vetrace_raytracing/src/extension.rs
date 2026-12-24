@@ -75,11 +75,19 @@ impl RenderExtension for PathTracerExtension {
 
     fn render_scene(&mut self, context: &mut SceneContext<'_>) {
         let Some(tracer) = self.tracer.as_mut() else { return; };
+        #[cfg(feature = "profiler")]
+        report_gpu_times(&tracer.stats());
         let (frame, assets) = (context.frame, context.assets);
         let background = context.background();
         let size = context.size();
         let view_projection = context.view_projection();
-        tracer.prepare(&mut ContextResources(context), frame, assets, &self.settings, size, view_projection, background);
+        {
+            #[cfg(feature = "profiler")]
+            let _scope = vetrace_profiler::ScopeTimer::new("raytracing.prepare_scene");
+            tracer.prepare(&mut ContextResources(context), frame, assets, &self.settings, size, view_projection, background);
+        }
+        #[cfg(feature = "profiler")]
+        let _scope = vetrace_profiler::ScopeTimer::new("raytracing.encode");
         tracer.trace(context.encoder);
         let target = TraceTarget {
             color: context.color_view().clone(),
@@ -87,6 +95,21 @@ impl RenderExtension for PathTracerExtension {
             depth: context.depth_view().clone(),
         };
         tracer.resolve(context.encoder, frame, &target);
+    }
+}
+
+/// The passes' GPU times, which arrive a few frames after they ran.
+#[cfg(feature = "profiler")]
+fn report_gpu_times(stats: &RaytracingStats) {
+    let record = |name: &str, us: u32| {
+        vetrace_profiler::record_timing(name, std::time::Duration::from_micros(us.into()));
+    };
+    if let Some(us) = stats.trace_us { record("raytracing.gpu.path_trace", us); }
+    if let Some(us) = stats.resolve_us { record("raytracing.gpu.resolve", us); }
+    if let Some(times) = stats.denoise_us {
+        for (pass, us) in crate::DENOISE_PASSES.iter().zip(times) {
+            record(&format!("raytracing.gpu.denoise.{}", pass.replace(' ', "_")), us);
+        }
     }
 }
 

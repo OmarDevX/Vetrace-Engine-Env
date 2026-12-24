@@ -19,24 +19,28 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         .get_resource::<PostProcessing>()
         .cloned()
         .unwrap_or_default();
-    let environment = extract_environment(engine, assets);
+    let environment = {
+        profile_scope!("frame.environment");
+        extract_environment(engine, assets)
+    };
     let custom_post_process_passes =
         extract_custom_post_process_passes(engine, &post_processing);
-    let mut scene = extract_scene(
-        engine,
-        assets,
-        baked_lighting,
-        max_reflection_capture_resolution,
-    );
+    let mut scene = {
+        profile_scope!("frame.extract_scene");
+        extract_scene(engine, assets, baked_lighting, max_reflection_capture_resolution)
+    };
 
-    let (reflection_global_signature, reflection_layer_signatures) = reflection_scene_signatures(
-        &scene.objects,
-        &scene.directional_lights,
-        &scene.point_lights,
-        &scene.spot_lights,
-        environment.as_ref(),
-        assets,
-    );
+    let (reflection_global_signature, reflection_layer_signatures) = {
+        profile_scope!("frame.reflection_signatures");
+        reflection_scene_signatures(
+            &scene.objects,
+            &scene.directional_lights,
+            &scene.point_lights,
+            &scene.spot_lights,
+            environment.as_ref(),
+            assets,
+        )
+    };
     scene.reflection_probes.sort_by(|a, b| {
         b.priority
             .cmp(&a.priority)
@@ -48,6 +52,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
             .then_with(|| a.entity.0.cmp(&b.entity.0))
     });
 
+    profile_scope!("frame.ui_and_settings");
     let egui_overlay = engine
         .get_resource::<EguiOverlayPanel>()
         .cloned()

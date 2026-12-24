@@ -30,5 +30,6 @@ static GLOBAL_PROFILER: OnceLock<Mutex<Weak<Mutex<ProfilerInner>>>> = OnceLock::
 include!("profiler/public_types.rs");
 include!("profiler/plugin.rs");
 include!("profiler/inner.rs");
+include!("profiler/tree.rs");
 include!("profiler/report.rs");
 include!("profiler/process.rs");
