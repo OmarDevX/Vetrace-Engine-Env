@@ -93,7 +93,7 @@ pub(super) fn render_skin_for(engine: &Engine, entity: Entity, transform: &Globa
         let inverse_bind = skin.inverse_bind_matrices.get(index).copied().unwrap_or(Mat4::IDENTITY);
         joint_matrices.push(world_to_mesh * joint_to_world * inverse_bind);
     }
-    Some(RenderSkin { joint_matrices })
+    Some(RenderSkin { joint_matrices: joint_matrices.into() })
 }
 
 #[cfg(not(feature = "gltf_animation"))]

@@ -387,7 +387,7 @@ mod shadow_distance_tests {
             material: Material::default(),
             custom_shader: None,
             outline: None,
-            skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)] }),
+            skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)].into() }),
             geometry_revision: skin.map(|x| x.to_bits() as u64).unwrap_or(1),
             render_layers: 1,
             baked_lightmap: None,

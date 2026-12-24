@@ -633,7 +633,7 @@ fn skinned_meshes_report_motion_from_their_previous_pose() {
     let mut motion = |harness: &mut Harness, scene: &Scene, pose: f32| {
         let mut frame = build_render_frame(&scene.engine);
         let card = frame.objects.iter_mut().find(|object| object.mesh == Some(mesh)).expect("card");
-        card.skin = Some(RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * pose)] });
+        card.skin = Some(RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * pose)].into() });
         // Extraction folds the pose into the revision.
         card.geometry_revision = u64::from(pose.to_bits());
         harness.render_frame(scene, &frame, &settings, size, 1);

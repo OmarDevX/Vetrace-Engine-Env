@@ -18,6 +18,7 @@ pub(super) struct SceneExtraction {
     pub(super) reflection_probes: Vec<RenderReflectionProbe>,
     pub(super) atmosphere: Option<Atmosphere>,
     pub(super) fog: Option<VolumetricFog>,
+    pub(super) skins: SkinCache,
 }
 
 pub(super) fn extract_scene(
