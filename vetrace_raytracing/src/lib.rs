@@ -17,6 +17,7 @@
 //! [`RaytracingStats`] to see whether the GPU supports it. Unsupported GPUs and
 //! the web build keep the normal renderer.
 
+mod denoise;
 mod extension;
 mod path_tracer;
 mod pipelines;
@@ -25,6 +26,7 @@ mod scene;
 mod settings;
 mod timing;
 
+pub use denoise::DENOISE_PASSES;
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};
 pub use plugin::RaytracingPlugin;

@@ -10,6 +10,9 @@ pub enum RaytracingMode {
     /// One new sample per pixel each frame with no history, to show the noise
     /// a single frame has.
     Raw,
+    /// One sample per pixel, filtered over space and time. Stays usable while
+    /// the camera and objects move, at the price of some blur and lag.
+    Denoised,
 }
 
 /// Runtime controls, stored as an engine resource.
@@ -85,4 +88,7 @@ pub struct RaytracingStats {
     pub trace_us: Option<u32>,
     /// Same for the tone mapping pass.
     pub resolve_us: Option<u32>,
+    /// Same for each denoiser pass, in [`crate::DENOISE_PASSES`] order.
+    /// `None` outside [`RaytracingMode::Denoised`].
+    pub denoise_us: Option<[u32; crate::DENOISE_PASSES.len()]>,
 }

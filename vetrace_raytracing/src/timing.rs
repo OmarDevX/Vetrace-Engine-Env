@@ -1,11 +1,15 @@
-//! GPU time of the tracer's two passes, read back without stalling.
+//! GPU time of the tracer's passes, read back without stalling.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use vetrace_render::extension::wgpu;
 
-const QUERIES: u32 = 4;
+use crate::denoise::DENOISE_PASSES;
+
+/// Path trace, the denoiser's passes, and resolve.
+const PASSES: usize = DENOISE_PASSES.len() + 2;
+const QUERIES: u32 = 2 * PASSES as u32;
 const BYTES: u64 = QUERIES as u64 * wgpu::QUERY_SIZE as u64;
 
 const FREE: u8 = 0;
@@ -17,6 +21,7 @@ const MAPPED: u8 = 3;
 struct Readback {
     buffer: wgpu::Buffer,
     state: Arc<AtomicU8>,
+    denoised: bool,
 }
 
 pub(crate) struct GpuTimer {
@@ -27,6 +32,7 @@ pub(crate) struct GpuTimer {
     nanoseconds_per_tick: f32,
     pub trace_us: Option<u32>,
     pub resolve_us: Option<u32>,
+    pub denoise_us: Option<[u32; DENOISE_PASSES.len()]>,
 }
 
 impl GpuTimer {
@@ -49,34 +55,38 @@ impl GpuTimer {
             readbacks: std::array::from_fn(|_| Readback {
                 buffer: buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
                 state: Arc::new(AtomicU8::new(FREE)),
+                denoised: false,
             }),
             nanoseconds_per_tick: queue.get_timestamp_period(),
             trace_us: None,
             resolve_us: None,
+            denoise_us: None,
         })
     }
 
-    pub(crate) fn trace_writes(&self) -> wgpu::ComputePassTimestampWrites<'_> {
+    /// Timestamps for the path trace (0) or denoiser pass `n - 1`.
+    pub(crate) fn compute_writes(&self, pass: usize) -> wgpu::ComputePassTimestampWrites<'_> {
         wgpu::ComputePassTimestampWrites {
             query_set: &self.queries,
-            beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
+            beginning_of_pass_write_index: Some(2 * pass as u32),
+            end_of_pass_write_index: Some(2 * pass as u32 + 1),
         }
     }
 
     pub(crate) fn resolve_writes(&self) -> wgpu::RenderPassTimestampWrites<'_> {
         wgpu::RenderPassTimestampWrites {
             query_set: &self.queries,
-            beginning_of_pass_write_index: Some(2),
-            end_of_pass_write_index: Some(3),
+            beginning_of_pass_write_index: Some(QUERIES - 2),
+            end_of_pass_write_index: Some(QUERIES - 1),
         }
     }
 
     /// Records the copy of this frame's timestamps, if a buffer is free.
-    pub(crate) fn read_back(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        let Some(readback) = self.readbacks.iter().find(|r| r.state.load(Ordering::Acquire) == FREE) else { return; };
+    pub(crate) fn read_back(&mut self, encoder: &mut wgpu::CommandEncoder, denoised: bool) {
+        let Some(readback) = self.readbacks.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else { return; };
         encoder.resolve_query_set(&self.queries, 0..QUERIES, &self.resolved, 0);
         encoder.copy_buffer_to_buffer(&self.resolved, 0, &readback.buffer, 0, BYTES);
+        readback.denoised = denoised;
         readback.state.store(RECORDED, Ordering::Release);
     }
 
@@ -98,11 +108,13 @@ impl GpuTimer {
             if readback.state.load(Ordering::Acquire) != MAPPED { continue; }
             if let Ok(mapped) = readback.buffer.slice(..).get_mapped_range() {
                 let ticks: &[u64] = bytemuck::cast_slice(&mapped);
-                let microseconds = |start: usize| {
-                    (ticks[start + 1].saturating_sub(ticks[start]) as f32 * self.nanoseconds_per_tick / 1000.0) as u32
+                let microseconds = |pass: usize| {
+                    let elapsed = ticks[2 * pass + 1].saturating_sub(ticks[2 * pass]);
+                    (elapsed as f32 * self.nanoseconds_per_tick / 1000.0) as u32
                 };
                 self.trace_us = Some(microseconds(0));
-                self.resolve_us = Some(microseconds(2));
+                self.resolve_us = Some(microseconds(PASSES - 1));
+                self.denoise_us = readback.denoised.then(|| std::array::from_fn(|i| microseconds(i + 1)));
             }
             readback.buffer.unmap();
             readback.state.store(FREE, Ordering::Release);

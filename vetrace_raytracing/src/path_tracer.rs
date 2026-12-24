@@ -2,6 +2,7 @@ use glam::{Mat4, Vec3};
 use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
+use crate::denoise::{DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
 use crate::pipelines::{Pipelines, SceneBindings};
 use crate::scene::*;
 use crate::timing::GpuTimer;
@@ -85,6 +86,14 @@ pub struct PathTracer {
     /// Frames drawn in raw mode, so each one gets different noise.
     raw_frame: u32,
     split_signals: bool,
+    denoise_pipelines: DenoisePipelines,
+    /// Built on first use, and again for a new size.
+    denoiser: Option<DenoiseState>,
+    denoising: bool,
+    /// Whether the previous frame left history to build on.
+    history_valid: bool,
+    previous_camera: (Vec3, Vec3),
+    frame_number: u32,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -189,6 +198,12 @@ impl PathTracer {
             samples_this_frame: 0,
             raw_frame: 0,
             split_signals: false,
+            denoise_pipelines: DenoisePipelines::new(device),
+            denoiser: None,
+            denoising: false,
+            history_valid: false,
+            previous_camera: (Vec3::ZERO, Vec3::ZERO),
+            frame_number: 0,
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -216,6 +231,7 @@ impl PathTracer {
     pub fn reset_history(&mut self) {
         self.history.clear();
         self.previous_view_proj = None;
+        self.history_valid = false;
     }
 
     /// Uploads whatever changed since the last frame and decides how many
@@ -234,6 +250,7 @@ impl PathTracer {
         if let Some(timer) = self.timer.as_mut() {
             timer.collect(&self.device);
             (self.stats.trace_us, self.stats.resolve_us) = (timer.trace_us, timer.resolve_us);
+            self.stats.denoise_us = timer.denoise_us;
         }
         self.stats.size = size;
         self.textures.begin_frame();
@@ -245,6 +262,8 @@ impl PathTracer {
         if self.image.size != size {
             self.image = ImageBuffers::new(&self.device, size);
             self.previous_view_proj = None;
+            self.history_valid = false;
+            self.denoiser = None;
             self.bindings = None;
         }
         if self.bound_textures != self.textures.views() {
@@ -401,6 +420,9 @@ impl PathTracer {
             clamp_indirect: settings.firefly_clamp.max(0.0),
             environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
             previous_view_proj: [[0.0; 4]; 4],
+            jitter: [0.0; 2],
+            fixed_jitter: 0,
+            _pad: 0,
         };
         // Everything else in the uniform changes the image, so it doubles as
         // the "did the view change" check.
@@ -412,10 +434,12 @@ impl PathTracer {
             self.sample_index = 0;
         }
 
-        if settings.mode == RaytracingMode::Raw {
+        self.denoising = settings.mode == RaytracingMode::Denoised;
+        // Raw and denoised frames stand alone as far as the trace is concerned.
+        if settings.mode != RaytracingMode::Reference {
             self.raw_frame = self.raw_frame.wrapping_add(1);
             self.sample_index = 0;
-            globals.samples_per_frame = 1;
+            if settings.mode == RaytracingMode::Raw { globals.samples_per_frame = 1; }
             globals.seed = self.raw_frame;
             // Returning to reference mode must not average onto this frame.
             self.image_signature = !signature;
@@ -423,7 +447,12 @@ impl PathTracer {
 
         // Set after the signature: it is not a change of view by itself.
         globals.previous_view_proj = self.previous_view_proj.unwrap_or(view_projection).to_cols_array_2d();
-        self.split_signals = settings.mode == RaytracingMode::Raw;
+        self.split_signals = settings.mode != RaytracingMode::Reference;
+        if self.denoising {
+            self.prepare_denoiser(&mut globals, view_projection);
+        } else {
+            self.history_valid = false;
+        }
         self.previous_view_proj = Some(view_projection);
 
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
@@ -435,6 +464,48 @@ impl PathTracer {
         }
     }
 
+    fn prepare_denoiser(&mut self, globals: &mut GpuGlobals, view_projection: Mat4) {
+        self.frame_number = self.frame_number.wrapping_add(1);
+        let step = self.frame_number % 16 + 1;
+        globals.jitter = [halton(step, 2) - 0.5, halton(step, 3) - 0.5];
+        globals.fixed_jitter = 1;
+
+        // Rays through the screen, scaled to unit view depth.
+        let inverse = view_projection.inverse();
+        let camera = Vec3::from_slice(&globals.camera_position);
+        let ray = |x, y| inverse.project_point3(Vec3::new(x, y, 1.0)) - camera;
+        let forward = ray(0.0, 0.0);
+        let depth = forward.length().max(1.0e-6);
+        let (right, up) = ((ray(1.0, 0.0) - forward) / depth, (ray(0.0, 1.0) - forward) / depth);
+        let forward = forward / depth;
+
+        // After a jump to somewhere else, nothing from before is worth keeping.
+        let (position_before, forward_before) = self.previous_camera;
+        let cut = camera.distance(position_before) > 2.0 || forward.dot(forward_before) < 0.7;
+        self.previous_camera = (camera, forward);
+
+        let image = &self.image;
+        let denoiser = self.denoiser.get_or_insert_with(|| {
+            let sources = DenoiseSources { gbuffer: &image.gbuffer, signals: &image.signals, output: &image.accumulation };
+            DenoiseState::new(&self.device, &self.queue, &self.denoise_pipelines, sources, image.size)
+        });
+        denoiser.update(&self.queue, &GpuDenoise {
+            size: globals.size,
+            history_valid: u32::from(self.history_valid && !cut),
+            camera_moved: u32::from(self.previous_view_proj != Some(view_projection)),
+            camera_position: globals.camera_position,
+            forward: forward.extend(0.0).to_array(),
+            right: right.extend(0.0).to_array(),
+            up: up.extend(0.0).to_array(),
+            jitter: globals.jitter,
+            _pad: [0.0; 2],
+            fog: globals.fog,
+            fog_sun_direction: globals.fog_sun_direction,
+            fog_sun_color: globals.fog_sun_color,
+        });
+        self.history_valid = true;
+    }
+
     /// Adds this frame's samples to the image.
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some(bindings) = self.bindings.as_ref() else { return; };
@@ -442,7 +513,7 @@ impl PathTracer {
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("vetrace_raytracing path trace"),
-                timestamp_writes: self.timer.as_ref().map(GpuTimer::trace_writes),
+                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(0)),
             });
             pass.set_pipeline(if self.split_signals { &self.pipelines.trace_split } else { &self.pipelines.trace });
             pass.set_bind_group(0, &bindings.scene, &[]);
@@ -451,11 +522,29 @@ impl PathTracer {
                 pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
             }
         }
+        self.denoise(encoder);
         self.sample_index += self.samples_this_frame;
         self.samples_this_frame = 0;
         self.stats.accumulated_samples = self.sample_index;
         self.stats.textures = self.bound_textures.len() as u32;
         self.stats.status = RaytracingStatus::Active;
+    }
+
+    fn denoise(&self, encoder: &mut wgpu::CommandEncoder) {
+        let denoiser = self.denoiser.as_ref().filter(|_| self.denoising && self.samples_this_frame > 0);
+        for pass_index in 0..DENOISE_PASSES.len() {
+            // Without timestamps to write there is no need for an empty pass.
+            if denoiser.is_none() && self.timer.is_none() { return; }
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(DENOISE_PASSES[pass_index]),
+                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(pass_index + 1)),
+            });
+            if let Some(denoiser) = denoiser {
+                pass.set_pipeline(self.denoise_pipelines.pipeline(pass_index));
+                pass.set_bind_group(0, denoiser.group(pass_index), &[]);
+                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+            }
+        }
     }
 
     /// Tone maps the current image into `target` and writes scene depth.
@@ -498,7 +587,7 @@ impl PathTracer {
         pass.set_bind_group(0, &bindings.resolve, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        if let Some(timer) = self.timer.as_mut() { timer.read_back(encoder); }
+        if let Some(timer) = self.timer.as_mut() { timer.read_back(encoder, self.denoising); }
     }
 }
 
@@ -520,6 +609,17 @@ pub(crate) struct SceneBindingSources<'a> {
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],
     pub resolve: &'a wgpu::Buffer,
+}
+
+/// Low-discrepancy sequence in [0, 1).
+fn halton(mut index: u32, base: u32) -> f32 {
+    let (mut fraction, mut result) = (1.0, 0.0);
+    while index > 0 {
+        fraction /= base as f32;
+        result += fraction * (index % base) as f32;
+        index /= base;
+    }
+    result
 }
 
 /// Fog inputs matching the raster materials: colour and density, direction to

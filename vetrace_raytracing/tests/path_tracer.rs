@@ -659,3 +659,109 @@ fn skinned_meshes_report_motion_from_their_previous_pose() {
     }
     assert_motion(&motion(&mut harness, &scene, 0.4), step, "after the repacks");
 }
+
+fn denoised(max_bounces: u32) -> RaytracingSettings {
+    RaytracingSettings { mode: RaytracingMode::Denoised, ..exact(max_bounces) }
+}
+
+/// A grey floor and ball in front of a dim sky, lit by a small bright panel
+/// that makes single samples very noisy.
+fn noisy_room() -> (Scene, vetrace_core::Actor) {
+    let mut scene = Scene::new(0.05, Vec3::new(0.0, 2.5, 4.5), Vec3::ZERO, 45.0);
+    scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.6));
+    let lamp = Material { base_color: Vec3::ZERO, emissive: Vec3::splat(30.0), double_sided: true, ..Material::default() };
+    scene.add(PrimitiveShape::Plane, Vec3::new(0.6, 0.0, 0.6), Vec3::new(1.0, 2.5, 0.0), Quat::IDENTITY, lamp);
+    scene
+        .engine
+        .spawn_actor("ball")
+        .with(Transform { translation: Vec3::new(-1.0, 0.5, 0.0), ..Transform::default() })
+        .bundle(RenderBundle {
+            shape: Shape { primitive: PrimitiveShape::Sphere, size: Vec3::ONE },
+            material: matte(0.02),
+            renderable: Renderable { visible: true, ..Renderable::default() },
+        })
+        .build();
+    let ball = scene.engine.find_actor_by_name("ball").unwrap();
+    (scene, ball)
+}
+
+/// Mean absolute difference after clipping to what a screen can show.
+fn difference(a: &[Vec3], b: &[Vec3]) -> f32 {
+    let clip = |v: &Vec3| v.min(Vec3::ONE);
+    a.iter().zip(b).map(|(a, b)| (clip(a) - clip(b)).abs().element_mean()).sum::<f32>() / a.len() as f32
+}
+
+#[test]
+fn denoising_a_still_scene_approaches_the_reference() {
+    let Some(mut harness) = Harness::new() else { return };
+    let (scene, _) = noisy_room();
+    let size = 64;
+    let reference = harness.render(&scene, &exact(3), size, 2048);
+    let single = harness.render(&scene, &raw(3), size, 1);
+    let mut image = Vec::new();
+    for _ in 0..32 { image = harness.render(&scene, &denoised(3), size, 1); }
+    let (before, after) = (difference(&single, &reference), difference(&image, &reference));
+    assert!(after < 0.3 * before, "denoised is {after} from the reference, one sample {before}");
+    assert_close(mean(&image), mean(&reference), 0.08, "brightness");
+}
+
+#[test]
+fn a_moving_object_leaves_no_trail() {
+    let Some(mut harness) = Harness::new() else { return };
+    let (mut scene, ball) = noisy_room();
+    let size = 64;
+    let mut image = Vec::new();
+    for frame in 0..=40 {
+        ball.set_position(&mut scene.engine, Vec3::new(-1.5 + frame as f32 * 0.06, 0.5, 0.0)).unwrap();
+        vetrace_core::systems::hierarchy::propagate_global_transforms(&mut scene.engine);
+        image = harness.render(&scene, &denoised(3), size, 1);
+    }
+    let surfaces = harness.gbuffer(size);
+    let reference = harness.render(&scene, &exact(3), size, 2048);
+    // Where the ball was a few frames ago and now the floor shows again.
+    ball.set_position(&mut scene.engine, Vec3::new(-1.5 + 20.0 * 0.06, 0.5, 0.0)).unwrap();
+    vetrace_core::systems::hierarchy::propagate_global_transforms(&mut scene.engine);
+    harness.render(&scene, &raw(0), size, 1);
+    let earlier = harness.gbuffer(size);
+    let floor = surfaces[(size * size - 1) as usize].object_id;
+    let vacated: Vec<usize> = (0..(size * size) as usize)
+        .filter(|&i| earlier[i].object_id != floor && earlier[i].object_id != 0 && surfaces[i].object_id == floor)
+        .collect();
+    assert!(vacated.len() > 30, "only {} pixels vacated", vacated.len());
+    let pick = |pixels: &[Vec3]| vacated.iter().map(|&i| pixels[i]).collect::<Vec<_>>();
+    let (shown, truth) = (pick(&image), pick(&reference));
+    assert_close(mean(&shown), mean(&truth), 0.15, "floor the ball has left");
+}
+
+#[test]
+fn a_light_switching_off_fades_quickly() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 3.0, 4.0), Vec3::ZERO, 40.0);
+    scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.6));
+    scene.sun(Vec3::new(0.3, -1.0, 0.0), 3.0);
+    let mut lit = Vec::new();
+    for _ in 0..24 { lit = harness.render(&scene, &denoised(1), 32, 1); }
+    let lights = scene.engine.raw_world().query::<DirectionalLight>().into_iter().map(|(entity, _)| entity).collect::<Vec<_>>();
+    for entity in lights { scene.engine.raw_world_mut().get_mut::<DirectionalLight>(entity).unwrap().intensity = 0.0; }
+    let mut after = Vec::new();
+    for _ in 0..4 { after = harness.render(&scene, &denoised(1), 32, 1); }
+    assert!(mean(&after) < 0.05 * mean(&lit), "{} of {} left", mean(&after), mean(&lit));
+
+    // A reset drops the history at once.
+    let lights = scene.engine.raw_world().query::<DirectionalLight>().into_iter().map(|(entity, _)| entity).collect::<Vec<_>>();
+    for entity in &lights { scene.engine.raw_world_mut().get_mut::<DirectionalLight>(*entity).unwrap().intensity = 3.0; }
+    for _ in 0..8 { harness.render(&scene, &denoised(1), 32, 1); }
+    for entity in &lights { scene.engine.raw_world_mut().get_mut::<DirectionalLight>(*entity).unwrap().intensity = 0.0; }
+    harness.tracer.reset_history();
+    assert_eq!(mean(&harness.render(&scene, &denoised(1), 32, 1)), 0.0);
+}
+
+#[test]
+fn the_reference_is_unaffected_by_denoising_before_it() {
+    let Some(mut harness) = Harness::new() else { return };
+    let (scene, _) = noisy_room();
+    for _ in 0..4 { harness.render(&scene, &denoised(2), 16, 1); }
+    let after = harness.render(&scene, &exact(2), 16, 32);
+    let fresh = Harness::new().unwrap().render(&scene, &exact(2), 16, 32);
+    assert_eq!(after, fresh);
+}

@@ -25,7 +25,7 @@ cargo run --release -p vetrace_raytracing --example path_traced_room
 ```
 
 Fly with WASD and the mouse. R switches between path tracing and the normal
-renderer, V between the two view modes, and M starts a moving object. An overlay
+renderer, V between the three view modes, and M starts a moving object. An overlay
 shows the frame rate and the GPU time of each pass. The top of
 `examples/path_traced_room.rs` lists the remaining keys and flags.
 
@@ -46,7 +46,7 @@ Change the `RaytracingSettings` resource at any time.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Off returns to the normal renderer |
-| `mode` | `Reference` | `Reference` accumulates until something changes, `Raw` shows one sample with no history |
+| `mode` | `Reference` | `Reference` accumulates until something changes, `Denoised` filters one sample a frame and stays usable in motion, `Raw` shows one sample with no history |
 | `samples_per_frame` | 1 | Paths per pixel each frame |
 | `max_samples` | 4096 | Stop refining here, 0 never stops |
 | `max_bounces` | 6 | Bounces after the first hit |
@@ -64,9 +64,9 @@ the GPU time of the trace and resolve passes.
 `PathTracer::gbuffer_buffer` holds the surface behind each pixel centre: normal,
 view depth, roughness, albedo, an object ID that stays with the entity, and the
 motion since the previous frame, from the camera, the object, and skinning. It
-is written when a new image starts, so every frame in raw mode.
+is written when a new image starts, so every frame in raw and denoised mode.
 
-`PathTracer::signal_buffer`, written in raw mode, splits the frame's light into
+`PathTracer::signal_buffer`, written in raw and denoised mode, splits the frame's light into
 diffuse (divided by albedo), specular with its travel distance, and directly
 seen emission and sky. `diffuse * albedo + specular + emission` is the pixel
 before fog.
@@ -74,6 +74,25 @@ before fog.
 For glass, the G-buffer describes the pane itself and marks its object ID, and
 all light through it counts as specular. A blended surface is in the G-buffer
 and depth output when it is more than half opaque there.
+
+## Denoiser
+
+`RaytracingMode::Denoised` follows SVGF: reproject the previous frames' light,
+filter it with an edge-aware a-trous wavelet guided by the noise left, then
+multiply the albedo back and apply temporal anti-aliasing. History is capped at
+16 frames, shortened where new samples disagree with it, and dropped on a resize,
+a camera jump, or `PathTracer::reset_history`.
+
+What still differs from the reference:
+
+- Soft shadows of moving objects arrive a few frames late.
+- Reflections and refractions are softer, and glass keeps some grain, since each
+  sample picks reflection or refraction at random.
+- Faint low-frequency blotches show on dimly lit surfaces.
+
+`cargo run --release -p vetrace_raytracing --example denoise_capture -- DIR`
+renders what reference and denoised mode show during motion, camera movement and
+a light switching off, each next to a converged reference.
 
 ## Performance
 
@@ -91,6 +110,11 @@ about 5%.
 | 1920x1080 | camera and object moving | reference | 81 | 11.85 ms | 0.33 ms |
 | 1920x1080 | still | raw | 75 | 12.88 ms | 0.34 ms |
 | 1920x1080 | camera and object moving | raw | 71 | 13.59 ms | 0.34 ms |
+
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 33
+fps: 14 ms path trace and 16 ms of denoising. The passes are temporal 7 to 9 ms,
+variance 2.6 ms, the four filters 4.1 ms together, and composite 1.3 ms. At
+1280x720 it runs at 68 fps with 7.2 ms of denoising. Add `--denoised` to measure.
 
 Raw mode does what a denoised frame will need before filtering: it rewrites the
 G-buffer and splits the lighting every frame. Before motion data existed,
@@ -123,8 +147,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 
 ## Limits
 
-- The image is noisy while anything moves and sharpens once it stops. There is no
-  denoiser yet.
+- In reference mode the image is noisy while anything moves and sharpens once it
+  stops. Denoised mode trades that noise for some blur and lag; see below.
 - `Sprite3D` billboards are not traced, and the toon shading settings are ignored.
 - The flat ambient light of the normal renderer is replaced by light from the sky or
   background colour, so scenes with a dark background come out darker. Raise
@@ -142,7 +166,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `extension.rs` | Connects to `vetrace_render::RenderExtension` |
 | `path_tracer.rs` | Frame logic, usable without a window |
 | `pipelines.rs` | Pipelines and bind groups |
-| `timing.rs` | GPU timestamps of the two passes |
+| `denoise.rs`, `shaders/denoise.wgsl` | Denoiser buffers and passes |
+| `timing.rs` | GPU timestamps of every pass |
 | `scene/motion.rs` | Previous transforms and poses for motion vectors |
 | `scene/` | Meshes, materials, lights, and sky as GPU tables |
 | `shaders/path_trace.wgsl` | The integrator |

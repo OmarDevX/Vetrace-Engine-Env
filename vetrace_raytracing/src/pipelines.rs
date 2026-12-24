@@ -32,7 +32,9 @@ impl Pipelines {
         let texture_layout = texture_layout(device, max_textures);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vetrace_raytracing path trace"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/path_trace.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("shaders/path_trace.wgsl"), include_str!("shaders/fog.wgsl")).into(),
+            ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vetrace_raytracing path trace"),

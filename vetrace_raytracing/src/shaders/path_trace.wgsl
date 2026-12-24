@@ -54,6 +54,10 @@ struct Globals {
     clamp_indirect: f32,
     environment_draw_sky: u32,
     previous_view_proj: mat4x4<f32>,
+    // Denoising: every sample and the G-buffer go through this point of the
+    // pixel, and anti-aliasing comes from moving it between frames.
+    jitter: vec2<f32>,
+    fixed_jitter: u32,
 };
 
 // Where each TLAS instance was in the previous frame.
@@ -719,18 +723,6 @@ fn clamp_radiance(value: vec3<f32>, bounce: u32) -> vec3<f32> {
     return value * min(1.0, globals.clamp_indirect / max(peak, 1.0e-6));
 }
 
-// Same view fog as the raster materials, applied to the first hit.
-fn apply_fog(color: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f32> {
-    if (globals.fog.w <= 0.0) { return color; }
-    let amount = clamp(1.0 - exp(-globals.fog.w * distance), 0.0, 0.96);
-    let g = clamp(globals.fog_sun_direction.w, -0.95, 0.95);
-    let cosine = clamp(dot(direction, globals.fog_sun_direction.xyz), -1.0, 1.0);
-    let phase = (1.0 - g * g) / max(pow(max(1.0 + g * g - 2.0 * g * cosine, 0.0001), 1.5), 0.0001);
-    let scattered = globals.fog.rgb * (0.45 + globals.fog_sun_color.w * 0.55)
-        + globals.fog_sun_color.rgb * globals.fog.rgb * clamp(phase, 0.25, 3.0) * 0.18;
-    return mix(color, scattered, amount);
-}
-
 struct Ray {
     origin: vec3<f32>,
     direction: vec3<f32>,
@@ -877,7 +869,10 @@ fn path_radiance(primary: Ray) -> PathSample {
     }
 
     let unfogged = radiance;
-    if (first_distance >= 0.0) { radiance = apply_fog(radiance, primary.direction, first_distance); }
+    if (first_distance >= 0.0) {
+        radiance = view_fog(radiance, primary.direction, first_distance,
+            globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
+    }
     let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
     return PathSample(radiance, demodulated, albedo, emission, unfogged, specular_distance);
 }
@@ -896,11 +891,22 @@ fn screen_motion(current: vec4<f32>, previous: vec4<f32>) -> vec2<f32> {
     return pixel_of(previous) - pixel_of(current);
 }
 
+fn centre_depth(pixel: vec2<u32>) -> f32 {
+    seed_rng(pixel, 0xfffffffeu);
+    let ray = camera_ray(vec2<f32>(pixel) + 0.5);
+    deterministic_alpha = true;
+    let hit = trace_camera(ray);
+    deterministic_alpha = false;
+    if (hit.kind == KIND_NONE) { return 1.0; }
+    let clip = globals.view_proj * vec4<f32>(ray.origin + ray.direction * hit.t, 1.0);
+    return clamp(clip.z / clip.w, 0.0, 1.0);
+}
+
 // Traced through the pixel centre, so that it lines up with rasterized geometry
 // drawn on top and does not jitter.
 fn write_gbuffer(pixel: vec2<u32>, index: u32) {
     seed_rng(pixel, 0xffffffffu);
-    let center = camera_ray(vec2<f32>(pixel) + 0.5);
+    let center = camera_ray(vec2<f32>(pixel) + 0.5 + globals.jitter);
     deterministic_alpha = true;
     let hit = trace_camera(center);
     deterministic_alpha = false;
@@ -938,6 +944,8 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
         texel.previous_depth = previous_clip.w;
     }
     gbuffer[index] = texel;
+    // Depth for what is drawn on top must not jitter.
+    if (globals.fixed_jitter != 0u) { depth = centre_depth(pixel); }
     scene_depth[index] = depth;
 }
 
@@ -956,7 +964,9 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular_distance = 0.0;
     for (var i = 0u; i < globals.samples_per_frame; i++) {
         seed_rng(pixel, globals.sample_index + i);
-        let path = path_radiance(camera_ray(vec2<f32>(pixel) + random2()));
+        var offset = random2();
+        if (globals.fixed_jitter != 0u) { offset = 0.5 + globals.jitter; }
+        let path = path_radiance(camera_ray(vec2<f32>(pixel) + offset));
         let radiance = path.radiance;
         // A single NaN would stay in the running average forever.
         if (all(radiance >= vec3<f32>(0.0)) && all(radiance < vec3<f32>(1.0e8))) {
