@@ -4,6 +4,10 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     let rendering = lua.create_table()?;
     rendering.set("get", lua.create_function(|lua, key: String| {
         with_context(|engine, _, _, _, _, _| {
+            if RAY_TRACING_KEYS.contains(&key.as_str()) {
+                return ray_tracing_to_lua(engine, &key).map(|name| lua.create_string(name)).transpose()
+                    .map(|name| name.map_or(Value::Nil, Value::String));
+            }
             if POST_KEYS.contains(&key.as_str()) {
                 let post = engine.get_resource::<PostProcessing>().cloned().unwrap_or_default();
                 return post_setting_to_lua(lua, &post, &key);
@@ -22,6 +26,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     })?)?;
     rendering.set("set", lua.create_function(|_, (key, value): (String, Value)| {
         with_context(|engine, _, _, _, _, _| {
+            if key == "ray_tracing" { return set_ray_tracing(engine, &expect_string(value, &key)?); }
             if POST_KEYS.contains(&key.as_str()) {
                 if engine.get_resource::<PostProcessing>().is_none() {
                     engine.insert_resource(PostProcessing::default());
@@ -53,6 +58,60 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
         })
     })?)?;
     env.set("Rendering", rendering)
+}
+
+pub(super) const RAY_TRACING_KEYS: &[&str] = &["ray_tracing", "ray_tracing_support"];
+
+/// `ray_tracing` is the mode in use, and `ray_tracing_support` the best one that
+/// this computer has: unknown until the first frame has been drawn.
+#[cfg(feature = "raytracing")]
+fn ray_tracing_to_lua(engine: &vetrace_core::Engine, key: &str) -> Option<&'static str> {
+    use vetrace_raytracing::{DlssSupport, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
+    if key == "ray_tracing" {
+        return Some(match engine.get_resource::<RaytracingSettings>().and_then(RaytracingSettings::active_mode) {
+            None => "off",
+            Some(RaytracingMode::Denoised) => "denoised",
+            Some(RaytracingMode::Dlss) => "dlss",
+            Some(RaytracingMode::Reference) => "reference",
+            Some(RaytracingMode::Raw) => "raw",
+        });
+    }
+    let stats = engine.get_resource::<RaytracingStats>()?;
+    match (stats.status, stats.dlss) {
+        (RaytracingStatus::Waiting, _) => None,
+        (RaytracingStatus::Unsupported, _) => Some("off"),
+        (_, DlssSupport::Supported) => Some("dlss"),
+        _ => Some("denoised"),
+    }
+}
+
+#[cfg(feature = "raytracing")]
+fn set_ray_tracing(engine: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()> {
+    use vetrace_raytracing::{RaytracingMode, RaytracingSettings};
+    let mode = match mode {
+        "off" => None,
+        "denoised" => Some(RaytracingMode::Denoised),
+        "dlss" => Some(RaytracingMode::Dlss),
+        "reference" => Some(RaytracingMode::Reference),
+        "raw" => Some(RaytracingMode::Raw),
+        other => return Err(mlua::Error::external(format!("unsupported ray tracing mode '{other}'"))),
+    };
+    let mut settings = engine.get_resource::<RaytracingSettings>().cloned().unwrap_or_default();
+    settings.set_active_mode(mode);
+    engine.insert_resource(settings);
+    Ok(())
+}
+
+/// Builds without ray tracing say so, and leave it off when asked.
+#[cfg(not(feature = "raytracing"))]
+fn ray_tracing_to_lua(_: &vetrace_core::Engine, _: &str) -> Option<&'static str> { Some("off") }
+
+#[cfg(not(feature = "raytracing"))]
+fn set_ray_tracing(_: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()> {
+    match mode {
+        "off" | "denoised" | "dlss" | "reference" | "raw" => Ok(()),
+        other => Err(mlua::Error::external(format!("unsupported ray tracing mode '{other}'"))),
+    }
 }
 
 /// Keys that live on the `PostProcessing` resource rather than `RenderSettings`.

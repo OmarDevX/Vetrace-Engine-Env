@@ -26,7 +26,6 @@ pub struct RenderFrame {
     /// Per-render-layer object signatures. Probe invalidation combines only the
     /// layers selected by its capture include/exclude masks.
     pub reflection_layer_signatures: [u64; 32],
-    pub atmosphere: Option<Atmosphere>,
     pub fog: Option<VolumetricFog>,
     pub post_processing: PostProcessing,
     pub custom_post_process_passes: Vec<CustomPostProcessPass>,
@@ -51,6 +50,17 @@ pub struct RenderEnvironment {
     pub draw_sky: bool,
     pub diffuse_ibl: bool,
     pub specular_ibl: bool,
+    pub sun: Option<RenderSkySun>,
+}
+
+/// The sun's disc, drawn over the sky.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderSkySun {
+    /// Towards it.
+    pub direction: Vec3,
+    pub radiance: Vec3,
+    /// In radians.
+    pub angular_radius: f32,
 }
 
 #[derive(Clone, Debug)]

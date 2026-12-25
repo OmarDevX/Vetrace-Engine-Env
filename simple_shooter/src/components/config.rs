@@ -110,7 +110,8 @@ pub enum ShooterMode {
 pub fn shooter_initial_render_settings(config: &ShooterConfig) -> RenderSettings {
     let mut settings = RenderSettings::default();
     settings.title = "Vetrace Simple Shooter".to_string();
-    settings.clear_color = [0.01, 0.012, 0.018, 1.0];
+    settings.clear_color = [0.45, 0.65, 1.0, 1.0];
+    settings.ambient_fallback_scale = 0.22 / 0.28;
     settings.width = 1280;
     settings.height = 720;
     config.graphics_profile.apply_to_render_settings(&mut settings);

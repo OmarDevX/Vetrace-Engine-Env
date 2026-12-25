@@ -16,6 +16,8 @@ pub struct RuntimeCapabilities {
     pub gltf: bool,
     pub render_2d: bool,
     pub physics_2d: bool,
+    pub raytracing: bool,
+    pub dlss: bool,
 }
 
 impl RuntimeCapabilities {
@@ -27,6 +29,8 @@ impl RuntimeCapabilities {
             gltf: cfg!(feature = "gltf"),
             render_2d: cfg!(feature = "render_2d"),
             physics_2d: cfg!(feature = "physics_2d"),
+            raytracing: cfg!(feature = "raytracing"),
+            dlss: cfg!(feature = "dlss"),
         }
     }
 }

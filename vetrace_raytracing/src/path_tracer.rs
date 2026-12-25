@@ -461,7 +461,9 @@ impl PathTracer {
             EmissiveList::build(objects)
         };
         let unlit = frame.directional_lights.is_empty() && frame.point_lights.is_empty() && frame.spot_lights.is_empty();
-        if unlit && emissive.triangles.is_empty() && frame.environment.is_none() { lights.push(fallback_sun()); }
+        // A sky made for that light expects it too.
+        let has_sky = frame.environment.as_ref().is_some_and(|environment| environment.sun.is_none());
+        if unlit && emissive.triangles.is_empty() && !has_sky { lights.push(fallback_sun()); }
         {
             profile_scope!("raytracing.write_tables");
             self.write_tables(objects, &lights, &emissive);
@@ -531,6 +533,7 @@ impl PathTracer {
     ) {
         let environment = frame.environment.as_ref();
         let (fog, fog_sun_direction, fog_sun_color) = fog_terms(frame);
+        let sun = environment.and_then(|environment| environment.sun).filter(|_| environment.is_some_and(|e| e.draw_sky));
         let mut globals = GpuGlobals {
             inverse_view_proj: view_projection.inverse().to_cols_array_2d(),
             view_proj: view_projection.to_cols_array_2d(),
@@ -540,6 +543,8 @@ impl PathTracer {
             fog,
             fog_sun_direction,
             fog_sun_color,
+            sun_direction: sun.map_or([0.0; 4], |sun| sun.direction.extend(sun.angular_radius).to_array()),
+            sun_radiance: sun.map_or([0.0; 4], |sun| sun.radiance.extend(0.0).to_array()),
             size: [size.0, size.1],
             sample_index: 0,
             samples_per_frame: settings.samples_per_frame.clamp(1, 64),
@@ -861,11 +866,12 @@ fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
         return ([0.0; 4], [0.0, 1.0, 0.0, 0.0], [0.0; 4]);
     };
     let sun = frame.directional_lights.first();
-    let ambient = match (frame.post_processing.gi_mode, sun, &frame.atmosphere) {
-        (GlobalIlluminationMode::Off, ..) => 0.0,
-        (_, None, _) => 0.50,
-        (_, Some(_), Some(_)) => 0.22,
-        (_, Some(_), None) => 0.28,
+    let sky = frame.environment.as_ref().is_some_and(|environment| environment.diffuse_ibl);
+    let ambient = match (frame.post_processing.gi_mode, sun) {
+        _ if sky => 0.0,
+        (GlobalIlluminationMode::Off, _) => 0.0,
+        (_, None) => 0.50,
+        (_, Some(_)) => 0.28,
     } * frame.settings.ambient_fallback_scale.clamp(0.0, 1.0);
     let to_sun = sun
         .and_then(|light| (-light.direction).try_normalize())

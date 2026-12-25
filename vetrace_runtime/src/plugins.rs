@@ -15,6 +15,12 @@ pub(crate) fn install_standard_plugins(
     if features.rendering {
         builder = builder.add_plugin(select_render_plugin(project, config)?);
         builder = builder.add_plugin(vetrace_particles::ParticlesPlugin::new());
+        builder = builder.add_plugin(vetrace_atmosphere::AtmospherePlugin::default());
+        // Added even if the project leaves it off, so that scripts can offer it.
+        #[cfg(feature = "raytracing")]
+        if !config.mode.is_headless() {
+            builder = builder.add_plugin(vetrace_raytracing::RaytracingPlugin::default());
+        }
         #[cfg(feature = "render_2d")]
         {
             builder = builder.add_plugin(vetrace_render::Render2dPlugin::new());

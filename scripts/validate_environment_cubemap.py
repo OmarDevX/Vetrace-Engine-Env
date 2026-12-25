@@ -91,7 +91,7 @@ def main() -> int:
     fragment = read("vetrace_render/src/wgpu_window/default_material_fragment.wgsl")
     extraction = read_tree("vetrace_render/src/frame_extraction")
 
-    expected_environment = ["slots_counts", "params0", "params1", "post_process"]
+    expected_environment = ["slots_counts", "params0", "params1", "post_process", "sun_direction", "sun_radiance"]
     if fields(rust_gpu, "EnvironmentUniform") != expected_environment:
         fail("Rust EnvironmentUniform field order changed")
     if fields(wgsl_bindings, "EnvironmentUniform") != expected_environment:

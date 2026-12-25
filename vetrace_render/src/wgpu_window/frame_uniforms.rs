@@ -69,21 +69,16 @@ pub(super) fn set_fog_on_uniform(uniform: &mut CustomShaderUniform, frame: &Rend
 }
 
 pub(super) fn primary_light_for_frame(frame: &RenderFrame) -> (Vec3, Vec3, f32, f32) {
-    let gi_enabled = !matches!(
-        frame.post_processing.gi_mode,
-        crate::components::GlobalIlluminationMode::Off
-    );
+    // The light of a sky takes the place of the flat one.
+    let gi_enabled = !matches!(frame.post_processing.gi_mode, crate::components::GlobalIlluminationMode::Off)
+        && !frame.environment.as_ref().is_some_and(|environment| environment.diffuse_ibl);
     if let Some(index) = directional_light_order(&frame.directional_lights).next() {
         let light = &frame.directional_lights[index];
-        let ambient = if gi_enabled {
-            if frame.atmosphere.is_some() { 0.22 } else { 0.28 }
-        } else {
-            0.0
-        };
+        let ambient = if gi_enabled { 0.28 } else { 0.0 };
         (light.direction, light.color, light.intensity, ambient)
     } else {
         let ambient = if gi_enabled { 0.50 } else { 0.0 };
-        (Vec3::new(-0.35, -1.0, -0.25), Vec3::ONE, 1.0, ambient)
+        (crate::DEFAULT_SUN_DIRECTION, Vec3::ONE, 1.0, ambient)
     }
 }
 
@@ -100,7 +95,7 @@ pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, fra
     uniform.spot_params = [[0.0; 4]; 4];
 
     if !has_real_lights {
-        let fallback_dir = Vec3::new(-0.35, -1.0, -0.25).normalize();
+        let fallback_dir = crate::DEFAULT_SUN_DIRECTION.normalize();
         uniform.light_counts = [1.0, 0.0, 0.0, ambient.clamp(0.0, 1.0)];
         uniform.directional_lights[0] = [fallback_dir.x, fallback_dir.y, fallback_dir.z, 1.0];
         uniform.directional_colors[0] = [1.0, 1.0, 1.0, 0.0];
@@ -143,11 +138,8 @@ pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, fra
 }
 
 pub(super) fn clear_color_for_frame(frame: &RenderFrame) -> [f32; 4] {
-    let mut color = if let Some(atmosphere) = &frame.atmosphere {
-        (atmosphere.sky_tint * atmosphere.intensity.max(0.0)).clamp(Vec3::ZERO, Vec3::ONE)
-    } else {
-        Vec3::new(frame.settings.clear_color[0], frame.settings.clear_color[1], frame.settings.clear_color[2])
-    };
+    let [red, green, blue, _] = frame.settings.clear_color;
+    let mut color = Vec3::new(red, green, blue);
 
     // The object shader applies depth/distance fog to geometry. The clear color
     // also needs a small aerial-perspective tint, otherwise fog appears to do

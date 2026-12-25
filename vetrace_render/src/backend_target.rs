@@ -101,7 +101,6 @@ impl RenderBackend for SceneRenderBackend {
             stats.directional_lights = frame.directional_lights.len();
             stats.point_lights = frame.point_lights.len();
             stats.spot_lights = frame.spot_lights.len();
-            stats.has_atmosphere = frame.atmosphere.is_some();
             stats.has_fog = frame.fog.as_ref().map(|fog| fog.enabled).unwrap_or(false);
         }
         #[cfg(feature = "profiler")]

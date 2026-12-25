@@ -249,7 +249,6 @@ impl Plugin for RenderPlugin {
             cm.register_reflected_named::<BakedRectAreaLight>("vetrace.render.baked_rect_area_light", "Baked Rect Area Light", "Lighting");
             cm.register_reflected_named::<SpotLight>("vetrace.render.spot_light", "Spot Light", "Lighting");
             cm.register_reflected_named::<PostProcessing>("vetrace.render.post_processing", "Post Processing", "Rendering");
-            cm.register_reflected_named::<Atmosphere>("vetrace.render.atmosphere", "Atmosphere", "Environment");
             cm.register_reflected_named::<ReflectionProbe>("vetrace.render.reflection_probe", "Reflection Probe", "Environment");
 
             // Enum metadata is owned by the rendering plugin. Studio and Lua

@@ -31,8 +31,8 @@ impl ProjectTemplate {
     pub fn description(self) -> &'static str {
         match self {
             Self::Empty => "A valid project with an empty main scene.",
-            Self::Starter3d => "A ground plane and a visible starter cube.",
-            Self::LuaStarter => "A Lua-controlled cube, input actions, and a ground plane.",
+            Self::Starter3d => "A cube on the ground, under a sun and sky.",
+            Self::LuaStarter => "A Lua-controlled cube and input actions, on the ground under a sun and sky.",
         }
     }
 }
@@ -218,6 +218,7 @@ fn template_scene(template: ProjectTemplate, name: &str) -> SceneDocument {
                 None,
             ));
             scene.roots.push(ground_node());
+            scene.roots.push(crate::lights::sky_node());
         }
         ProjectTemplate::LuaStarter => {
             scene.roots.push(primitive_node(
@@ -236,6 +237,7 @@ fn template_scene(template: ProjectTemplate, name: &str) -> SceneDocument {
                 )),
             ));
             scene.roots.push(ground_node());
+            scene.roots.push(crate::lights::sky_node());
         }
     }
     scene

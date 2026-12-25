@@ -3695,6 +3695,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vetrace_atmosphere"
+version = "0.1.0"
+dependencies = [
+ "glam 0.24.2",
+ "half",
+ "rayon",
+ "serde",
+ "vetrace_core",
+ "vetrace_render",
+]
+
+[[package]]
 name = "vetrace_audio"
 version = "0.1.0"
 dependencies = [
@@ -3928,12 +3940,14 @@ version = "0.1.0"
 dependencies = [
  "uuid",
  "vetrace_animation",
+ "vetrace_atmosphere",
  "vetrace_audio",
  "vetrace_core",
  "vetrace_net",
  "vetrace_particles",
  "vetrace_physics",
  "vetrace_project",
+ "vetrace_raytracing",
  "vetrace_render",
  "vetrace_scene",
  "vetrace_scripting_lua",
@@ -3979,6 +3993,7 @@ dependencies = [
  "vetrace_net",
  "vetrace_physics",
  "vetrace_project",
+ "vetrace_raytracing",
  "vetrace_render",
  "vetrace_scene",
  "vetrace_ui",
@@ -3995,6 +4010,7 @@ dependencies = [
  "serde_json",
  "uuid",
  "vetrace_asset",
+ "vetrace_atmosphere",
  "vetrace_build",
  "vetrace_core",
  "vetrace_editor",
@@ -4002,6 +4018,7 @@ dependencies = [
  "vetrace_particles",
  "vetrace_primitives",
  "vetrace_project",
+ "vetrace_raytracing",
  "vetrace_render",
  "vetrace_runtime",
  "vetrace_scene",

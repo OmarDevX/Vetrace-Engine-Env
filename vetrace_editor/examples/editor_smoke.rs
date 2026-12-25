@@ -1,7 +1,7 @@
 use glam::{Quat, Vec3};
 use vetrace_core::{App, AppBuilder, Engine, Transform};
 use vetrace_editor::{spawn_editor_overlay_marker, spawn_editor_test_cube, EditorPlugin};
-use vetrace_render::{Atmosphere, Camera, DirectionalLight, Material, PrimitiveShape, RenderPlugin, RenderSettings, Renderable, Shape};
+use vetrace_render::{Camera, DirectionalLight, Material, PrimitiveShape, RenderPlugin, RenderSettings, Renderable, Shape};
 
 struct EditorSmokeDemo;
 
@@ -29,8 +29,6 @@ impl App for EditorSmokeDemo {
 
         let light = engine.spawn_actor("Sun").build().entity();
         engine.raw_world_mut().insert(light, DirectionalLight::default());
-        let sky = engine.spawn_actor("Sky").build().entity();
-        engine.raw_world_mut().insert(sky, Atmosphere::default());
     }
 }
 
@@ -40,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Vetrace Editor Smoke Demo".to_string(),
             cursor_grab: false,
             cursor_visible: true,
+            clear_color: [0.45, 0.65, 1.0, 1.0],
             ..RenderSettings::default()
         })
         .add_plugin(RenderPlugin::new())

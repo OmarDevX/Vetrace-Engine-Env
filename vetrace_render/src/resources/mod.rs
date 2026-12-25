@@ -19,7 +19,7 @@ pub use camera::Camera;
 #[cfg(feature = "render_2d")]
 pub use camera_2d::Camera2D;
 pub use cubemap::CubemapAsset;
-pub use environment::EnvironmentCubemap;
+pub use environment::{EnvironmentCubemap, SkySun, DEFAULT_SUN_DIRECTION};
 pub use free_flight_camera::FreeFlightCameraController;
 pub use baked_lighting::{BakedLightingDebugMode, BakedLightingRuntimeMode, BakedLightingScene, BakedLightmapRegion, BakedProbeGrid, BakedProbeSample, BAKED_LIGHTING_FILE_VERSION};
 pub(crate) use baked_lighting::{BakedLightingFile, BakedLightmapAtlas};

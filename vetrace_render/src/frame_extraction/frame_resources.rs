@@ -27,8 +27,27 @@ pub(super) fn extract_environment(
             draw_sky: environment.draw_sky,
             diffuse_ibl: environment.diffuse_ibl,
             specular_ibl: environment.specular_ibl,
+            sun: None,
         })
         .filter(|environment| environment.primary.is_some() || environment.secondary.is_some())
+}
+
+pub(super) fn sky_sun(engine: &Engine) -> Option<SkySun> {
+    engine.get_resource::<EnvironmentCubemap>().filter(|environment| environment.enabled)?.sun
+}
+
+/// The disc for the light that extraction found, whose real brightness would only
+/// be glare: as bright as the light, but never so much that its color is lost.
+pub(super) fn sun_disc(sun: SkySun, light: Option<(Vec3, Vec3)>) -> Option<RenderSkySun> {
+    const BRIGHTEST: f32 = 25.0;
+    let (direction, light) = light.or_else(|| sun.light.is_none().then_some((DEFAULT_SUN_DIRECTION, sun.tint)))?;
+    let radiance = light.max(Vec3::ZERO) / (std::f32::consts::PI * sun.angular_radius.powi(2)).max(1.0e-9);
+    let brightest = radiance.max_element();
+    (sun.angular_radius > 0.0 && brightest > 0.0).then(|| RenderSkySun {
+        direction: -direction.normalize_or_zero(),
+        radiance: radiance * (BRIGHTEST / brightest).min(1.0),
+        angular_radius: sun.angular_radius,
+    })
 }
 
 pub(super) fn extract_custom_post_process_passes(

@@ -6,12 +6,14 @@ description = "Project editor application for Vetrace Engine"
 
 [dependencies]
 vetrace_asset = { path = "../vetrace_asset" }
+vetrace_atmosphere = { path = "../vetrace_atmosphere" }
 vetrace_build = { path = "../vetrace_build", features = ["template_download"] }
 vetrace_core = { path = "../vetrace_core" }
 vetrace_editor = { path = "../vetrace_editor", features = ["window"] }
 vetrace_particles = { path = "../vetrace_particles" }
 vetrace_primitives = { path = "../vetrace_primitives", features = ["physics"] }
 vetrace_project = { path = "../vetrace_project" }
+vetrace_raytracing = { path = "../vetrace_raytracing", optional = true }
 vetrace_render = { path = "../vetrace_render", features = ["egui_overlay"] }
 vetrace_runtime = { path = "../vetrace_runtime", features = ["window", "audio_backend", "gltf"] }
 vetrace_scene = { path = "../vetrace_scene", features = ["physics"] }
@@ -30,7 +32,11 @@ name = "vetrace-studio"
 path = "src/main.rs"
 
 [features]
-default = ["render_2d", "physics_2d"]
+default = ["render_2d", "physics_2d", "raytracing"]
+# A ray traced view of the scene.
+raytracing = ["dep:vetrace_raytracing", "vetrace_runtime/raytracing"]
+# NVIDIA DLSS for it. Needs the DLSS SDK to build, see docs/ray-tracing.md.
+dlss = ["raytracing", "vetrace_runtime/dlss"]
 physics_2d = [
     "render_2d",
     "vetrace_runtime/physics_2d",

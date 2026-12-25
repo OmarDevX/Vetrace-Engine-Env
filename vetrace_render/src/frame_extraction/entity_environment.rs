@@ -11,9 +11,6 @@ pub(super) fn extract_entity_view_lights_and_environment(
     extract_render_texture_view(engine, entity, transform, scene);
     extract_lights(engine, entity, transform, scene);
 
-    if let Some(value) = engine.raw_world().get::<Atmosphere>(entity) {
-        scene.atmosphere = Some(value.clone());
-    }
     if let Some(value) = engine.raw_world().get::<VolumetricFog>(entity) {
         scene.fog = Some(value.clone());
     }
@@ -78,9 +75,15 @@ fn extract_lights(
     scene: &mut SceneExtraction,
 ) {
     if let Some(light) = engine.raw_world().get::<DirectionalLight>(entity) {
+        let direction = rotated_direction(transform.rotation, light.direction);
+        let mut color = light.color;
+        if let Some(sun) = sky_sun(engine).filter(|sun| sun.light == Some(entity)) {
+            color *= sun.tint;
+            scene.sun = Some((direction, color * light.intensity));
+        }
         scene.directional_lights.push(RenderDirectionalLight {
-            direction: rotated_direction(transform.rotation, light.direction),
-            color: light.color,
+            direction,
+            color,
             intensity: light.intensity,
             shadow_mode: light.shadow_mode,
         });

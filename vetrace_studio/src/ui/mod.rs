@@ -2,12 +2,13 @@ use vetrace_core::{DynamicValue, FieldKind, FieldPath, FieldSchema};
 use vetrace_render::{egui, EguiTool, EguiToolContext};
 use vetrace_scripting_lua::LuaDebuggerCommand;
 use vetrace_project::{
-    AxisDirection, GiMode, InputAction, ProjectManifest, ProjectPath, RenderingBackend,
+    AxisDirection, GiMode, InputAction, ProjectManifest, ProjectPath, RayTracing, RenderingBackend,
     ScriptLanguage, ShadowQuality,
 };
 
 use crate::asset_browser::AssetBrowserState;
 use crate::build_panel::BuildPanelState;
+use crate::lights::LightKind;
 use crate::script_asset_ui::ScriptAssetUi;
 use crate::script_assets::{is_lua_script_field, LUA_SCRIPT_COMPONENT_ID};
 use crate::script_panel::ScriptEditorPanel;

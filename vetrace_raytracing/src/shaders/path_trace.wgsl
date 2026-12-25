@@ -51,6 +51,8 @@ struct Globals {
     fog: vec4<f32>,                 // rgb, density
     fog_sun_direction: vec4<f32>,   // xyz to sun, w anisotropy
     fog_sun_color: vec4<f32>,       // rgb, w ambient
+    sun_direction: vec4<f32>,       // xyz to the sun of the sky, w radius
+    sun_radiance: vec4<f32>,
     size: vec2<u32>,
     sample_index: u32,
     samples_per_frame: u32,
@@ -254,6 +256,15 @@ fn sky_radiance(direction: vec3<f32>, camera_ray: bool) -> vec3<f32> {
         return sample_environment(direction) * select(globals.background.w, 1.0, camera_ray);
     }
     return globals.background.rgb * select(globals.background.w, 1.0, camera_ray);
+}
+
+// The sun's disc, cut off where it has set. Only for rays that light sampling
+// did not stand in for.
+fn sun_disc(direction: vec3<f32>) -> vec3<f32> {
+    let radius = globals.sun_direction.w;
+    let half_chord = 0.5 * length(direction - globals.sun_direction.xyz);
+    let seen = radius > 0.0 && half_chord < sin(radius * 0.5) && direction.y > -0.008;
+    return select(vec3<f32>(0.0), globals.sun_radiance.rgb, seen);
 }
 
 // ---- Geometry ------------------------------------------------------------
@@ -861,7 +872,9 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         if (DENOISING && bounce == 1u && hit.kind != KIND_NONE && motion[hit.instance].moved != 0u) { mover = 1.0; }
         if (SPLIT_SIGNALS && bounce == 1u) { specular_distance = select(hit.t, 1.0e4, hit.kind == KIND_NONE); }
         if (hit.kind == KIND_NONE) {
-            let sky = clamp_radiance(throughput * sky_radiance(ray.direction, bounce == 0u), bounce);
+            var seen = sky_radiance(ray.direction, bounce == 0u);
+            if (specular_bounce && !sampled_through_glass) { seen += sun_disc(ray.direction); }
+            let sky = clamp_radiance(throughput * seen, bounce);
             radiance += sky;
             if (SPLIT_SIGNALS) {
                 diffuse += sky * diffuse_share;

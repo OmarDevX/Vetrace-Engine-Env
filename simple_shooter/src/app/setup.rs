@@ -84,8 +84,7 @@ pub(crate) fn setup_world(engine: &mut Engine, config: &ShooterConfig) {
         .build();
 
     engine
-        .spawn_actor("Atmosphere")
-        .with(Atmosphere::default())
+        .spawn_actor("Fog")
         .with(VolumetricFog {
             enabled: config.force_fog.unwrap_or_else(|| config.graphics_profile.enables_demo_fog_by_default()),
             density: 0.045,

@@ -120,6 +120,40 @@ fn export_copies_a_prebuilt_player_without_invoking_cargo() {
 }
 
 #[test]
+fn a_game_with_dlss_ships_the_libraries_beside_its_player() {
+    let root = temporary_directory("dlss");
+    let project_root = root.join("project");
+    copy_directory(&example_project(), &project_root);
+    let template = root.join(if cfg!(windows) { "vetrace-player.exe" } else { "vetrace-player" });
+    fs::write(&template, b"prebuilt-player-template").unwrap();
+    write_player_template_metadata(&template, &PlayerTemplateMetadata::compiled_for_current_player().unwrap()).unwrap();
+    let libraries = if cfg!(windows) {
+        ["nvngx_dlss.dll", "nvngx_dlssd.dll"]
+    } else {
+        ["libnvidia-ngx-dlss.so.310.9.1", "libnvidia-ngx-dlssd.so.310.9.1"]
+    };
+    for library in libraries { fs::write(root.join(library), library).unwrap(); }
+
+    let export = |ray_tracing| {
+        let mut project = VetraceProject::load(&project_root).unwrap();
+        project.manifest_mut().rendering.ray_tracing = ray_tracing;
+        build_project(&BuildRequest {
+            project,
+            preset: ExportPreset::default(),
+            player_template: template.clone(),
+            asset_preflight: BuildAssetPreflight::Refresh,
+        })
+        .unwrap()
+    };
+    let report = export(vetrace_project::RayTracing::Dlss);
+    for library in libraries { assert!(report.output_directory.join(library).is_file(), "{library}"); }
+    assert!(report.warnings.iter().any(|warning| warning.contains("Before you publish")), "{:?}", report.warnings);
+    let report = export(vetrace_project::RayTracing::Denoised);
+    assert!(libraries.iter().all(|library| !report.output_directory.join(library).exists()));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn unsafe_output_directories_are_rejected() {
     let mut preset = ExportPreset::default();
     preset.output_directory = vetrace_project::ProjectPath::new("assets/export").unwrap();

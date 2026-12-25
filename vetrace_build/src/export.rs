@@ -190,6 +190,8 @@ fn build_into_staging(request: &BuildRequest, staging: &Path) -> BuildResult<Bui
         warnings.push("No licenses directory was found beside the player template.".to_owned());
     }
 
+    crate::dlss::copy_dlss(request, staging, &mut warnings)?;
+
     Ok(BuildReport {
         project_name: request.project.manifest().project.name.clone(),
         project_version: request.project.manifest().project.version.clone(),

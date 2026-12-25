@@ -3,6 +3,8 @@ struct EnvironmentUniform {
     params0: vec4<f32>,
     params1: vec4<f32>,
     post_process: vec4<f32>,
+    sun_direction: vec4<f32>, // w = radius in radians
+    sun_radiance: vec4<f32>,
 };
 
 struct ReflectionProbeGpu {

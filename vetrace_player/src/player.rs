@@ -318,6 +318,7 @@ pub fn write_project_info(
     writeln!(output, "Window: {}x{}", manifest.application.width, manifest.application.height)
         .map_err(output_error)?;
     writeln!(output, "Render backend: {:?}", manifest.rendering.backend).map_err(output_error)?;
+    writeln!(output, "Ray tracing: {:?}", manifest.rendering.ray_tracing).map_err(output_error)?;
     writeln!(output, "Fixed timestep: {}", manifest.physics.fixed_timestep).map_err(output_error)?;
     writeln!(
         output,

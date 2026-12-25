@@ -13,7 +13,11 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 
 [features]
-default = ["window", "audio_backend", "gltf", "render_2d", "physics_2d"]
+default = ["window", "audio_backend", "gltf", "render_2d", "physics_2d", "raytracing"]
+# Hardware ray tracing, for projects that turn it on.
+raytracing = ["vetrace_runtime/raytracing"]
+# NVIDIA DLSS for it. Needs the DLSS SDK to build, see docs/ray-tracing.md.
+dlss = ["raytracing", "vetrace_runtime/dlss"]
 window = ["vetrace_runtime/window"]
 render_2d = ["vetrace_runtime/render_2d"]
 physics_2d = ["vetrace_runtime/physics_2d"]

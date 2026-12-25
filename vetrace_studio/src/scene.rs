@@ -98,7 +98,14 @@ pub fn create_scene(
     let name = path.file_name()
         .and_then(|name| name.strip_suffix(".vscene"))
         .unwrap_or("New Scene");
-    let document = SceneDocument::new(name);
+    let mut document = SceneDocument::new(name);
+    #[cfg(feature = "render_2d")]
+    let is_3d = engine
+        .get_resource::<vetrace_editor::EditorState>()
+        .is_none_or(|state| state.viewport_mode == vetrace_editor::EditorViewportMode::ThreeD);
+    #[cfg(not(feature = "render_2d"))]
+    let is_3d = true;
+    if is_3d { document.roots.push(crate::lights::sky_node()); }
     save_scene_file(&absolute, &document)
         .map_err(|error| format!("failed to create scene '{}': {error}", absolute.display()))?;
     replace_authored_scene(engine, project, path, document, None)

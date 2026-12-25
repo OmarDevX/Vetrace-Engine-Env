@@ -96,6 +96,18 @@ impl StudioPlugin {
                 self.status = status.clone();
                 self.mark_scene_changed(status);
             }
+            #[cfg(feature = "raytracing")]
+            StudioCommand::SetRayTracedView(shown) => {
+                if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
+                    settings.enabled = shown;
+                }
+            }
+            StudioCommand::SpawnLight(kind) => {
+                let actor = crate::lights::spawn_light(engine, kind);
+                vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
+                self.status = format!("Added {}", kind.label());
+                self.mark_scene_changed(self.status.clone());
+            }
             StudioCommand::SpawnParticles(preset) => {
                 let actor = engine.spawn_actor(preset).with(Transform::default()).build();
                 vetrace_editor::select_editor_entity(engine, Some(actor.entity()));

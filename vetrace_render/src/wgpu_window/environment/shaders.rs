@@ -13,6 +13,8 @@ struct EnvironmentUniform {
     params0: vec4<f32>,
     params1: vec4<f32>,
     post_process: vec4<f32>,
+    sun_direction: vec4<f32>, // w = radius in radians
+    sun_radiance: vec4<f32>,
 };
 
 @group(0) @binding(0)
@@ -99,16 +101,27 @@ fn apply_tonemap(color: vec3<f32>) -> vec3<f32> {
     return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(gamma_adjust));
 }
 
+// The sun, cut off where it has set.
+fn sun_disc(direction: vec3<f32>) -> vec3<f32> {
+    let radius = environment.sun_direction.w;
+    let angle = 2.0 * asin(min(0.5 * length(direction - environment.sun_direction.xyz), 1.0));
+    let pixel = max(length(vec2<f32>(dpdx(direction.y), dpdy(direction.y))), 0.00001);
+    let inside = 1.0 - smoothstep(radius - pixel, radius + pixel, angle);
+    let risen = smoothstep(-pixel, pixel, direction.y + 0.008);
+    return environment.sun_radiance.rgb * select(0.0, inside * risen, radius > 0.0);
+}
+
 @fragment
 fn fs_main(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     let far_world = camera.inverse_view_proj * vec4<f32>(input.clip_xy, 1.0, 1.0);
     let safe_w = select(0.00001, far_world.w, abs(far_world.w) > 0.00001);
     let world_position = far_world.xyz / safe_w;
-    let direction = rotate_direction(normalize(world_position - camera.camera_position.xyz), environment.params0.z);
+    let view = normalize(world_position - camera.camera_position.xyz);
+    let direction = rotate_direction(view, environment.params0.z);
     let primary = sample_slot(environment.slots_counts.x, direction);
     let secondary = sample_slot(environment.slots_counts.y, direction);
     let radiance = mix(primary, secondary, smooth_transition(environment.params0.x)) * max(environment.params0.y, 0.0);
-    return vec4<f32>(apply_tonemap(radiance), 1.0);
+    return vec4<f32>(apply_tonemap(radiance + sun_disc(view)), 1.0);
 }
 "#;
 

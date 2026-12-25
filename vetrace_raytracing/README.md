@@ -1,7 +1,7 @@
 # vetrace_raytracing
 
-Hardware ray traced path tracing for Vetrace, as an optional plugin. No engine
-crate depends on it: a game that does not add it does not compile or ship it.
+Hardware ray traced path tracing for Vetrace, as an optional plugin. A Rust game
+that does not add it does not compile or ship it.
 
 ```toml
 [dependencies]
@@ -14,9 +14,9 @@ AppBuilder::new()
     .add_plugin(RaytracingPlugin::default())
 ```
 
-Projects that use `vetrace_runtime` add it with
-`VetraceRuntimeBuilder::add_plugin`. The prebuilt `vetrace_player` does not
-include it.
+Projects made with Studio turn it on in their settings; see
+[docs/ray-tracing.md](../docs/ray-tracing.md). `vetrace_runtime` adds the plugin with
+its `raytracing` feature, which the player and Studio have by default.
 
 Try it:
 
@@ -141,8 +141,9 @@ DLSS_SDK=$HOME/sdk/DLSS VULKAN_SDK=/usr cargo run --release \
 ```
 
 `DLSS_SDK` is also read **when the program runs**: NVIDIA's library is loaded from
-`$DLSS_SDK/lib/Linux_x86_64/rel` (`Windows_x86_64` on Windows). Shipping it with
-a game is subject to the SDK's license. Only Linux has been tested.
+`$DLSS_SDK/lib/Linux_x86_64/rel` (`Windows_x86_64` on Windows), or from beside the
+program. Shipping it with a game is subject to the SDK's license; see
+[Shipping a game with DLSS](../docs/ray-tracing.md#shipping-a-game-with-dlss). Only Linux has been tested.
 
 Without a supported GPU and driver (an NVIDIA RTX card on Vulkan), or without the
 library, the mode draws as `Denoised` and prints why. `RaytracingStats::dlss`

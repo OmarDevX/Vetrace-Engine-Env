@@ -309,7 +309,7 @@ fn shade(input: FragmentInput) -> vec4<f32> {
     // objects to solid white even though their probe sample was correct.
     let has_baked_probes = vetrace_custom.baked_gi_params.y >= 0.5;
     let fallback_ambient = vec3<f32>(select(ambient, 0.0, has_baked_probes));
-    let environment_diffuse = select(environment_diffuse_ibl(n) / PI, vec3<f32>(0.0), has_baked_probes);
+    let environment_diffuse = select(environment_diffuse_ibl(n), vec3<f32>(0.0), has_baked_probes);
     let dynamic_diffuse = base_color * (fallback_ambient + probe_irradiance / PI + environment_diffuse);
     let baked_diffuse = base_color * (lightmap_irradiance / PI);
     // The portable UV2 atlas supplies colored static illumination in place of

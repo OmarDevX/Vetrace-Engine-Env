@@ -1,0 +1,86 @@
+# Ray tracing
+
+Games can trace light with the graphics card's ray tracing hardware: real
+reflections, soft shadows, glass, and light that bounces between surfaces. Existing
+scenes work without changes. This page is about projects made with Studio. For Rust
+games, and for how it works, see [`vetrace_raytracing`](../vetrace_raytracing/README.md).
+
+## Turn it on
+
+In Studio, open **Project → Rendering → Ray tracing**, or write it in
+`project.vetrace.toml`:
+
+```toml
+[rendering]
+ray_tracing = "denoised"
+```
+
+| Value | In Studio | Meaning |
+| --- | --- | --- |
+| `off` | Off | The normal renderer |
+| `denoised` | On | Ray traced, with the engine's own denoiser |
+| `dlss` | On, with DLSS | Ray traced, denoised and upscaled by NVIDIA DLSS where it is available, and as `denoised` elsewhere |
+
+It needs a graphics card and driver with Vulkan ray queries, such as an NVIDIA RTX
+card or an AMD RX 6000 or newer. Other computers show the game with the normal
+renderer, so light your scenes in a way that works for both.
+
+**Ray traced** in Studio's toolbar shows the scene that way while you edit. It changes
+nothing in the project.
+
+## Lua
+
+```lua
+Rendering.set("ray_tracing", "denoised")  -- or "off", "dlss"
+```
+
+| Key | Values |
+| --- | --- |
+| `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode |
+| `ray_tracing_support` | The best mode this computer has: `off`, `denoised` or `dlss`. Read-only, and `nil` until the first frame has been drawn |
+
+A settings menu can use the second to offer only what works. A mode the computer
+lacks is not an error: it falls back as described above.
+
+## DLSS
+
+DLSS traces fewer than half of the pixels and fills in the rest, which is faster and
+leaves less noise. It works on NVIDIA RTX cards and has only been tested on Linux.
+
+NVIDIA's SDK is not part of this repository, so the player and Studio have to be
+built with it once. You need [the SDK](https://github.com/NVIDIA/DLSS) (tested with
+310.9.1), the Vulkan headers, and clang:
+
+```bash
+git clone --depth 1 --branch v310.9.1 https://github.com/NVIDIA/DLSS.git ~/sdk/DLSS
+export DLSS_SDK=$HOME/sdk/DLSS VULKAN_SDK=/usr
+
+cargo build --release -p vetrace_player --features dlss
+cargo build --release -p vetrace_studio --features dlss
+```
+
+Then start `target/release/vetrace-studio`. It plays games with the player beside it.
+
+`VULKAN_SDK` names the directory whose `include` holds the headers. Keep `DLSS_SDK`
+set when you start Studio or the player, since that is where they find the library.
+
+### Shipping a game with DLSS
+
+[Export](BUILD_EXPORT.md) with a player that was built as above, and with `DLSS_SDK`
+set. The export then puts NVIDIA's two libraries next to the game and the SDK's license into `licenses/`.
+`DLSS_SDK` is not needed to play it; to be sure, start the exported game once in a
+terminal without it (`env -u DLSS_SDK ./My-Game`). If the library is missing, it says
+so there.
+
+NVIDIA's license allows this for games, under conditions. Read
+[the license](https://github.com/NVIDIA/DLSS/blob/v310.9.1/LICENSE.txt) yourself before
+you publish; among other things it asks you to
+
+- [tell NVIDIA](https://developer.nvidia.com/sw-notification) before a commercial release,
+- credit DLSS with NVIDIA's marks on a splash screen and in the game's credits and
+  about box, if it has them,
+- include the notices from sections 9.5 and 9.6 of `doc/DLSS_Programming_Guide_Release.pdf`,
+- ship only the libraries from `rel`, not those from `dev`.
+
+The first time a game uses DLSS, NVIDIA's library looks for newer models on NVIDIA's
+servers. Without the libraries the game still runs, with the engine's own denoiser.
