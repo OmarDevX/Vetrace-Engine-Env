@@ -21,7 +21,7 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
         let base = material.base_color.clamp(Vec3::ZERO, Vec3::ONE);
         let emissive = material.emissive.max(Vec3::ZERO);
         uniform.color_a = [base.x, base.y, base.z, material.alpha.clamp(0.0, 1.0)];
-        uniform.color_b = [emissive.x, emissive.y, emissive.z, 1.0];
+        uniform.color_b = [emissive.x, emissive.y, emissive.z, 0.0];
     }
     if custom.is_none() {
         let uv_scale = material.uv_scale.max(Vec2::splat(0.0001));

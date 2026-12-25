@@ -315,3 +315,48 @@ fn startup_preserves_typed_scene_errors() {
     assert!(matches!(error, RuntimeError::SceneLoad { .. }));
     assert_eq!(runtime.state(), RuntimeState::Failed);
 }
+
+#[test]
+fn a_lua_script_can_make_and_repeat_a_particle_effect() {
+    use vetrace_particles::{EmitterShape, ParticleEmitter, Particles};
+
+    let fixture = TestProject::create(true, false);
+    fs::write(
+        fixture.root.join("assets/scripts/player.lua"),
+        r#"
+        local time = 0
+        return {
+            start = function(engine, entity)
+                entity:add_component("vetrace.particles.emitter",
+                    { rate = 0, burst = 25, shape = "Sphere", min_lifetime = 0.2, max_lifetime = 0.3 })
+                entity:add_component("vetrace.render.material",
+                    { base_color = {0, 0, 0}, emissive = {7, 7, 7}, roughness = 1 })
+            end,
+            update = function(engine, entity, input, dt)
+                time = time + dt
+                if time > 1.0 then
+                    time = 0
+                    entity:get_component("vetrace.particles.emitter").emitting = true
+                end
+            end,
+        }
+        "#,
+    )
+    .unwrap();
+    let mut runtime = VetraceRuntime::builder(fixture.project.clone()).mode(RuntimeMode::Test).build().unwrap();
+    runtime.start().unwrap();
+    let entity = runtime.engine().get_resource::<ActiveRuntimeScene>().unwrap().instance.actors[0].entity();
+    // One count per twentieth of a second.
+    let counts: Vec<usize> = (0..30)
+        .map(|_| {
+            for _ in 0..3 { runtime.update(1.0 / 60.0).unwrap(); }
+            runtime.engine().raw_world().get::<Particles>(entity).map_or(0, Particles::count)
+        })
+        .collect();
+    assert_eq!(runtime.engine().raw_world().get::<ParticleEmitter>(entity).unwrap().shape, EmitterShape::Sphere);
+    let material = runtime.engine().raw_world().get::<vetrace_render::Material>(entity).unwrap();
+    assert_eq!((material.emissive.x, material.base_color.x), (7.0, 0.0));
+    assert!(counts[..5].contains(&25), "{counts:?}");
+    assert_eq!(counts[12], 0, "{counts:?}");
+    assert!(counts[18..26].contains(&25), "{counts:?}");
+}

@@ -23,6 +23,8 @@ pub use vetrace_script_editor as script_editor;
 pub use vetrace_lua_tools as lua_tools;
 #[cfg(feature = "net")]
 pub use vetrace_net as net;
+#[cfg(feature = "particles")]
+pub use vetrace_particles as particles;
 #[cfg(feature = "ui")]
 pub use vetrace_ui as ui;
 #[cfg(feature = "animation")]
@@ -89,6 +91,8 @@ pub mod prelude {
     };
     #[cfg(feature = "net")]
     pub use vetrace_net::NetPlugin;
+    #[cfg(feature = "particles")]
+    pub use vetrace_particles::{EmitterShape, ParticleBundle, ParticleEmitter, ParticlesPlugin};
     #[cfg(feature = "ui")]
     pub use vetrace_ui::UiPlugin;
     #[cfg(feature = "animation")]

@@ -174,6 +174,9 @@ impl CustomShaderUniform {
         self.light_color_ambient = [color.x, color.y, color.z, ambient.clamp(0.0, 1.0)];
     }
 
+    /// Multiplies the default material's emission by the vertex colors.
+    pub fn tint_emission(&mut self) { self.color_b[3] = 1.0; }
+
     pub fn set_pbr(&mut self, roughness: f32, metallic: f32, alpha: f32, flags: f32) {
         self.pbr_params = [roughness.clamp(0.04, 1.0), metallic.clamp(0.0, 1.0), alpha.clamp(0.0, 1.0), flags];
     }

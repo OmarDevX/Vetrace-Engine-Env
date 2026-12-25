@@ -14,6 +14,7 @@ pub(crate) fn install_standard_plugins(
 
     if features.rendering {
         builder = builder.add_plugin(select_render_plugin(project, config)?);
+        builder = builder.add_plugin(vetrace_particles::ParticlesPlugin::new());
         #[cfg(feature = "render_2d")]
         {
             builder = builder.add_plugin(vetrace_render::Render2dPlugin::new());

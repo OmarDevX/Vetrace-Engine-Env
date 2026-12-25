@@ -9,6 +9,7 @@ vetrace_animation = { path = "../vetrace_animation" }
 vetrace_audio = { path = "../vetrace_audio" }
 vetrace_core = { path = "../vetrace_core" }
 vetrace_net = { path = "../vetrace_net" }
+vetrace_particles = { path = "../vetrace_particles" }
 vetrace_physics = { path = "../vetrace_physics" }
 vetrace_project = { path = "../vetrace_project" }
 vetrace_render = { path = "../vetrace_render" }

@@ -1,0 +1,15 @@
+[package]
+name = "vetrace_particles"
+version = "0.1.0"
+edition = "2024"
+description = "Particle effects for Vetrace: fire, smoke, sparks and explosions"
+
+[dependencies]
+vetrace_core = { path = "../vetrace_core" }
+vetrace_render = { path = "../vetrace_render" }
+glam = { workspace = true }
+rayon = "1"
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

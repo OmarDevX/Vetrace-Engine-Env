@@ -179,8 +179,8 @@ pub(super) fn geometry_cache_key(object: &RenderObject, extra: Option<f32>) -> u
     // A skinned pose changes every frame. Key it by its entity, not by its
     // pose, so a new pose replaces that entity's buffers (the signature still
     // carries the pose) instead of piling up a cache entry per frame.
-    let revision = if object.skin.is_some() {
-        0x736b696e00000000_u64 ^ object.entity.0.wrapping_mul(0x9e3779b97f4a7c15)
+    let revision = if object.skin.is_some() || object.sprite_batch.is_some() {
+        0x736b696e00000000_u64 ^ object.cache_id().wrapping_mul(0x9e3779b97f4a7c15)
     } else {
         object.geometry_revision
     };
@@ -390,6 +390,7 @@ mod shadow_distance_tests {
             skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)].into() }),
             geometry_revision: skin.map(|x| x.to_bits() as u64).unwrap_or(1),
             sprite: None,
+            sprite_batch: None,
             render_layers: 1,
             baked_lightmap: None,
             baked_probes: None,
@@ -427,6 +428,7 @@ mod shape_cache_key_tests {
                 skin: None,
                 geometry_revision: 0,
                 sprite: None,
+                sprite_batch: None,
                 render_layers: u32::MAX,
                 baked_lightmap: None,
                 baked_probes: None,

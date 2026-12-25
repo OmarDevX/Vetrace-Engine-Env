@@ -11,11 +11,14 @@ use super::TextureTable;
 use crate::path_tracer::SceneResources;
 use crate::RaytracingMode;
 
-/// TLAS mask for objects the tracer draws itself.
+/// TLAS mask bit for objects the tracer draws itself. The engine rasterizes the
+/// others on top. Bounces see all of them, custom shaders through their
+/// standard material.
 const MASK_DRAWN: u8 = 0x1;
-/// TLAS mask for objects the engine rasterizes on top. Bounces and shadows
-/// still see them, custom shaders through their standard material.
-const MASK_INDIRECT_ONLY: u8 = 0x2;
+/// TLAS mask bit that every object has, since bounces look for any bit.
+const MASK_BOUNCES: u8 = 0x2;
+/// TLAS mask bit for objects that stop light.
+const MASK_SHADOWS: u8 = 0x4;
 
 /// One object ready to become a TLAS instance.
 pub(crate) struct SceneObject {
@@ -26,6 +29,8 @@ pub(crate) struct SceneObject {
     /// Hits need the shader's alpha or glass test.
     pub non_opaque: bool,
     pub dynamic: bool,
+    /// Its shadows and light vary all the time, but never by much.
+    pub flickers: bool,
     pub instance: GpuInstance,
 }
 
@@ -49,7 +54,8 @@ pub(crate) fn collect_objects(
             object_to_world,
             mask,
             non_opaque: instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND | FLAG_GLASS) != 0,
-            dynamic: object.skin.is_some(),
+            dynamic: object.skin.is_some() || object.sprite_batch.is_some(),
+            flickers: object.sprite_batch.is_some(),
             instance,
         });
     }
@@ -64,22 +70,28 @@ pub(crate) fn triangle_count(geometry: &SceneGeometry) -> usize {
 /// image. Rays hit or miss it at random, and that grain only averages out in a
 /// picture that stands still.
 pub(crate) fn sprite_on_top(object: &RenderObject, mode: RaytracingMode) -> bool {
-    let material = &object.material;
-    mode != RaytracingMode::Reference
-        && object.sprite.is_some()
-        && material.alpha_mode == AlphaMode::Blend
-        && !material.is_glass
+    mode != RaytracingMode::Reference && is_soft_sprite(object)
+}
+
+fn is_soft_sprite(object: &RenderObject) -> bool {
+    (object.sprite.is_some() || object.sprite_batch.is_some())
+        && object.material.alpha_mode == AlphaMode::Blend
+        && !object.material.is_glass
 }
 
 fn instance_mask(object: &RenderObject, mode: RaytracingMode) -> Option<u8> {
     let Some(custom) = object.custom_shader.as_ref() else {
-        return Some(if sprite_on_top(object, mode) { MASK_INDIRECT_ONLY } else { MASK_DRAWN });
+        let mut mask = MASK_BOUNCES;
+        if !sprite_on_top(object, mode) { mask |= MASK_DRAWN; }
+        // Flames give light and do not stand in its way.
+        if !(is_soft_sprite(object) && object.material.emissive.max_element() > 0.0) { mask |= MASK_SHADOWS; }
+        return Some(mask);
     };
     // Transparent and overlay shells (water, clouds, highlights) would show up
     // as solid blocks in reflections and shadows.
     let solid = matches!(custom.render_bucket, CustomShaderRenderBucket::Opaque)
         && !matches!(custom.reflection_capture_mode, CustomShaderReflectionCaptureMode::Exclude);
-    solid.then_some(MASK_INDIRECT_ONLY)
+    solid.then_some(MASK_BOUNCES | MASK_SHADOWS)
 }
 
 fn object_matrix(object: &RenderObject) -> Mat4 {
@@ -137,6 +149,8 @@ fn material_instance(
 fn material_flags(object: &RenderObject, material: &Material) -> u32 {
     let mut flags = 0;
     if material.double_sided { flags |= FLAG_DOUBLE_SIDED; }
+    if object.sprite_batch.is_some() { flags |= FLAG_BILLBOARD | FLAG_TINTED_GLOW; }
+    if object.sprite.is_some_and(|sprite| sprite.billboard) { flags |= FLAG_BILLBOARD; }
     if material.is_glass {
         flags |= FLAG_GLASS;
         let flat = object.mesh.is_none()

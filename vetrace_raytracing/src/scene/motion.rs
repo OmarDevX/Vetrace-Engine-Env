@@ -48,7 +48,10 @@ impl MotionHistory {
                 previous_object_to_world: previous,
                 previous_first_vertex,
                 object_id: object_id(object.entity),
-                moved: u32::from(previous != current || previous_first_vertex != object.instance.first_vertex),
+                moved: u32::from(
+                    !object.flickers
+                        && (previous != current || previous_first_vertex != object.instance.first_vertex),
+                ),
                 _pad: 0,
             });
         }

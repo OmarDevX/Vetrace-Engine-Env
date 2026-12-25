@@ -12,6 +12,7 @@ members = [
     "vetrace_engine_macros",
     "vetrace_map_builder",
     "vetrace_net",
+    "vetrace_particles",
     "vetrace_pathfinding",
     "vetrace_physics",
     "vetrace_player",
