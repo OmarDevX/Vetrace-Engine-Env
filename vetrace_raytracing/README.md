@@ -39,7 +39,8 @@ cargo run --release -p vetrace_raytracing --example gltf_viewer -- \
 
 The arrow keys move the sun. The top of `examples/gltf_viewer.rs` lists the rest.
 
-`--example sprites` shows trees, smoke and a fire made of `Sprite3D`s.
+`--example sprites` shows trees, smoke and a fire made of `Sprite3D`s, and
+`--example particles` a campfire, sparks and explosions.
 
 ## Requirements
 
@@ -227,8 +228,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 - **glTF glass and lamps** are imported: transmission, index of refraction, emissive
   strength, and texture transforms. A model counts as solid glass when its material
   has a volume thickness or its shape is closed, and as a thin pane otherwise.
-- **`Sprite3D`** is traced as a textured quad that lights, shadows and reflects like
-  anything else. Outside reference mode, soft (`Blend`) sprites such as smoke are
+- **`Sprite3D`** and particles are traced as textured quads that light, shadow and
+  reflect like anything else, except that soft glowing ones cast no shadow. Outside reference mode, soft (`Blend`) sprites such as smoke are
   drawn over the traced image by the normal renderer instead, because tracing them
   leaves grain. Shadows, reflections and the light they give off stay traced.
 - **Custom shader objects** are still rasterized on top of the traced image.
@@ -240,7 +241,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 
 - In reference mode the image is noisy while anything moves and sharpens once it
   stops. Denoised mode trades that noise for some blur and lag; see below.
-- Billboards turn towards the main camera, so a mirror can show one from the side.
+- Billboards and particles turn towards the main camera, so a mirror can show one
+  from the side. The light they give off does not depend on where the camera is.
 - The toon shading settings are ignored.
 - The flat ambient light of the normal renderer is replaced by light from the sky or
   background colour, so scenes with a dark background come out darker. Raise

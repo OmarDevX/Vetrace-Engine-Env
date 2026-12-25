@@ -57,7 +57,7 @@ impl WgpuRenderer {
     /// changes and written only when its values do.
     fn shadow_material(&mut self, object: &RenderObject, uniform: CustomShaderUniform, shadow_frame: u64) -> wgpu::BindGroup {
         let base_color_view = self.material_texture_view(object.material.base_color_texture, true, MaterialTextureFallback::White).clone();
-        if let Some(entry) = self.shadows.shadow_material_cache.get_mut(&object.entity.0) {
+        if let Some(entry) = self.shadows.shadow_material_cache.get_mut(&object.cache_id()) {
             if entry.base_color_view == base_color_view {
                 if bytemuck::bytes_of(&entry.uniform) != bytemuck::bytes_of(&uniform) {
                     self.core.queue.write_buffer(&entry.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -81,7 +81,7 @@ impl WgpuRenderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.scene.texture_sampler) },
             ],
         });
-        self.shadows.shadow_material_cache.insert(object.entity.0, CachedShadowMaterial {
+        self.shadows.shadow_material_cache.insert(object.cache_id(), CachedShadowMaterial {
             uniform, uniform_buffer, base_color_view, bind_group: bind_group.clone(), last_used_frame: shadow_frame,
         });
         bind_group

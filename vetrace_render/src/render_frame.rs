@@ -166,6 +166,8 @@ pub struct RenderObject {
     pub skin: Option<RenderSkin>,
     /// Set when the object is the quad of a `Sprite3D`.
     pub sprite: Option<RenderSpriteQuad>,
+    /// Set when the object is a `SpriteBatch3D`.
+    pub sprite_batch: Option<RenderSpriteBatch>,
     pub geometry_revision: u64,
     pub render_layers: u32,
     pub(crate) baked_lightmap: Option<crate::baked_lighting::RenderBakedLightmap>,
@@ -180,6 +182,27 @@ pub struct RenderSpriteQuad {
     /// Texture coordinates of its bottom right corner.
     pub uv_max: Vec2,
     pub billboard: bool,
+}
+
+/// The sprites of a `SpriteBatch3D` and how to turn them towards the camera.
+/// The object's transform only moves them to their common center.
+#[derive(Clone, Debug)]
+pub struct RenderSpriteBatch {
+    pub sprites: std::sync::Arc<Vec<BatchedSprite>>,
+    /// Texture coordinates of the picture's top left and bottom right corner.
+    pub uv_min: Vec2,
+    pub uv_max: Vec2,
+    pub camera_position: Vec3,
+    /// Turns +X, +Y and +Z to the camera's right, up, and back towards it.
+    pub camera_rotation: Quat,
+}
+
+impl RenderObject {
+    /// Tells apart the objects of one entity, which may have a mesh and a
+    /// sprite batch, wherever something is cached per object.
+    pub(crate) fn cache_id(&self) -> u64 {
+        self.entity.0 ^ if self.sprite_batch.is_some() { 0x7061_7274_6963_6c65 } else { 0 }
+    }
 }
 
 /// A `Sprite3D` as authored. `RenderFrame::objects` holds its quad as well, for

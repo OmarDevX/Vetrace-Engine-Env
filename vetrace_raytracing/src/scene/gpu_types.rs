@@ -9,6 +9,8 @@ pub(crate) const FLAG_GLASS: u32 = 2;
 pub(crate) const FLAG_THIN: u32 = 4;
 pub(crate) const FLAG_ALPHA_MASK: u32 = 8;
 pub(crate) const FLAG_ALPHA_BLEND: u32 = 16;
+pub(crate) const FLAG_BILLBOARD: u32 = 32;
+pub(crate) const FLAG_TINTED_GLOW: u32 = 64;
 
 pub(crate) const LIGHT_DIRECTIONAL: u32 = 0;
 pub(crate) const LIGHT_POINT: u32 = 1;

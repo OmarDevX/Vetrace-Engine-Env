@@ -48,6 +48,7 @@ impl WgpuRenderer {
                 shadow_info.evsm_exponent,
             );
             uniform.set_model(object_model_matrix(pending.object));
+            if pending.object.sprite_batch.is_some() { uniform.tint_emission(); }
 
             let indirect_enabled = !matches!(
                 frame.post_processing.gi_mode,
@@ -98,7 +99,7 @@ impl WgpuRenderer {
             let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, scene_frame);
             let signature = scene_draw_signature(&pending, 0);
             let draw = self.prepare_draw(
-                scene_cache_key(pending.object.entity.0, 0),
+                scene_cache_key(pending.object.cache_id(), 0),
                 signature,
                 buffers,
                 uniform,
@@ -160,7 +161,7 @@ impl WgpuRenderer {
                             );
                             outline_draws.push(PreparedOutlineDraw {
                                 mask: self.prepare_draw(
-                                    scene_cache_key(pending.object.entity.0, 1),
+                                    scene_cache_key(pending.object.cache_id(), 1),
                                     mask_signature,
                                     mask_buffers,
                                     mask_uniform,
@@ -173,7 +174,7 @@ impl WgpuRenderer {
                                     scene_frame,
                                 ),
                                 outline: self.prepare_draw(
-                                    scene_cache_key(pending.object.entity.0, 2),
+                                    scene_cache_key(pending.object.cache_id(), 2),
                                     outline_signature,
                                     outline_buffers,
                                     outline_uniform,

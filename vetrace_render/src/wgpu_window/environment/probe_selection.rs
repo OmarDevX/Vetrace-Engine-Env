@@ -45,7 +45,7 @@ impl WgpuRenderer {
         }
         candidates.sort_by(reflection_probe_candidate_cmp);
 
-        let cache_key = pending.object.entity.0;
+        let cache_key = pending.object.cache_id();
         let previous = self
             .environment
             .reflection_probe_selection_cache

@@ -132,7 +132,9 @@ pub(super) fn reflection_scene_signatures(
         reflection_hash_mix(&mut global, light.intensity.to_bits() as u64);
         reflection_hash_mix(&mut global, light.shadow_mode as u64);
     }
-    for light in point_lights {
+    // An emissive proxy changes with its object's material, which counts below,
+    // or flickers with particles, which must not recapture every probe.
+    for light in point_lights.iter().filter(|light| !light.emissive_proxy) {
         reflection_hash_vec3(&mut global, light.position);
         reflection_hash_vec3(&mut global, light.color);
         reflection_hash_mix(&mut global, light.intensity.to_bits() as u64);
@@ -151,7 +153,8 @@ pub(super) fn reflection_scene_signatures(
     }
 
     let mut layers = [0xcbf29ce484222325_u64; 32];
-    for object in objects {
+    // Nor must particles themselves, which change every frame.
+    for object in objects.iter().filter(|object| object.sprite_batch.is_none()) {
         let signature = reflection_object_signature(object, assets);
         for (bit, layer_signature) in layers.iter_mut().enumerate() {
             if object.render_layers & (1_u32 << bit) != 0 {

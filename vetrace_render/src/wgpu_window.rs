@@ -43,7 +43,7 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 #[cfg(feature = "wgpu_window")]
 use winit::window::{CursorGrabMode, Window, WindowBuilder, WindowId};
 
-use crate::backend::{RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
+use crate::backend::{RenderSpriteBatch, RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
 use crate::components::{
     AlphaMode, CustomShaderCullMode, CustomShaderDepthCompare, CustomShaderMaterial,
     CustomShaderReflectionCaptureMode, CustomShaderRenderBucket, Material, PrimitiveShape, ShadowMode, Shape,

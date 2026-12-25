@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn push_emissive_point_lights(
     emitter: &EmissiveLightEmitter,
-    material: &Material,
+    emissive: Vec3,
     transform: &GlobalTransform,
     point_lights: &mut Vec<RenderPointLight>,
 ) {
@@ -10,7 +10,7 @@ pub(super) fn push_emissive_point_lights(
         return;
     }
 
-    let emissive = material.emissive.max(Vec3::ZERO);
+    let emissive = emissive.max(Vec3::ZERO);
     let peak = emissive.x.max(emissive.y).max(emissive.z);
     if peak <= 1.0e-4 {
         return;

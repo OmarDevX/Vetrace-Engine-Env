@@ -75,7 +75,7 @@ impl Sprite3D {
 }
 
 /// Rotation whose +X, +Y and +Z point to the right, up, and back at the camera.
-fn camera_rotation(camera: &Camera) -> Option<Quat> {
+pub(crate) fn camera_rotation(camera: &Camera) -> Option<Quat> {
     let back = (camera.position - camera.target).try_normalize()?;
     let right = camera.up.cross(back).try_normalize().unwrap_or_else(|| back.any_orthonormal_vector());
     Some(Quat::from_mat3(&Mat3::from_cols(right, back.cross(right), back)))

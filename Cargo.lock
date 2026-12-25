@@ -3758,6 +3758,7 @@ dependencies = [
  "vetrace_editor",
  "vetrace_lua_tools",
  "vetrace_net",
+ "vetrace_particles",
  "vetrace_physics",
  "vetrace_primitives",
  "vetrace_profiler",
@@ -3801,6 +3802,18 @@ dependencies = [
  "serde",
  "serde_json",
  "vetrace_core",
+]
+
+[[package]]
+name = "vetrace_particles"
+version = "0.1.0"
+dependencies = [
+ "glam 0.24.2",
+ "rayon",
+ "serde",
+ "serde_json",
+ "vetrace_core",
+ "vetrace_render",
 ]
 
 [[package]]
@@ -3874,6 +3887,7 @@ dependencies = [
  "serde",
  "uuid",
  "vetrace_core",
+ "vetrace_particles",
  "vetrace_profiler",
  "vetrace_render",
 ]
@@ -3915,6 +3929,7 @@ dependencies = [
  "vetrace_audio",
  "vetrace_core",
  "vetrace_net",
+ "vetrace_particles",
  "vetrace_physics",
  "vetrace_project",
  "vetrace_render",

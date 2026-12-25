@@ -25,6 +25,7 @@ const KIND_TRIANGLE: u32 = 1u;
 // TLAS masks. Custom-shader objects are rasterized over the traced image, so
 // camera rays skip them while shadows and bounces still see their fallback.
 const MASK_CAMERA: u32 = 0x1u;
+const MASK_SHADOWS: u32 = 0x4u;
 const MASK_ALL: u32 = 0xffu;
 
 const FLAG_DOUBLE_SIDED: u32 = 1u;
@@ -32,6 +33,10 @@ const FLAG_GLASS: u32 = 2u;
 const FLAG_THIN: u32 = 4u;
 const FLAG_ALPHA_MASK: u32 = 8u;
 const FLAG_ALPHA_BLEND: u32 = 16u;
+// Turned towards the camera, which its light must not depend on.
+const FLAG_BILLBOARD: u32 = 32u;
+// Vertex colors tint the emission as well.
+const FLAG_TINTED_GLOW: u32 = 64u;
 
 const LIGHT_DIRECTIONAL: u32 = 0u;
 const LIGHT_POINT: u32 = 1u;
@@ -354,7 +359,7 @@ fn note_mover(instance: u32) {
 fn visibility(origin: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f32> {
     var transmitted = vec3<f32>(1.0);
     var query: ray_query;
-    rayQueryInitialize(&query, scene, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, MASK_ALL, 0.0, distance, origin, direction));
+    rayQueryInitialize(&query, scene, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, MASK_SHADOWS, 0.0, distance, origin, direction));
     while (rayQueryProceed(&query)) {
         let candidate = rayQueryGetCandidateIntersection(&query);
         if (candidate.kind != KIND_TRIANGLE) { continue; }
@@ -436,8 +441,8 @@ fn load_surface(hit: Hit, direction: vec3<f32>, lod: f32) -> Surface {
         - w.z * min(0.0, dot(d2, n2 * side)) * n2 * side;
 
     let uv = (a.uv * w.x + b.uv * w.y + c.uv * w.z) * instance.uv_scale;
-    var base = instance.base_color
-        * (unpack4x8unorm(a.color).rgb * w.x + unpack4x8unorm(b.color).rgb * w.y + unpack4x8unorm(c.color).rgb * w.z);
+    let vertex_color = unpack4x8unorm(a.color).rgb * w.x + unpack4x8unorm(b.color).rgb * w.y + unpack4x8unorm(c.color).rgb * w.z;
+    var base = instance.base_color * vertex_color;
     if (instance.base_texture >= 0) {
         base *= sample_material_texture(instance.base_texture, uv, lod).rgb;
     }
@@ -449,6 +454,7 @@ fn load_surface(hit: Hit, direction: vec3<f32>, lod: f32) -> Surface {
         metallic *= mr.b;
     }
     var emissive = instance.emissive;
+    if ((instance.flags & FLAG_TINTED_GLOW) != 0u) { emissive *= vertex_color; }
     if (instance.emissive_texture >= 0) {
         emissive *= sample_material_texture(instance.emissive_texture, uv, lod).rgb;
     }
@@ -735,14 +741,19 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let distance = sqrt(distance2);
     if (distance < 1.0e-5) { return Direct(); }
     let l = to_light / distance;
-    let cos_light = dot(normalize(cross(light.e1, light.e2)), -l);
+    var cos_light = dot(normalize(cross(light.e1, light.e2)), -l);
+    if ((instance.flags & FLAG_BILLBOARD) != 0u) { cos_light = 1.0; }
     if (cos_light <= 0.0 && (instance.flags & FLAG_DOUBLE_SIDED) == 0u) { return Direct(); }
     let bsdf = evaluate_bsdf(surface, v, l);
     if (max_component(bsdf.value) <= 0.0) { return Direct(); }
 
     var emitted = instance.emissive;
+    let tri = triangle_indices(instance, light.primitive);
+    if ((instance.flags & FLAG_TINTED_GLOW) != 0u) {
+        // One color per sprite.
+        emitted *= unpack4x8unorm(vertices[tri.x].color).rgb;
+    }
     if (instance.emissive_texture >= 0) {
-        let tri = triangle_indices(instance, light.primitive);
         let uv = vertices[tri.x].uv * (1.0 - u.x - u.y) + vertices[tri.y].uv * u.x + vertices[tri.z].uv * u.y;
         emitted *= sample_material_texture(instance.emissive_texture, uv * instance.uv_scale, 0.0).rgb;
     }
@@ -869,7 +880,8 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             if (specular_bounce) {
                 weight = select(1.0, 0.0, sampled_through_glass && surface.light_pdf > 0.0);
             } else if (surface.light_pdf > 0.0) {
-                let cosine = max(abs(dot(surface.geometric_normal, v)), 1.0e-6);
+                var cosine = max(abs(dot(surface.geometric_normal, v)), 1.0e-6);
+                if ((surface.flags & FLAG_BILLBOARD) != 0u) { cosine = 1.0; }
                 weight = power_heuristic(bsdf_pdf, surface.light_pdf * hit.t * hit.t / cosine);
             }
             let emitted = clamp_radiance(throughput * surface.emissive * weight, bounce);

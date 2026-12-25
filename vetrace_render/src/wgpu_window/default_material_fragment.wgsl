@@ -200,7 +200,9 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let occlusion = mix(1.0, select(surface_bake.r, surface_bake.a, has_surface_bake), occlusion_strength);
 
     let base_color = clamp(vetrace_custom.color_a.rgb * input.color.rgb * base_tex.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * health;
-    let emissive = max(vetrace_custom.color_b.rgb * emissive_tex, vec3<f32>(0.0));
+    // `color_b.a` is 1 where the vertex colors tint the emission too.
+    let emissive_tint = mix(vec3<f32>(1.0), input.color.rgb, vetrace_custom.color_b.a);
+    let emissive = max(vetrace_custom.color_b.rgb * emissive_tex * emissive_tint, vec3<f32>(0.0));
     var n = normal_from_map(input);
     if (!input.front_facing) {
         n = -n;

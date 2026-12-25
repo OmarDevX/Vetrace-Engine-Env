@@ -16,6 +16,7 @@ vetrace_scripting_lua = { path = "../vetrace_scripting_lua", optional = true }
 vetrace_script_editor = { path = "../vetrace_script_editor", optional = true }
 vetrace_lua_tools = { path = "../vetrace_lua_tools", optional = true }
 vetrace_net = { path = "../vetrace_net", optional = true }
+vetrace_particles = { path = "../vetrace_particles", optional = true }
 vetrace_ui = { path = "../vetrace_ui", optional = true }
 vetrace_animation = { path = "../vetrace_animation", optional = true }
 vetrace_audio = { path = "../vetrace_audio", optional = true }
@@ -45,11 +46,12 @@ prefab = ["scene"]
 lua = ["dep:vetrace_scripting_lua"]
 script_tools = ["dep:vetrace_script_editor", "dep:vetrace_lua_tools"]
 net = ["dep:vetrace_net"]
+particles = ["render", "dep:vetrace_particles"]
 ui = ["dep:vetrace_ui"]
 animation = ["dep:vetrace_animation"]
 audio = ["dep:vetrace_audio"]
 editor = ["render", "dep:vetrace_editor"]
-full = ["asset", "build", "render", "render_2d", "physics", "physics_2d", "lua", "script_tools", "net", "ui", "animation", "audio", "editor", "primitives", "scene", "prefab"]
+full = ["asset", "build", "render", "render_2d", "physics", "physics_2d", "lua", "script_tools", "net", "particles", "ui", "animation", "audio", "editor", "primitives", "scene", "prefab"]
 full_window = ["full", "render_window"]
 
 [dev-dependencies]

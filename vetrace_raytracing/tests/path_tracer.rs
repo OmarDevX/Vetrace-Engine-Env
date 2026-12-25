@@ -878,3 +878,72 @@ fn soft_sprites_are_left_to_the_rasterizer_in_real_time_modes() {
     let seen = mean(&harness.render(&scene, &raw(4), 16, 1));
     assert!(seen > empty * 3.0, "the mirror shows {seen}, and {empty} without the fire");
 }
+
+fn add_batch(scene: &mut Scene, material: Material, sprites: &[(Vec3, f32, [f32; 4])]) {
+    let mut batch = SpriteBatch3D::default();
+    batch.sprites_mut().extend(sprites.iter().map(|&(position, size, color)| BatchedSprite {
+        position,
+        size,
+        color: color.into(),
+        ..BatchedSprite::HIDDEN
+    }));
+    scene.engine.spawn_actor("batch").with(Transform::default()).with(material).with(batch).build();
+}
+
+fn glow(strength: f32) -> Material { Material { base_color: Vec3::ZERO, emissive: Vec3::splat(strength), ..Material::default() } }
+
+#[test]
+fn every_sprite_of_a_batch_glows_in_its_own_color() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 2.0 * 0.25_f32.atan().to_degrees());
+    let (left, right) = (Vec3::new(-0.5, 0.0, 0.0), Vec3::new(0.5, 0.0, 0.0));
+    add_batch(&mut scene, glow(1.0), &[(left, 1.0, [1.0, 0.0, 0.0, 1.0]), (right, 1.0, [0.0, 1.0, 0.0, 1.0])]);
+    let image = harness.render(&scene, &exact(0), 8, 16);
+    assert!(image[3 * 8 + 1].abs_diff_eq(Vec3::X, 0.02), "{}", image[3 * 8 + 1]);
+    assert!(image[3 * 8 + 6].abs_diff_eq(Vec3::Y, 0.02), "{}", image[3 * 8 + 6]);
+}
+
+#[test]
+fn particle_light_does_not_depend_on_where_the_camera_is() {
+    let Some(mut harness) = Harness::new() else { return };
+    // The same spot of floor, seen level and from above. How much a floor
+    // reflects depends on the view, so a point light is the measure.
+    let place = Vec3::new(1.5, 1.0, 0.0);
+    let mut lit = |camera: Vec3, particle: bool| {
+        let mut scene = Scene::new(0.0, camera, Vec3::ZERO, 2.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(1.0));
+        if particle {
+            add_batch(&mut scene, glow(20.0), &[(place, 0.3, [1.0, 0.5, 0.0, 1.0])]);
+        } else {
+            let lamp = PointLight { intensity: 1.0, ..PointLight::default() };
+            scene.engine.spawn_actor("lamp").with(Transform { translation: place, ..Transform::default() }).with(lamp).build();
+        }
+        let image = harness.render(&scene, &exact(1), 16, 64);
+        image.iter().sum::<Vec3>() / image.len() as f32
+    };
+    let [level, above] = [Vec3::new(0.0, 0.4, 5.0), Vec3::new(0.0, 5.0, 0.1)].map(|camera| {
+        let (particle, lamp) = (lit(camera, true), lit(camera, false));
+        assert!(particle.x > 0.01 && lamp.x > 0.01, "{particle} {lamp}");
+        assert_close(particle.y, particle.x * 0.5, 0.02, "tinted by the particle");
+        particle.x / lamp.x
+    });
+    assert_close(level, above, 0.03, "light on the floor");
+}
+
+#[test]
+fn smoke_casts_a_shadow_and_flames_do_not() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut lit = |material: Material| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 1.0, 3.0), Vec3::ZERO, 2.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(1.0));
+        let direction = Vec3::new(0.0, -1.0, -1.0);
+        let sun = DirectionalLight { direction, intensity: 3.0, shadow_mode: ShadowMode::Hard, ..DirectionalLight::default() };
+        scene.engine.spawn_actor("sun").with(Transform::default()).with(sun).build();
+        add_batch(&mut scene, material, &[(Vec3::new(0.0, 1.5, 1.5), 1.5, [1.0, 1.0, 1.0, 0.75])]);
+        mean(&harness.render(&scene, &exact(1), 16, 64))
+    };
+    let flame = lit(glow(1.0e-3));
+    let smoke = lit(Material { base_color: Vec3::ZERO, ..Material::default() });
+    assert!(flame > 0.1, "{flame}");
+    assert_close(smoke, flame * 0.25, 0.05, "sunlight through smoke that is three quarters opaque");
+}

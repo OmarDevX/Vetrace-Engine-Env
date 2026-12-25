@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use vetrace_core::backends::RenderBackend;
 use vetrace_core::components::builtins::{GlobalTransform, Name, Transform};
 use vetrace_core::engine::Engine;
@@ -9,7 +9,7 @@ use vetrace_core::{DebugTextOverlayPanel, Entity, InputState};
 use vetrace_profiler::{ProfilerReport, ProfilerUiSettings};
 
 use crate::baked_lighting::render_baked_lighting_for_object;
-use crate::components::{AlphaMode, Atmosphere, Bloom, CubemapHandle, BakedLightmapReceiver, BakedLightProbeReceiver, CustomShaderMaterial, DirectionalLight, EmissiveLightEmitter, Material, MeshHandle, ObjMesh, Outline, PointLight, PostProcessing, PrimitiveShape, ReflectionProbe, ReflectionProbeCaptureMode, ReflectionProbeCustomMaterialCaptureMode, ReflectionProbeInvalidationMode, ReflectionProbeParallaxMode, Renderable, RenderLayers, RenderTextureCamera, ScreenSpaceRect, ShadowMode, Shape, SpotLight, Sprite3D, VolumetricFog, ALL_RENDER_LAYERS};
+use crate::components::{AlphaMode, BatchedSprite, SpriteBatch3D, Atmosphere, Bloom, CubemapHandle, BakedLightmapReceiver, BakedLightProbeReceiver, CustomShaderMaterial, DirectionalLight, EmissiveLightEmitter, Material, MeshHandle, ObjMesh, Outline, PointLight, PostProcessing, PrimitiveShape, ReflectionProbe, ReflectionProbeCaptureMode, ReflectionProbeCustomMaterialCaptureMode, ReflectionProbeInvalidationMode, ReflectionProbeParallaxMode, Renderable, RenderLayers, RenderTextureCamera, ScreenSpaceRect, ShadowMode, Shape, SpotLight, Sprite3D, VolumetricFog, ALL_RENDER_LAYERS};
 #[cfg(feature = "render_2d")]
 use crate::components::{CanvasItem2D, Sprite2D};
 use crate::resources::{BakedLightingScene, Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayInputSnapshot, EguiOverlayKeyEvent, EguiOverlayKeyboardInputSnapshot, EguiOverlayPanel, EnvironmentCubemap, RenderAssets, RenderSettings, RenderStats, ScreenSpaceOutlines, ScreenSpaceReflections};

@@ -34,7 +34,7 @@ struct CachedCpuGeometry {
 type PoseKey = (u64, Option<u64>, u64);
 
 fn pose_key(object: &RenderObject) -> PoseKey {
-    (object.entity.0, object.mesh.map(|mesh| mesh.0), object.geometry_revision)
+    (object.cache_id(), object.mesh.map(|mesh| mesh.0), object.geometry_revision)
 }
 
 #[derive(Default)]
@@ -97,8 +97,8 @@ fn build_cpu_geometry(object: &RenderObject, assets: Option<&RenderAssets>) -> O
 }
 
 impl WgpuRenderer {
-    /// Poses every skinned mesh of the frame on all CPU cores, keeping those
-    /// whose pose has not changed. Everything that draws them afterwards, in
+    /// Poses every skinned mesh and turns every sprite batch of the frame on all
+    /// CPU cores, keeping those whose pose has not changed. Everything that draws them afterwards, in
     /// any view and in a scene extension, takes them from here.
     pub(super) fn pose_skinned_geometry(&mut self, objects: &[RenderObject], assets: Option<&RenderAssets>) {
         use rayon::prelude::*;
@@ -111,7 +111,7 @@ impl WgpuRenderer {
             let loaded = object.mesh.is_some_and(|mesh| {
                 assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
             });
-            if object.skin.is_none() || !loaded {
+            if !(object.skin.is_some() && loaded || object.sprite_batch.is_some()) {
                 continue;
             }
             match previous.remove(&pose_key(object)) {
@@ -131,7 +131,8 @@ impl WgpuRenderer {
     pub(super) fn prepare_cpu_geometry(
         &mut self, object: &RenderObject, assets: Option<&RenderAssets>,
     ) -> Option<PreparedCpuGeometry> {
-        if object.skin.is_some() {
+        let posed = object.skin.is_some() || object.sprite_batch.is_some();
+        if posed {
             if let Some(posed) = self.scene.cpu_geometry_cache.posed.get(&pose_key(object)) {
                 return Some(posed.clone());
             }
@@ -140,7 +141,7 @@ impl WgpuRenderer {
         // Skin poses are dynamic. Never freeze them or retain historical CPU
         // copies. A not-yet-loaded mesh may temporarily generate a primitive,
         // so it must not take the authored mesh's cache slot.
-        let cacheable = object.skin.is_none() && object.mesh.is_none_or(|mesh| {
+        let cacheable = !posed && object.mesh.is_none_or(|mesh| {
             assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
         });
         let identity = cacheable.then(|| CpuGeometryKey {
