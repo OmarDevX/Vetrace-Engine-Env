@@ -97,9 +97,9 @@ impl StudioPlugin {
                 self.mark_scene_changed(status);
             }
             #[cfg(feature = "raytracing")]
-            StudioCommand::SetRayTracedView(shown) => {
+            StudioCommand::SetRayTracedView(mode) => {
                 if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
-                    settings.enabled = shown;
+                    settings.set_active_mode(mode);
                 }
             }
             StudioCommand::SpawnLight(kind) => {

@@ -17,6 +17,10 @@ use crate::protocol::{
     ReflectedComponentSnapshot, ReflectedFieldSnapshot, StudioBridge, StudioCommand,
     StudioSnapshot, StudioViewportRect,
 };
+#[cfg(feature = "raytracing")]
+use crate::protocol::RayTracingView;
+#[cfg(feature = "raytracing")]
+use vetrace_raytracing::{DlssSupport, RaytracingMode};
 
 mod bottom_panel;
 mod confirmation;
