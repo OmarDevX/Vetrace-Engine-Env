@@ -59,6 +59,10 @@ pub struct Material {
     pub normal_scale: f32,
     pub occlusion_strength: f32,
     pub is_glass: bool,
+    /// Glass that light passes straight through, for windows modelled as a single
+    /// sheet. Other glass is solid and bends light by `ior`.
+    #[serde(default)]
+    pub thin_glass: bool,
     pub specular_f0: Vec3,
     pub ior: f32,
 }
@@ -89,6 +93,7 @@ impl Default for Material {
             normal_scale: 1.0,
             occlusion_strength: 1.0,
             is_glass: false,
+            thin_glass: false,
             specular_f0: Vec3::ZERO,
             ior: 1.5,
         }

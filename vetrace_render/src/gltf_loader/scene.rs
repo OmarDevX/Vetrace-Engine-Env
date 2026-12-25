@@ -44,7 +44,7 @@ pub fn load_gltf_scene_with_options(
         Vec::new()
     };
     let material_handles = if options.import_materials {
-        import_materials(engine, &document, &texture_handles)
+        import_materials(engine, &document, &buffers, &texture_handles)
     } else {
         Vec::new()
     };

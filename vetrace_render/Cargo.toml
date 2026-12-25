@@ -7,7 +7,7 @@ edition = "2024"
 bytemuck = { version = "1.14", features = ["derive"], optional = true }
 egui = { version = "0.38", optional = true, features = ["monochrome_emoji_fonts"] }
 egui-wgpu = { version = "0.38", optional = true }
-gltf = { version = "1.4", optional = true, features = ["import", "KHR_lights_punctual", "extras"] }
+gltf = { version = "1.4", optional = true, features = ["import", "KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_transmission", "KHR_materials_volume", "KHR_texture_transform", "extras"] }
 anyhow = { workspace = true, optional = true }
 pollster = { version = "0.3", optional = true }
 sdl2 = { version = "0.36", optional = true }

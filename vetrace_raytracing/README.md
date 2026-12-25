@@ -30,6 +30,15 @@ rolling ball and the tumbling box. An overlay
 shows the frame rate and the GPU time of each pass. The top of
 `examples/path_traced_room.rs` lists the remaining keys and flags.
 
+To fly around your own glTF models, name them, each with an optional position:
+
+```bash
+cargo run --release -p vetrace_raytracing --example gltf_viewer -- \
+    Sponza.gltf DamagedHelmet.glb@-1.6,1.45,-0.2 --denoised
+```
+
+The arrow keys move the sun. The top of `examples/gltf_viewer.rs` lists the rest.
+
 ## Requirements
 
 - A GPU and driver with Vulkan ray queries (`VK_KHR_ray_query`), such as an RTX
@@ -211,7 +220,11 @@ sky cubemaps, fog, exposure, and tone mapping.
 - **Lights follow their `shadow_mode`**, and `ShadowMode::None` is the default. Point
   and spot lights set to `Hard` or `Soft` cast traced shadows here even though the
   normal renderer only shadows directional lights.
-- **`Material::is_glass`** refracts using `ior`. A `Plane` or `Quad` is a thin pane.
+- **`Material::is_glass`** refracts using `ior`. A `Plane`, a `Quad`, or a mesh whose
+  material sets `thin_glass` is a thin pane, which does not bend what is behind it.
+- **glTF glass and lamps** are imported: transmission, index of refraction, emissive
+  strength, and texture transforms. A model counts as solid glass when its material
+  has a volume thickness or its shape is closed, and as a thin pane otherwise.
 - **Custom shader objects** are still rasterized on top of the traced image.
   Reflections and shadows see their standard `Material`.
 - **Baked lighting, reflection probes, and ambient occlusion** are not used,
@@ -229,6 +242,12 @@ sky cubemaps, fog, exposure, and tone mapping.
   cubemap is noisy. Use a `DirectionalLight` for the sun.
 - Focused light (caustics) from point and directional lights through glass is
   approximated by tinted shadows.
+
+- glTF transmission textures are not read, and a material is either glass or not:
+  from a `transmissionFactor` of 0.5 it is. Clearcoat, sheen, iridescence and the
+  colour that thick glass absorbs (`attenuationColor`) are ignored.
+- All textures of a glTF material share the placement of its first texture. The
+  loader prints a warning when its colour, roughness and emission textures disagree.
 
 ## Layout
 

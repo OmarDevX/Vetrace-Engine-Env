@@ -357,6 +357,22 @@ fn clear_glass_neither_adds_nor_loses_light() {
 }
 
 #[test]
+fn thin_glass_does_not_bend_what_is_behind_it() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut seen_through = |thin_glass| {
+        let side = Vec3::X * 0.6;
+        let mut scene = Scene::new(0.0, side + Vec3::Z * 4.0, side, 0.5);
+        let glass = Material { base_color: Vec3::ONE, is_glass: true, thin_glass, roughness: 0.0, ..Material::default() };
+        scene.add(PrimitiveShape::Sphere, Vec3::splat(2.0), Vec3::ZERO, Quat::IDENTITY, glass);
+        let lamp = Material { emissive: Vec3::ONE, base_color: Vec3::ZERO, ..Material::default() };
+        scene.add(PrimitiveShape::Cube, Vec3::splat(0.4), side - Vec3::Z * 3.0, Quat::IDENTITY, lamp);
+        mean(&harness.render(&scene, &exact(8), 8, 256))
+    };
+    assert!(seen_through(true) > 0.75, "a lamp straight behind thin glass should stay in sight");
+    assert!(seen_through(false) < 0.05, "a solid ball should bend the view past the lamp");
+}
+
+#[test]
 fn transparent_and_cutout_materials_let_light_through() {
     let Some(mut harness) = Harness::new() else { return };
     let half = Material { alpha: 0.25, alpha_mode: AlphaMode::Blend, base_color: Vec3::ZERO, metallic: 1.0, ..Material::default() };
