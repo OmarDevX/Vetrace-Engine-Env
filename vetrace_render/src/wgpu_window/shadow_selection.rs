@@ -352,6 +352,8 @@ pub(super) fn pipeline_signature(pipeline: &PipelineKind) -> u64 {
         PipelineKind::Soft => 8,
         PipelineKind::Additive => 9,
         PipelineKind::AdditiveDoubleSided => 10,
+        PipelineKind::Sprites => 11,
+        PipelineKind::AdditiveSprites => 12,
     }
 }
 

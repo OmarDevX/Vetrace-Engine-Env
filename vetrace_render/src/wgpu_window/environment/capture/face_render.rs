@@ -134,6 +134,8 @@ impl WgpuRenderer {
                 let Some(pipeline) = self.pipelines.custom_capture_pipelines.get(key) else { return; };
                 pipeline
             }
+            // Captures draw sprites as ordinary triangles.
+            PipelineKind::Sprites | PipelineKind::AdditiveSprites => return,
             PipelineKind::OutlineMask | PipelineKind::OutlineOverlay => return,
         };
         pass.set_pipeline(pipeline);

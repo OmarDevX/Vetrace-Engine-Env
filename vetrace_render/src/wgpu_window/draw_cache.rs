@@ -13,6 +13,8 @@ impl WgpuRenderer {
             PipelineKind::Soft => pass.set_pipeline(&self.pipelines.soft_pipelines.soft),
             PipelineKind::Additive => pass.set_pipeline(&self.pipelines.soft_pipelines.additive),
             PipelineKind::AdditiveDoubleSided => pass.set_pipeline(&self.pipelines.soft_pipelines.additive_double_sided),
+            PipelineKind::Sprites => pass.set_pipeline(&self.pipelines.soft_pipelines.sprites),
+            PipelineKind::AdditiveSprites => pass.set_pipeline(&self.pipelines.soft_pipelines.additive_sprites),
             PipelineKind::Custom { key, .. } => {
                 let pipeline = self.pipelines.custom_pipelines.get(key).unwrap_or(&self.pipelines.default_pipeline);
                 pass.set_pipeline(pipeline);
@@ -117,6 +119,7 @@ impl WgpuRenderer {
                     material_bind_group: entry.material_bind_group.clone(),
                     vertex_count: buffers.vertex_count,
                     index_count: buffers.index_count,
+                    instance_count: buffers.instance_count,
                     pipeline,
                     sort_depth,
                 };
@@ -176,6 +179,7 @@ impl WgpuRenderer {
             material_bind_group,
             vertex_count: buffers.vertex_count,
             index_count: buffers.index_count,
+            instance_count: buffers.instance_count,
             pipeline,
             sort_depth,
         }

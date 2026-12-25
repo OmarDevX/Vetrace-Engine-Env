@@ -100,7 +100,10 @@ impl WgpuRenderer {
     /// Poses every skinned mesh and turns every sprite batch of the frame on all
     /// CPU cores, keeping those whose pose has not changed. Everything that draws them afterwards, in
     /// any view and in a scene extension, takes them from here.
-    pub(super) fn pose_skinned_geometry(&mut self, objects: &[RenderObject], assets: Option<&RenderAssets>) {
+    ///
+    /// Particle sprites that the GPU builds itself only need this for a scene
+    /// extension, if the scene is `traced` by one.
+    pub(super) fn pose_skinned_geometry(&mut self, objects: &[RenderObject], assets: Option<&RenderAssets>, traced: bool) {
         use rayon::prelude::*;
         profile_scope!("geometry.pose");
         let mut previous = std::mem::take(&mut self.scene.cpu_geometry_cache.posed);
@@ -111,7 +114,8 @@ impl WgpuRenderer {
             let loaded = object.mesh.is_some_and(|mesh| {
                 assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
             });
-            if !(object.skin.is_some() && loaded || object.particle_batch.is_some()) {
+            let particles = object.particle_batch.is_some() && (traced || !draws_as_sprites(object));
+            if !(object.skin.is_some() && loaded || particles) {
                 continue;
             }
             match previous.remove(&pose_key(object)) {
@@ -185,6 +189,7 @@ impl WgpuRenderer {
                     index_buffer: entry.index_buffer.clone(),
                     vertex_count: entry.vertex_count,
                     index_count: entry.index_count,
+                    instance_count: 1,
                 };
             }
         }
@@ -207,6 +212,7 @@ impl WgpuRenderer {
             index_buffer: index_buffer.clone(),
             vertex_count: geometry.vertices.len() as u32,
             index_count: geometry.indices.as_ref().map(|indices| indices.len() as u32).unwrap_or(0),
+            instance_count: 1,
         };
         self.scene.geometry_buffer_cache.insert(
             key,
@@ -229,6 +235,7 @@ impl WgpuRenderer {
         let keep_after = frame_index.saturating_sub(600);
         self.scene.geometry_buffer_cache.retain(|_, entry| entry.last_used_frame >= keep_after);
         self.scene.cpu_geometry_cache.evict(frame_index);
+        self.scene.sprite_cache.retain(|_, entry| entry.last_used_frame >= frame_index.saturating_sub(120));
     }
 
     pub(super) fn evict_old_shadow_cache_entries(&mut self, frame_index: u64) {

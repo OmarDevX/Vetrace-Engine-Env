@@ -155,15 +155,19 @@ return {
 
 ## Speed
 
-All particles of an emitter are one object with one draw call, and large emitters use
-all CPU cores. Simulating and preparing 10,000 plain sprites takes about a
-millisecond on two cores, and 100,000 take ten to twenty. A few emitters with
-thousands of particles are cheaper than thousands of emitters.
+All particles of an emitter are one object with one draw call. The CPU simulates them,
+on all cores if there are many, and the graphics card builds the sprites. 10,000
+sprites take less than a millisecond of CPU time on two cores, and 100,000 take five to
+ten. A few emitters with thousands of particles are cheaper than thousands of emitters.
+
+Trails, meshes, custom shaders, `Mask` materials and path tracing need real triangles
+for every particle, which costs several times as much.
 
 Collision costs a ray per particle and step, and a mesh costs as much as it has
 vertices, for every copy. Large smoke puffs that overlap cost the graphics card more
 than their number suggests. `--many 50000` adds that many particles to the example,
-to try it on your computer.
+to try it on your computer, and `--profile` prints where the time goes if you build
+with `--features profiler`.
 
 ## Limits
 

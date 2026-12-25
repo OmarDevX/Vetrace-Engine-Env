@@ -62,6 +62,8 @@ pub(super) fn create_object_pipeline_from_modules(
         vertex,
         fragment,
         entry_point: "fs_main",
+        vertices: GpuVertex::layout(),
+        topology: wgpu::PrimitiveTopology::TriangleList,
         label,
         depth_write,
         depth_compare,
@@ -77,6 +79,8 @@ struct ObjectPipeline<'a> {
     vertex: &'a wgpu::ShaderModule,
     fragment: &'a wgpu::ShaderModule,
     entry_point: &'a str,
+    vertices: wgpu::VertexBufferLayout<'a>,
+    topology: wgpu::PrimitiveTopology,
     label: &'a str,
     depth_write: bool,
     depth_compare: wgpu::CompareFunction,
@@ -86,7 +90,7 @@ struct ObjectPipeline<'a> {
 
 impl ObjectPipeline<'_> {
     fn create(self, device: &wgpu::Device, surface: GpuSurfaceConfig) -> wgpu::RenderPipeline {
-        let Self { bind_group_layouts, vertex, fragment, entry_point, label, depth_write, depth_compare, cull_mode, blend } = self;
+        let Self { bind_group_layouts, vertex, fragment, entry_point, vertices, topology, label, depth_write, depth_compare, cull_mode, blend } = self;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(&format!("{label} layout")),
             bind_group_layouts,
@@ -98,11 +102,11 @@ impl ObjectPipeline<'_> {
             vertex: wgpu::VertexState {
                 module: vertex,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(GpuVertex::layout())],
+                buffers: &[Some(vertices)],
                 compilation_options: Default::default(),
             },
             primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
+                topology,
                 front_face: wgpu::FrontFace::Ccw,
                 cull_mode,
                 ..Default::default()
@@ -139,6 +143,8 @@ pub(crate) struct SoftPipelines {
     pub(super) soft: wgpu::RenderPipeline,
     pub(super) additive: wgpu::RenderPipeline,
     pub(super) additive_double_sided: wgpu::RenderPipeline,
+    pub(super) sprites: wgpu::RenderPipeline,
+    pub(super) additive_sprites: wgpu::RenderPipeline,
 }
 
 impl SoftPipelines {
@@ -163,6 +169,10 @@ impl SoftPipelines {
             }],
         });
         let vertex = create_vertex_module(device);
+        let sprite_vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vetrace particle sprite vertex shader"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(PARTICLE_SPRITE_VERTEX_WGSL)),
+        });
         let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vetrace soft object fragment"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(DEFAULT_FRAGMENT_WGSL)),
@@ -180,12 +190,18 @@ impl SoftPipelines {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let pipeline = |label, cull_mode, blend| {
+        let pipeline = |label, cull_mode, blend, sprites: bool| {
+            let (vertex, vertices, topology) = match sprites {
+                true => (&sprite_vertex, GpuSprite::layout(), wgpu::PrimitiveTopology::TriangleStrip),
+                false => (&vertex, GpuVertex::layout(), wgpu::PrimitiveTopology::TriangleList),
+            };
             ObjectPipeline {
                 bind_group_layouts: &[Some(material_layout), Some(camera_layout), Some(environment_layout), Some(&depth_layout)],
-                vertex: &vertex,
+                vertex,
                 fragment: &fragment,
                 entry_point: "fs_soft",
+                vertices,
+                topology,
                 label,
                 depth_write: false,
                 depth_compare: wgpu::CompareFunction::LessEqual,
@@ -195,9 +211,11 @@ impl SoftPipelines {
             .create(device, surface)
         };
         Self {
-            soft: pipeline("vetrace soft object pipeline", None, wgpu::BlendState::ALPHA_BLENDING),
-            additive: pipeline("vetrace additive object pipeline", Some(wgpu::Face::Back), additive),
-            additive_double_sided: pipeline("vetrace additive double-sided object pipeline", None, additive),
+            soft: pipeline("vetrace soft object pipeline", None, wgpu::BlendState::ALPHA_BLENDING, false),
+            additive: pipeline("vetrace additive object pipeline", Some(wgpu::Face::Back), additive, false),
+            additive_double_sided: pipeline("vetrace additive double-sided object pipeline", None, additive, false),
+            sprites: pipeline("vetrace particle sprite pipeline", None, wgpu::BlendState::ALPHA_BLENDING, true),
+            additive_sprites: pipeline("vetrace additive particle sprite pipeline", None, additive, true),
             depth_layout,
         }
     }

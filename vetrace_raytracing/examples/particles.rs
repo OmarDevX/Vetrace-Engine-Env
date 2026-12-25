@@ -6,7 +6,7 @@
 //! `--show 2` starts with the second scene. `--denoised`, `--dlss` or `--raster`
 //! starts in that view. `--many N` adds an emitter with N particles, and
 //! `--step 0.016` advances every frame by that many seconds, however long it
-//! took.
+//! took. With `--features profiler`, `--profile` prints what takes the time.
 //!
 //! Controls: mouse + W/A/S/D to fly, 1 to 5 switch scenes, E sets off another
 //! effect, R switches between path tracing and the normal renderer, V cycles the
@@ -40,6 +40,7 @@ struct Demo {
     next_event: f32,
     events: u32,
     many: u32,
+    last_frame: Option<Instant>,
     frame_seconds: f32,
 }
 
@@ -264,6 +265,7 @@ impl App for Demo {
         if self.many > 0 {
             let emitter = ParticleEmitter {
                 rate: self.many as f32 / 2.0,
+                prewarm: 2.0,
                 max_particles: self.many,
                 shape: EmitterShape::Box,
                 shape_size: Vec3::new(8.0, 0.1, 5.0),
@@ -278,7 +280,11 @@ impl App for Demo {
     }
 
     fn update(&mut self, engine: &mut Engine, dt: f32) {
-        self.frame_seconds += (dt - self.frame_seconds) * if self.frame_seconds == 0.0 { 1.0 } else { 0.05 };
+        let now = Instant::now();
+        if let Some(last) = self.last_frame.replace(now) {
+            let seconds = (now - last).as_secs_f32();
+            self.frame_seconds += (seconds - self.frame_seconds) * if self.frame_seconds == 0.0 { 1.0 } else { 0.05 };
+        }
         let input = engine.get_resource::<InputState>().cloned().unwrap_or_default();
         if input.was_key_pressed("Escape") || input.quit_requested() { engine.stop(); }
         if let Some(camera) = engine.get_resource_mut::<Camera>() { self.controller.update(&input, camera, dt); }
@@ -428,6 +434,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut demo = Demo::default();
     let mut raytracing = RaytracingSettings { mode: RaytracingMode::Denoised, ..RaytracingSettings::default() };
     let mut step = None;
+    #[cfg(feature = "profiler")]
+    let mut profile = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -439,6 +447,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 demo.scene = scene.clamp(1, SCENES.len()) - 1;
             }
             "--many" => demo.many = args.next().ok_or("--many needs a number")?.parse()?,
+            #[cfg(feature = "profiler")]
+            "--profile" => profile = true,
             "--step" => step = Some(args.next().ok_or("--step needs a number of seconds")?.parse()?),
             other => return Err(format!("unknown option `{other}`").into()),
         }
@@ -449,7 +459,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         cursor_visible: false,
         ..RenderSettings::default()
     };
-    let mut app = AppBuilder::new()
+    let mut app = AppBuilder::new();
+    #[cfg(feature = "profiler")]
+    if profile {
+        use vetrace_profiler::{ProfilerConfig, ProfilerPlugin, ProfilerUiMode};
+        app = app.add_plugin(ProfilerPlugin::new(ProfilerConfig { ui_mode: ProfilerUiMode::Overlay, ..ProfilerConfig::default() }));
+    }
+    let mut app = app
         .insert_resource(settings)
         .add_plugin(RenderPlugin::new())
         .add_plugin(RapierPhysicsPlugin::new())

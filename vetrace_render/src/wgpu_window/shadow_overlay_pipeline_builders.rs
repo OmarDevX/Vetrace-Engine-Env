@@ -99,6 +99,8 @@ pub(super) fn is_transparent_pipeline(pipeline: &PipelineKind) -> bool {
             | PipelineKind::Soft
             | PipelineKind::Additive
             | PipelineKind::AdditiveDoubleSided
+            | PipelineKind::Sprites
+            | PipelineKind::AdditiveSprites
             | PipelineKind::Custom { bucket: CustomShaderRenderBucket::Transparent, .. }
             | PipelineKind::Custom { bucket: CustomShaderRenderBucket::Overlay, .. }
     )
@@ -106,7 +108,14 @@ pub(super) fn is_transparent_pipeline(pipeline: &PipelineKind) -> bool {
 
 /// Whether the pipeline samples the scene's depth, and so cannot write it.
 pub(super) fn reads_scene_depth(pipeline: &PipelineKind) -> bool {
-    matches!(pipeline, PipelineKind::Soft | PipelineKind::Additive | PipelineKind::AdditiveDoubleSided)
+    matches!(
+        pipeline,
+        PipelineKind::Soft
+            | PipelineKind::Additive
+            | PipelineKind::AdditiveDoubleSided
+            | PipelineKind::Sprites
+            | PipelineKind::AdditiveSprites
+    )
 }
 
 pub(super) fn is_overlay_pipeline(pipeline: &PipelineKind) -> bool {

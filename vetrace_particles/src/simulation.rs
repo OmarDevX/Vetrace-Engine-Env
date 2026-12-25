@@ -1,4 +1,6 @@
-use glam::{Affine3A, Quat, Vec3};
+use std::f32::consts::{FRAC_1_PI, FRAC_PI_2};
+
+use glam::{Affine3A, Quat, Vec3, Vec3A, Vec3Swizzles};
 use rayon::prelude::*;
 use vetrace_core::GlobalTransform;
 use vetrace_render::{BatchedParticle, TRAIL_POINTS};
@@ -557,16 +559,27 @@ impl Trails {
 
 fn mean_scale(scale: Vec3) -> f32 { scale.abs().dot(Vec3::ONE) / 3.0 }
 
+/// The sines of three angles to within a thousandth, many times as fast as the
+/// exact ones.
+fn sines(angles: Vec3A) -> Vec3A {
+    let turns = angles * (0.5 * FRAC_1_PI);
+    let turns = turns - turns.round();
+    let parabola = turns * (8.0 - 16.0 * turns.abs());
+    parabola * (0.775 + 0.225 * parabola.abs())
+}
+
 /// Air that flows in eddies from a unit across down to a few tenths. No
 /// component depends on its own axis, so the flow has no sinks for particles to
 /// collect in.
 fn swirl(position: Vec3, time: f32) -> Vec3 {
+    const PHASES: Vec3A = Vec3A::new(0.4, 1.9, 3.1);
+    let position = Vec3A::from(position);
     let eddies = |frequency: f32, speed: f32| {
-        let p = position * frequency - Vec3::Y * time * speed;
-        let wave = |a: f32, b: f32, phase: f32| (a + phase).sin() + (b * 1.7 - phase * 2.0 + time * speed * 0.7).cos();
-        Vec3::new(wave(p.y, p.z, 0.4), wave(p.z, p.x, 1.9), wave(p.x, p.y, 3.1)) * 0.5
+        let p = position * frequency - Vec3A::Y * time * speed;
+        let drift = time * speed * 0.7 + FRAC_PI_2;
+        (sines(p.yzx() + PHASES) + sines(p.zxy() * 1.7 - PHASES * 2.0 + drift)) * 0.5
     };
-    eddies(2.6, 0.9) * 0.5 + eddies(8.3, 3.7) * 0.8
+    (eddies(2.6, 0.9) * 0.5 + eddies(8.3, 3.7) * 0.8).into()
 }
 
 #[cfg(test)]
@@ -925,6 +938,14 @@ mod tests {
             .collect();
         let starts = counts.windows(2).filter(|pair| pair[0] == 0 && pair[1] == 4).count();
         assert_eq!((counts[0], starts), (4, 1), "{counts:?}");
+    }
+
+    #[test]
+    fn the_fast_sines_are_close_enough() {
+        for step in -4000..4000 {
+            let angle = step as f32 * 0.01;
+            assert!((sines(Vec3A::splat(angle)) - angle.sin()).abs().max_element() < 0.0015, "at {angle}");
+        }
     }
 
     #[test]

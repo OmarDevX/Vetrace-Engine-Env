@@ -205,7 +205,7 @@ impl WgpuRenderer {
             pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..draw.index_count, 0, 0..1);
         } else {
-            pass.draw(0..draw.vertex_count, 0..1);
+            pass.draw(0..draw.vertex_count, 0..draw.instance_count);
         }
     }
 

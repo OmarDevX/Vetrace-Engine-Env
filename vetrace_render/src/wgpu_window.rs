@@ -192,6 +192,9 @@ struct SceneGpuState {
     baked_lightmap_texture: Option<(u64, GpuTextureResource)>,
     geometry_buffer_cache: HashMap<u64, CachedGeometryBuffers>,
     cpu_geometry_cache: CpuGeometryCache,
+    sprite_cache: HashMap<u64, implementation::particle_sprites::CachedSprites>,
+    /// Kept to be filled again every frame.
+    sprite_scratch: Vec<implementation::particle_sprites::GpuSprite>,
     scene_draw_cache: HashMap<u64, CachedSceneDraw>,
     scene_cache_frame: u64,
 }

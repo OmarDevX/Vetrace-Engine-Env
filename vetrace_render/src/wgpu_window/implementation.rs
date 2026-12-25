@@ -279,6 +279,9 @@ use geometry::*;
 #[path = "particle_geometry.rs"]
 mod particle_geometry;
 use particle_geometry::*;
+#[path = "particle_sprites.rs"]
+pub(super) mod particle_sprites;
+use particle_sprites::*;
 #[cfg(feature = "wgpu_window")]
 #[path = "input.rs"]
 mod input;

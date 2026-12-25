@@ -177,9 +177,15 @@ impl CustomShaderUniform {
     /// Multiplies the default material's emission by the vertex colors.
     pub fn tint_emission(&mut self) { self.color_b[3] = 1.0; }
 
-    /// Lets the default material fade out over this distance before it cuts into
-    /// geometry, where its pipeline can.
-    pub fn set_soft_edges(&mut self, distance: f32) { self.params[1][0] = distance.max(0.0); }
+    /// Fills the parts of the default material's `params` that it has no use for
+    /// with how particles fade out near geometry, and how sprites are turned.
+    pub fn set_particles(&mut self, batch: &crate::backend::RenderParticleBatch) {
+        let camera = batch.camera_position;
+        self.params[1] = [batch.soft_edges.max(0.0), camera.x, camera.y, camera.z];
+        self.params[2] = batch.camera_rotation.to_array();
+        let [columns, rows] = batch.sheet.map(|count| count.max(1) as f32);
+        self.params[3] = [columns, rows, batch.uv_inset.x, batch.uv_inset.y];
+    }
 
     pub fn set_pbr(&mut self, roughness: f32, metallic: f32, alpha: f32, flags: f32) {
         self.pbr_params = [roughness.clamp(0.04, 1.0), metallic.clamp(0.0, 1.0), alpha.clamp(0.0, 1.0), flags];

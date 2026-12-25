@@ -12,11 +12,7 @@ pub(super) fn particle_object(
     camera: &Camera,
 ) -> Option<RenderObject> {
     let camera_rotation = camera_rotation(camera)?;
-    let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-    for particle in batch.particles().iter().filter(|particle| particle.is_visible()) {
-        low = low.min(particle.position);
-        high = high.max(particle.position);
-    }
+    let (low, high) = extent(batch.particles());
     if low.x > high.x { return None; }
 
     let world = engine.raw_world();
@@ -72,6 +68,23 @@ pub(super) fn particle_object(
         baked_lightmap: None,
         baked_probes: None,
     })
+}
+
+/// The corners of a box around the centers of all visible particles.
+fn extent(particles: &[BatchedParticle]) -> (Vec3, Vec3) {
+    let include = |(low, high): (Vec3, Vec3), particle: &BatchedParticle| match particle.is_visible() {
+        true => (low.min(particle.position), high.max(particle.position)),
+        false => (low, high),
+    };
+    let nothing = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    #[cfg(feature = "wgpu_render")]
+    {
+        use rayon::prelude::*;
+        let parts = particles.par_chunks(8192).map(|part| part.iter().fold(nothing, include));
+        return parts.reduce(|| nothing, |a, b| (a.0.min(b.0), a.1.max(b.1)));
+    }
+    #[cfg(not(feature = "wgpu_render"))]
+    particles.iter().fold(nothing, include)
 }
 
 /// The mesh that an entity is drawn with.
