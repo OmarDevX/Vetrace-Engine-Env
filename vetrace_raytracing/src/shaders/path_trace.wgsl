@@ -746,6 +746,10 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
         let uv = vertices[tri.x].uv * (1.0 - u.x - u.y) + vertices[tri.y].uv * u.x + vertices[tri.z].uv * u.y;
         emitted *= sample_material_texture(instance.emissive_texture, uv * instance.uv_scale, 0.0).rgb;
     }
+    // A path that heads for the light passes through where it is see-through.
+    if ((instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND)) != 0u) {
+        emitted *= candidate_opacity(instance, light.primitive, u);
+    }
     let pdf = instance.light_pdf * distance2 / max(abs(cos_light), 1.0e-6);
     let visible = visibility(origin, l, distance * 0.9995);
     let weight = power_heuristic(pdf, bsdf.pdf) / pdf;

@@ -73,10 +73,14 @@ pub trait RenderExtension: 'static {
     /// occlusion, and unneeded shadow passes are skipped.
     fn replaces_scene(&self, _frame: &RenderFrame) -> bool { false }
 
-    /// Draw every object without a custom shader into
-    /// [`SceneContext::color_view`] and [`SceneContext::depth_view`].
-    /// Custom-shader objects are rasterized on top afterwards and depth tested
-    /// against what was written here.
+    /// Whether [`Self::render_scene`] draws this object, which has no custom
+    /// shader. The engine rasterizes the others on top.
+    fn draws_object(&self, _object: &RenderObject) -> bool { true }
+
+    /// Draw every object without a custom shader that [`Self::draws_object`]
+    /// into [`SceneContext::color_view`] and [`SceneContext::depth_view`].
+    /// The rest are rasterized on top afterwards and depth tested against what
+    /// was written here.
     fn render_scene(&mut self, _context: &mut SceneContext<'_>) {}
 }
 

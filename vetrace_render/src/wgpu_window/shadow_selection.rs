@@ -207,9 +207,9 @@ pub(super) fn geometry_buffer_signature(object: &RenderObject, geometry: &Indexe
 pub(super) fn outline_scale_signature(object: &RenderObject, extra: Option<f32>) -> [u32; 3] {
     // Primitive UVs are generated in local geometry using object scale so
     // textures repeat by real size instead of stretching when the editor scales
-    // a wall/floor.  Mesh assets keep their authored UVs, so only outline
-    // inflation needs a scale-specific buffer for meshes.
-    if object.mesh.is_some() && extra.unwrap_or(0.0) <= 0.0 {
+    // a wall/floor.  Mesh assets keep their authored UVs and sprites fit their
+    // picture, so only outline inflation needs a scale-specific buffer for them.
+    if (object.mesh.is_some() || object.sprite.is_some()) && extra.unwrap_or(0.0) <= 0.0 {
         return [0, 0, 0];
     }
     let scale = object.transform.scale.abs().max(Vec3::splat(0.001));
@@ -389,6 +389,7 @@ mod shadow_distance_tests {
             outline: None,
             skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)].into() }),
             geometry_revision: skin.map(|x| x.to_bits() as u64).unwrap_or(1),
+            sprite: None,
             render_layers: 1,
             baked_lightmap: None,
             baked_probes: None,
@@ -425,6 +426,7 @@ mod shape_cache_key_tests {
                 outline: None,
                 skin: None,
                 geometry_revision: 0,
+                sprite: None,
                 render_layers: u32::MAX,
                 baked_lightmap: None,
                 baked_probes: None,

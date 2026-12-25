@@ -15,6 +15,11 @@ impl WgpuRenderer {
         self.extensions.iter().position(|extension| extension.replaces_scene(frame))
     }
 
+    /// Whether `extension`, which replaces the raster scene pass, draws `object`.
+    pub(super) fn drawn_by_extension(&self, extension: Option<usize>, object: &RenderObject) -> bool {
+        object.custom_shader.is_none() && extension.is_some_and(|index| self.extensions[index].draws_object(object))
+    }
+
     pub(super) fn render_scene_extension(
         &mut self,
         index: usize,

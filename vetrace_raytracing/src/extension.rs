@@ -93,6 +93,10 @@ impl RenderExtension for PathTracerExtension {
         self.settings.enabled && self.tracer.is_some()
     }
 
+    fn draws_object(&self, object: &RenderObject) -> bool {
+        !crate::scene::sprite_on_top(object, self.settings.mode)
+    }
+
     fn render_scene(&mut self, context: &mut SceneContext<'_>) {
         let Some(tracer) = self.tracer.as_mut() else { return; };
         #[cfg(feature = "profiler")]

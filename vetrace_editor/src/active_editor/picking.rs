@@ -26,7 +26,7 @@ pub(crate) fn pick_entity_from_mouse(engine: &Engine, mouse: (f32, f32)) -> Opti
 
     for entity in selectable_entities(engine) {
         let transform = global_transform_for(engine, entity);
-        let distance = entity_intersection(engine, assets, entity, origin, dir, &transform);
+        let distance = entity_intersection(engine, assets, entity, origin, dir, &transform, &camera);
         if let Some(distance) = distance {
             if distance > RAY_EPSILON && best.map(|(_, current)| distance < current).unwrap_or(true) {
                 best = Some((entity, distance));
@@ -43,6 +43,7 @@ fn entity_intersection(
     origin: Vec3,
     dir: Vec3,
     transform: &GlobalTransform,
+    camera: &Camera,
 ) -> Option<f32> {
     if let Some(mesh) = engine
         .raw_world()
@@ -55,6 +56,11 @@ fn entity_intersection(
 
     if let Some(shape) = engine.raw_world().get::<Shape>(entity) {
         return primitive_intersection(origin, dir, transform, shape);
+    }
+
+    if let Some(sprite) = engine.raw_world().get::<Sprite3D>(entity) {
+        let quad = sprite.quad_transform(transform, camera)?;
+        return primitive_intersection(origin, dir, &quad, &Shape { primitive: PrimitiveShape::Quad, size: Vec3::ONE });
     }
 
     // Unknown/custom renderables can still participate in selection, but the
@@ -350,6 +356,22 @@ mod tests {
             &transform,
             &shape,
         ).is_none());
+    }
+
+    #[test]
+    fn a_billboard_is_picked_where_it_faces_the_camera() {
+        let mut engine = Engine::new();
+        let sprite = Sprite3D { size: Vec2::new(2.0, 1.0), ..Sprite3D::default() };
+        let entity = engine.spawn_actor("sprite").with(sprite).build().entity();
+        // Its own rotation would turn it edge-on.
+        let place = GlobalTransform { rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), ..GlobalTransform::default() };
+        let camera = Camera { position: Vec3::Z * 5.0, target: Vec3::ZERO, ..Camera::default() };
+        let hit = |x: f32, y: f32| {
+            entity_intersection(&engine, None, entity, Vec3::new(x, y, 5.0), Vec3::NEG_Z, &place, &camera)
+        };
+        assert!((hit(0.9, 0.4).unwrap() - 5.0).abs() < 1.0e-4);
+        assert!(hit(1.1, 0.0).is_none());
+        assert!(hit(0.0, 0.6).is_none());
     }
 
     #[test]

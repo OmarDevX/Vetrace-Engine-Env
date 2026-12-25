@@ -37,6 +37,7 @@ pub(crate) fn selectable_entities(engine: &Engine) -> Vec<Entity> {
             !engine.raw_world().has::<EditorOnly>(*entity)
                 && (engine.raw_world().has::<Renderable>(*entity)
                     || engine.raw_world().has::<Shape>(*entity)
+                    || engine.raw_world().has::<Sprite3D>(*entity)
                     || {
                         #[cfg(feature = "render_2d")]
                         {
@@ -63,7 +64,8 @@ pub(crate) fn apply_editor_outlines(engine: &mut Engine, config: &EditorConfig) 
         .unwrap_or_default();
     for entity in selected {
         if !engine.raw_world().is_alive(entity) { continue; }
-        if !engine.raw_world().has::<Renderable>(entity) && !engine.raw_world().has::<Shape>(entity) { continue; }
+        let world = engine.raw_world();
+        if !(world.has::<Renderable>(entity) || world.has::<Shape>(entity) || world.has::<Sprite3D>(entity)) { continue; }
         let old_outline = engine.raw_world().get::<Outline>(entity).cloned();
         if let Some(backups) = engine.get_resource_mut::<EditorOutlineBackups>() {
             backups.previous.entry(entity).or_insert(old_outline);

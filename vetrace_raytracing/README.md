@@ -39,6 +39,8 @@ cargo run --release -p vetrace_raytracing --example gltf_viewer -- \
 
 The arrow keys move the sun. The top of `examples/gltf_viewer.rs` lists the rest.
 
+`--example sprites` shows trees, smoke and a fire made of `Sprite3D`s.
+
 ## Requirements
 
 - A GPU and driver with Vulkan ray queries (`VK_KHR_ray_query`), such as an RTX
@@ -225,6 +227,10 @@ sky cubemaps, fog, exposure, and tone mapping.
 - **glTF glass and lamps** are imported: transmission, index of refraction, emissive
   strength, and texture transforms. A model counts as solid glass when its material
   has a volume thickness or its shape is closed, and as a thin pane otherwise.
+- **`Sprite3D`** is traced as a textured quad that lights, shadows and reflects like
+  anything else. Outside reference mode, soft (`Blend`) sprites such as smoke are
+  drawn over the traced image by the normal renderer instead, because tracing them
+  leaves grain. Shadows, reflections and the light they give off stay traced.
 - **Custom shader objects** are still rasterized on top of the traced image.
   Reflections and shadows see their standard `Material`.
 - **Baked lighting, reflection probes, and ambient occlusion** are not used,
@@ -234,7 +240,8 @@ sky cubemaps, fog, exposure, and tone mapping.
 
 - In reference mode the image is noisy while anything moves and sharpens once it
   stops. Denoised mode trades that noise for some blur and lag; see below.
-- `Sprite3D` billboards are not traced, and the toon shading settings are ignored.
+- Billboards turn towards the main camera, so a mirror can show one from the side.
+- The toon shading settings are ignored.
 - The flat ambient light of the normal renderer is replaced by light from the sky or
   background colour, so scenes with a dark background come out darker. Raise
   `sky_light` or add lights.

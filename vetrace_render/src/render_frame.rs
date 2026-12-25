@@ -164,12 +164,26 @@ pub struct RenderObject {
     pub custom_shader: Option<CustomShaderMaterial>,
     pub outline: Option<Outline>,
     pub skin: Option<RenderSkin>,
+    /// Set when the object is the quad of a `Sprite3D`.
+    pub sprite: Option<RenderSpriteQuad>,
     pub geometry_revision: u64,
     pub render_layers: u32,
     pub(crate) baked_lightmap: Option<crate::baked_lighting::RenderBakedLightmap>,
     pub(crate) baked_probes: Option<crate::baked_lighting::RenderBakedProbes>,
 }
 
+/// How a `Sprite3D` covers its quad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderSpriteQuad {
+    /// Texture coordinates of the picture's top left corner.
+    pub uv_min: Vec2,
+    /// Texture coordinates of its bottom right corner.
+    pub uv_max: Vec2,
+    pub billboard: bool,
+}
+
+/// A `Sprite3D` as authored. `RenderFrame::objects` holds its quad as well, for
+/// renderers that draw textured geometry.
 #[derive(Clone, Debug)]
 pub struct RenderSprite {
     pub entity: Entity,

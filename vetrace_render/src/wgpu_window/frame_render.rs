@@ -20,10 +20,11 @@ impl WgpuRenderer {
         });
         let clear = clear_color_for_frame(frame);
         // An extension may draw every object that has no custom shader. The
-        // remaining raster work is only needed when custom shaders are visible.
+        // remaining raster work is only needed for what it leaves to the engine.
         let scene_extension = self.scene_extension_for(frame);
         let scene_replaced = scene_extension.is_some();
-        let raster_needed = !scene_replaced || frame.objects.iter().any(|object| object.custom_shader.is_some());
+        let raster_needed = !scene_replaced
+            || frame.objects.iter().any(|object| !self.drawn_by_extension(scene_extension, object));
         let shadow_light = primary_shadow_light(frame).filter(|_| raster_needed);
         let (ssao_enabled, post_process_enabled, mut encoder) =
             self.prepare_transient_frame_targets(frame, shadow_light.is_some(), scene_replaced);
@@ -74,7 +75,7 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         let PreparedSceneDraws { opaque_draws, mut transparent_draws, mut overlay_draws, outline_draws } =
-            self.prepare_scene_draws_for_frame(frame, assets, pending_draws, &shadow_info, scene_frame, scene_replaced);
+            self.prepare_scene_draws_for_frame(frame, assets, pending_draws, &shadow_info, scene_frame, scene_extension);
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.prepare_scene_draws", started.elapsed());
 

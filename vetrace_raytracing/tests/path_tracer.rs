@@ -781,3 +781,100 @@ fn the_reference_is_unaffected_by_denoising_before_it() {
     let fresh = Harness::new().unwrap().render(&scene, &exact(2), 16, 32);
     assert_eq!(after, fresh);
 }
+
+/// A 64x64 picture with one colour in each quarter: top left, top right, bottom
+/// left, bottom right.
+fn picture(scene: &mut Scene, quarters: [[u8; 4]; 4]) -> TextureHandle {
+    let texel = |i: usize| quarters[i / 64 / 32 * 2 + i % 64 / 32];
+    scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_texture(TextureAsset {
+        name: "quarters".into(),
+        width: 64,
+        height: 64,
+        rgba8: (0..64 * 64).flat_map(texel).collect(),
+        revision: 0,
+    })
+}
+
+#[test]
+fn sprites_face_the_camera_with_their_picture_upright() {
+    let Some(mut harness) = Harness::new() else { return };
+    let fov = 2.0 * (0.5_f32 / 4.0).atan().to_degrees();
+    for camera in [Vec3::new(0.0, 0.0, 4.0), Vec3::new(-4.0, 0.0, 0.0), Vec3::new(2.4, 0.0, -3.2)] {
+        let mut scene = Scene::new(1.0, camera, Vec3::ZERO, fov);
+        // The last quarter is see-through, so the white background shows.
+        let quarters = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]];
+        let texture = Some(picture(&mut scene, quarters));
+        scene
+            .engine
+            .spawn_actor("sprite")
+            .with(Transform { rotation: Quat::from_rotation_y(1.0), ..Transform::default() })
+            .with(Sprite3D { texture, ..Sprite3D::default() })
+            .with(Material { base_color: Vec3::ZERO, emissive: Vec3::ONE, ..Material::default() })
+            .build();
+        // The sprite fills the view exactly.
+        let image = harness.render(&scene, &exact(0), 8, 16);
+        for (x, y, expected) in [(0, 0, Vec3::X), (7, 0, Vec3::Y), (0, 7, Vec3::Z), (7, 7, Vec3::ONE)] {
+            let seen = image[y * 8 + x];
+            assert!(seen.abs_diff_eq(expected, 0.02), "from {camera}: pixel {x},{y} is {seen}, not {expected}");
+        }
+    }
+}
+
+#[test]
+fn see_through_parts_of_a_glowing_sprite_give_no_light() {
+    let Some(mut harness) = Harness::new() else { return };
+    // Light that a floor gets from a sprite hanging over it.
+    let mut lit = |alpha_mode: AlphaMode, clear: [u8; 4]| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 1.0, 3.0), Vec3::ZERO, 2.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(1.0));
+        let green = [0, 255, 0, 255];
+        let texture = Some(picture(&mut scene, [clear, green, clear, green]));
+        scene
+            .engine
+            .spawn_actor("sprite")
+            .with(Transform { translation: Vec3::Y * 2.0, rotation: Quat::from_rotation_x(PI / 2.0), ..Transform::default() })
+            .with(Sprite3D { texture, billboard: false, ..Sprite3D::default() })
+            .with(Material { base_color: Vec3::ZERO, emissive: Vec3::splat(3.0), alpha_mode, ..Material::default() })
+            .build();
+        // One frame: this harness uploads textures anew each time, which restarts the image.
+        let image = harness.render(&scene, &exact(1), 32, 64);
+        image.iter().sum::<Vec3>() / image.len() as f32
+    };
+    let whole = lit(AlphaMode::Mask, [255, 0, 0, 255]);
+    let half = lit(AlphaMode::Mask, [255, 0, 0, 0]);
+    assert_close(half.y, whole.y, 0.03, "light of the solid half");
+    assert!(half.x < whole.x * 0.02, "the see-through half still shines: {half}");
+    let faint = lit(AlphaMode::Blend, [255, 0, 0, 64]);
+    assert_close(faint.x, whole.x * 0.25, 0.05, "light of a quarter opaque half");
+}
+
+#[test]
+fn soft_sprites_are_left_to_the_rasterizer_in_real_time_modes() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(1.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 5.0);
+    let smoke = Material { alpha: 0.5, base_color: Vec3::ZERO, metallic: 1.0, ..Material::default() };
+    let sprite = scene.engine.spawn_actor("smoke").with(Transform::default()).with(Sprite3D::default()).with(smoke).build();
+    // Traced, half of the white background shows. Left out, all of it does.
+    assert_close(mean(&harness.render(&scene, &exact(4), 16, 64)), 0.5, 0.05, "smoke in the reference");
+    assert_close(mean(&harness.render(&scene, &raw(4), 16, 1)), 1.0, 0.001, "smoke in real time");
+    // Hard edges have no such grain, so those sprites stay traced.
+    sprite.get_component_mut::<Material>(&mut scene.engine).unwrap().alpha_mode = AlphaMode::Mask;
+    let cutout = mean(&harness.render(&scene, &raw(4), 16, 1));
+    assert!(cutout < 0.05, "a cutout sprite lets {cutout} through");
+
+    // Bounced rays still meet it: a mirror shows it.
+    let mut scene = Scene::new(1.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 5.0);
+    let mirror = Material { base_color: Vec3::ONE, metallic: 1.0, roughness: 0.0, ..Material::default() };
+    scene.add(PrimitiveShape::Plane, Vec3::splat(4.0), Vec3::ZERO, Quat::from_rotation_x(PI / 2.0), mirror);
+    let empty = mean(&harness.render(&scene, &raw(4), 16, 1));
+    let fire = Material { base_color: Vec3::ZERO, emissive: Vec3::splat(5.0), ..Material::default() };
+    scene
+        .engine
+        .spawn_actor("fire")
+        .with(Transform { translation: Vec3::Z * 6.0, scale: Vec3::splat(4.0), ..Transform::default() })
+        .with(Sprite3D::default())
+        .with(fire)
+        .build();
+    let seen = mean(&harness.render(&scene, &raw(4), 16, 1));
+    assert!(seen > empty * 3.0, "the mirror shows {seen}, and {empty} without the fire");
+}

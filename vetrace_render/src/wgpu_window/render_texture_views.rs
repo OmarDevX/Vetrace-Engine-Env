@@ -91,7 +91,7 @@ impl WgpuRenderer {
                 pending_draws,
                 shadow_info,
                 scene_frame,
-                false,
+                None,
             );
 
             {
