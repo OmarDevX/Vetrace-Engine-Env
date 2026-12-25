@@ -97,7 +97,7 @@ impl WgpuRenderer {
             {
                 let output = SceneOutputTarget::RenderTexture {
                     color: &target.color.view,
-                    depth: &target.depth.view,
+                    depth: &target.depth,
                     camera: &target.camera_bind_group,
                 };
                 self.render_scene_draws(

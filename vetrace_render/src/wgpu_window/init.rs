@@ -176,6 +176,7 @@ impl WgpuRenderer {
                 default_double_sided_pipeline: pipelines.default_double_sided_pipeline,
                 transparent_pipeline: pipelines.transparent_pipeline,
                 transparent_double_sided_pipeline: pipelines.transparent_double_sided_pipeline,
+                soft_pipelines: pipelines.soft_pipelines,
                 sky_pipeline: pipelines.sky_pipeline,
                 capture_default_pipeline: pipelines.capture_default_pipeline,
                 capture_default_double_sided_pipeline: pipelines.capture_default_double_sided_pipeline,

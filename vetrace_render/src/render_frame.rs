@@ -166,8 +166,8 @@ pub struct RenderObject {
     pub skin: Option<RenderSkin>,
     /// Set when the object is the quad of a `Sprite3D`.
     pub sprite: Option<RenderSpriteQuad>,
-    /// Set when the object is a `SpriteBatch3D`.
-    pub sprite_batch: Option<RenderSpriteBatch>,
+    /// Set when the object is a `ParticleBatch`.
+    pub particle_batch: Option<RenderParticleBatch>,
     pub geometry_revision: u64,
     pub render_layers: u32,
     pub(crate) baked_lightmap: Option<crate::baked_lighting::RenderBakedLightmap>,
@@ -184,24 +184,34 @@ pub struct RenderSpriteQuad {
     pub billboard: bool,
 }
 
-/// The sprites of a `SpriteBatch3D` and how to turn them towards the camera.
+/// The particles of a `ParticleBatch` and how to turn them towards the camera.
 /// The object's transform only moves them to their common center.
 #[derive(Clone, Debug)]
-pub struct RenderSpriteBatch {
-    pub sprites: std::sync::Arc<Vec<BatchedSprite>>,
-    /// Texture coordinates of the picture's top left and bottom right corner.
-    pub uv_min: Vec2,
-    pub uv_max: Vec2,
+pub struct RenderParticleBatch {
+    pub form: BatchForm,
+    pub particles: std::sync::Arc<Vec<BatchedParticle>>,
+    /// `TRAIL_POINTS` for every particle, if they are drawn as trails.
+    pub trails: std::sync::Arc<Vec<Vec3>>,
+    /// Columns and rows of pictures in the texture.
+    pub sheet: [u32; 2],
+    /// Distance to keep from a picture's edges, in texture coordinates.
+    pub uv_inset: Vec2,
+    pub soft_edges: f32,
     pub camera_position: Vec3,
     /// Turns +X, +Y and +Z to the camera's right, up, and back towards it.
     pub camera_rotation: Quat,
 }
 
 impl RenderObject {
-    /// Tells apart the objects of one entity, which may have a mesh and a
-    /// sprite batch, wherever something is cached per object.
+    /// Whether these are particles drawn as sprites or trails, not as meshes.
+    pub fn has_particle_sprites(&self) -> bool {
+        self.particle_batch.as_ref().is_some_and(|batch| batch.form != BatchForm::Meshes)
+    }
+
+    /// Tells apart the objects of one entity, which may have a mesh and
+    /// particles, wherever something is cached per object.
     pub(crate) fn cache_id(&self) -> u64 {
-        self.entity.0 ^ if self.sprite_batch.is_some() { 0x7061_7274_6963_6c65 } else { 0 }
+        self.entity.0 ^ if self.particle_batch.is_some() { 0x7061_7274_6963_6c65 } else { 0 }
     }
 }
 

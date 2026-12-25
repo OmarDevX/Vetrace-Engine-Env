@@ -2,14 +2,20 @@
 name = "vetrace_particles"
 version = "0.1.0"
 edition = "2024"
-description = "Particle effects for Vetrace: fire, smoke, sparks and explosions"
+description = "Customizable particle effects for Vetrace, from fire and smoke to fireworks and rain"
 
 [dependencies]
 vetrace_core = { path = "../vetrace_core" }
+vetrace_physics = { path = "../vetrace_physics", optional = true }
 vetrace_render = { path = "../vetrace_render" }
 glam = { workspace = true }
 rayon = "1"
 serde = { workspace = true }
+
+[features]
+default = []
+# Particles bounce off, stick to and die on physics colliders.
+physics = ["dep:vetrace_physics"]
 
 [dev-dependencies]
 serde_json = { workspace = true }

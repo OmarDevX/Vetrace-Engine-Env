@@ -880,12 +880,12 @@ fn soft_sprites_are_left_to_the_rasterizer_in_real_time_modes() {
 }
 
 fn add_batch(scene: &mut Scene, material: Material, sprites: &[(Vec3, f32, [f32; 4])]) {
-    let mut batch = SpriteBatch3D::default();
-    batch.sprites_mut().extend(sprites.iter().map(|&(position, size, color)| BatchedSprite {
+    let mut batch = ParticleBatch::default();
+    batch.edit().0.extend(sprites.iter().map(|&(position, size, color)| BatchedParticle {
         position,
         size,
         color: color.into(),
-        ..BatchedSprite::HIDDEN
+        ..BatchedParticle::HIDDEN
     }));
     scene.engine.spawn_actor("batch").with(Transform::default()).with(material).with(batch).build();
 }
@@ -946,4 +946,49 @@ fn smoke_casts_a_shadow_and_flames_do_not() {
     let smoke = lit(Material { base_color: Vec3::ZERO, ..Material::default() });
     assert!(flame > 0.1, "{flame}");
     assert_close(smoke, flame * 0.25, 0.05, "sunlight through smoke that is three quarters opaque");
+}
+
+#[test]
+fn a_mesh_particle_looks_like_the_mesh_itself() {
+    let Some(mut harness) = Harness::new() else { return };
+    let turn = Quat::from_rotation_y(0.6);
+    let (axis, rotation) = turn.to_axis_angle();
+    let mut lit = |particle: bool| {
+        let mut scene = Scene::new(0.3, Vec3::new(0.0, 1.0, 3.0), Vec3::ZERO, 40.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::NEG_Y * 0.5, Quat::IDENTITY, matte(0.6));
+        let lamp = PointLight { intensity: 8.0, ..PointLight::default() };
+        scene.engine.spawn_actor("lamp").with(Transform { translation: Vec3::new(1.0, 2.0, 1.0), ..Transform::default() }).with(lamp).build();
+        if particle {
+            let mut batch = ParticleBatch::default();
+            batch.form = BatchForm::Meshes;
+            let cube = BatchedParticle { size: 0.5, axis, rotation, color: Vec3::splat(0.5).extend(1.0), ..BatchedParticle::HIDDEN };
+            batch.edit().0.push(cube);
+            let shape = Shape { primitive: PrimitiveShape::Cube, size: Vec3::ONE };
+            scene.engine.spawn_actor("batch").with(Transform::default()).with(matte(1.0)).with(shape).with(batch).build();
+        } else {
+            scene.add(PrimitiveShape::Cube, Vec3::splat(0.5), Vec3::ZERO, turn, matte(0.5));
+        }
+        harness.render(&scene, &exact(1), 24, 64)
+    };
+    let (copy, cube) = (lit(true), lit(false));
+    assert_close(mean(&copy), mean(&cube), 0.01, "whole image");
+    let furthest = copy.iter().zip(&cube).map(|(a, b)| (*a - *b).abs().max_element()).fold(0.0, f32::max);
+    assert!(furthest < 0.12, "a pixel differs by {furthest}");
+}
+
+#[test]
+fn a_trail_glows_along_its_way() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 2.0 * 0.25_f32.atan().to_degrees());
+    let mut batch = ParticleBatch::default();
+    batch.form = BatchForm::Trails;
+    let (particles, trails) = batch.edit();
+    particles.push(BatchedParticle { position: Vec3::X, size: 0.6, color: glam::Vec4::ONE, ..BatchedParticle::HIDDEN });
+    trails.extend((0..TRAIL_POINTS).map(|index| Vec3::X * (1.0 - 2.0 * index as f32 / (TRAIL_POINTS - 1) as f32)));
+    scene.engine.spawn_actor("trail").with(Transform::default()).with(glow(1.0)).with(batch).build();
+    let image = harness.render(&scene, &exact(0), 16, 32);
+    let column = |x: usize| (0..16).map(|y| image[y * 16 + x].x).sum::<f32>();
+    // Wide at its front on the right, and narrow towards its end.
+    assert!(column(14) > column(8) * 1.5 && column(8) > column(1) * 1.5 && column(1) > 0.05, "{:?}", [1, 8, 14].map(column));
+    assert_eq!(image[16 + 8].x, 0.0);
 }

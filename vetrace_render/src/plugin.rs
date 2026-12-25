@@ -352,7 +352,7 @@ mod tests {
 
         assert_eq!(
             enum_values(&engine, "vetrace.render.material", "alpha_mode"),
-            vec!["Opaque".to_string(), "Mask".to_string(), "Blend".to_string()],
+            ["Opaque", "Mask", "Blend", "Additive"],
         );
         assert_eq!(
             enum_values(&engine, "vetrace.render.shape", "primitive"),

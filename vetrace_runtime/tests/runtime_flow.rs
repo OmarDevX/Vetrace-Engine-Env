@@ -318,7 +318,7 @@ fn startup_preserves_typed_scene_errors() {
 
 #[test]
 fn a_lua_script_can_make_and_repeat_a_particle_effect() {
-    use vetrace_particles::{EmitterShape, ParticleEmitter, Particles};
+    use vetrace_particles::{Curve, EmitterShape, Gradient, ParticleEmitter, Particles};
 
     let fixture = TestProject::create(true, false);
     fs::write(
@@ -328,7 +328,8 @@ fn a_lua_script_can_make_and_repeat_a_particle_effect() {
         return {
             start = function(engine, entity)
                 entity:add_component("vetrace.particles.emitter",
-                    { rate = 0, burst = 25, shape = "Sphere", min_lifetime = 0.2, max_lifetime = 0.3 })
+                    { rate = 0, burst = 25, shape = "Sphere", min_lifetime = 0.2, max_lifetime = 0.3,
+                      size_over_life = {{0, 1}, {1, 0}}, start_color = {{0, 1, 0.5, 0, 1}} })
                 entity:add_component("vetrace.render.material",
                     { base_color = {0, 0, 0}, emissive = {7, 7, 7}, roughness = 1 })
             end,
@@ -353,7 +354,10 @@ fn a_lua_script_can_make_and_repeat_a_particle_effect() {
             runtime.engine().raw_world().get::<Particles>(entity).map_or(0, Particles::count)
         })
         .collect();
-    assert_eq!(runtime.engine().raw_world().get::<ParticleEmitter>(entity).unwrap().shape, EmitterShape::Sphere);
+    let emitter = runtime.engine().raw_world().get::<ParticleEmitter>(entity).unwrap();
+    assert_eq!(emitter.shape, EmitterShape::Sphere);
+    assert_eq!(emitter.size_over_life, Curve::new([[0.0, 1.0], [1.0, 0.0]]));
+    assert_eq!(emitter.start_color, Gradient::new([[0.0, 1.0, 0.5, 0.0, 1.0]]));
     let material = runtime.engine().raw_world().get::<vetrace_render::Material>(entity).unwrap();
     assert_eq!((material.emissive.x, material.base_color.x), (7.0, 0.0));
     assert!(counts[..5].contains(&25), "{counts:?}");

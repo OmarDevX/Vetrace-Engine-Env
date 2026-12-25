@@ -32,7 +32,7 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         let Some(color_view) = self.scene_output_view(output).cloned() else { return; };
-        let depth_view = self.scene_depth_view(output).clone();
+        let depth_view = self.scene_depth(output).view.clone();
         // The extension borrows the renderer through its context, so it is
         // moved out for the duration of the call.
         let mut extensions = std::mem::take(&mut self.extensions);

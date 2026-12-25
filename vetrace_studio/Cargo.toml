@@ -9,6 +9,7 @@ vetrace_asset = { path = "../vetrace_asset" }
 vetrace_build = { path = "../vetrace_build", features = ["template_download"] }
 vetrace_core = { path = "../vetrace_core" }
 vetrace_editor = { path = "../vetrace_editor", features = ["window"] }
+vetrace_particles = { path = "../vetrace_particles" }
 vetrace_primitives = { path = "../vetrace_primitives", features = ["physics"] }
 vetrace_project = { path = "../vetrace_project" }
 vetrace_render = { path = "../vetrace_render", features = ["egui_overlay"] }

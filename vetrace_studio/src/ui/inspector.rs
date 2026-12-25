@@ -1,4 +1,13 @@
 use super::*;
+use vetrace_core::VetraceComponent;
+use vetrace_particles::{ParticleBundle, ParticleEmitter};
+
+/// Buttons for the particle effects to start from. Returns the clicked one.
+pub(super) fn particle_preset_menu(ui: &mut egui::Ui) -> Option<&'static str> {
+    let clicked = ParticleBundle::PRESETS.into_iter().map(|(name, _)| name).filter(|name| ui.button(*name).clicked()).last();
+    if clicked.is_some() { ui.close(); }
+    clicked
+}
 
 impl StudioEguiTool {
     pub(super) fn component_ui(
@@ -19,8 +28,24 @@ impl StudioEguiTool {
                 if let Some(description) = &component.schema.description {
                     ui.label(egui::RichText::new(description).small());
                 }
-                for field in &component.fields {
-                    self.field_ui(ui, entity, &component.schema.stable_id, field, snapshot);
+                if component.schema.stable_id == ParticleEmitter::STABLE_ID {
+                    ui.menu_button("Use a preset", |ui| {
+                        if let Some(preset) = particle_preset_menu(ui) {
+                            self.command(StudioCommand::ApplyParticlePreset { entity, preset });
+                        }
+                    });
+                }
+                for fields in component.fields.chunk_by(|a, b| a.schema.group == b.schema.group) {
+                    let Some(group) = &fields[0].schema.group else {
+                        for field in fields { self.field_ui(ui, entity, &component.schema.stable_id, field, snapshot); }
+                        continue;
+                    };
+                    egui::CollapsingHeader::new(group)
+                        .id_salt(("group", &component.schema.stable_id, group))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            for field in fields { self.field_ui(ui, entity, &component.schema.stable_id, field, snapshot); }
+                        });
                 }
                 if component.schema.removable {
                     if ui.small_button("Remove component").clicked() {
@@ -49,7 +74,9 @@ impl StudioEguiTool {
         }
 
         let mut value = field.value.clone();
-        if draw_dynamic_value(ui, component, &field.schema, &field.path, &mut value) {
+        let drawn = ui.scope(|ui| draw_dynamic_value(ui, component, &field.schema, &field.path, &mut value));
+        if let Some(description) = &field.schema.description { drawn.response.on_hover_text(description); }
+        if drawn.inner {
             self.command(StudioCommand::SetField {
                 entity,
                 component: component.to_string(),

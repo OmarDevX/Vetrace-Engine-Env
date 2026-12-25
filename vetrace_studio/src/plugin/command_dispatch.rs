@@ -21,6 +21,8 @@ impl StudioCommand {
             | StudioCommand::Rename { .. }
             | StudioCommand::SpawnEmpty
             | StudioCommand::SpawnPrimitive(..)
+            | StudioCommand::SpawnParticles(..)
+            | StudioCommand::ApplyParticlePreset { .. }
             | StudioCommand::DeleteSelected => CommandDomain::Entity,
             #[cfg(feature = "render_2d")]
             StudioCommand::SpawnSprite2D

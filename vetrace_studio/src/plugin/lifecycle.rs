@@ -34,6 +34,8 @@ impl Plugin for StudioPlugin {
         if !engine.contains_resource::<StudioCameraState>() {
             engine.insert_resource(StudioCameraState::default());
         }
+        // The scene stands still while it is edited, but effects are shown.
+        engine.insert_resource(vetrace_particles::ParticlePreview);
         for message in self.assets.initialize(&self.project) { self.log(message); }
         self.status = "Ready".to_string();
         self.log(format!("Opened project {}", self.project.root().display()));

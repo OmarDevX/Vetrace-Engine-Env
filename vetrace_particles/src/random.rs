@@ -34,15 +34,22 @@ impl Random {
         Quat::from_rotation_arc(Vec3::Z, axis) * Vec3::new(x * sin, y * sin, cos)
     }
 
+    /// Evenly spread over the surface of a ball of radius 1.
+    pub(crate) fn on_ball(&mut self) -> Vec3 { self.direction(Vec3::Z, std::f32::consts::PI) }
+
     /// Evenly spread inside a ball of radius 1.
-    pub(crate) fn in_ball(&mut self) -> Vec3 {
-        self.direction(Vec3::Z, std::f32::consts::PI) * self.unit().cbrt()
-    }
+    pub(crate) fn in_ball(&mut self) -> Vec3 { self.on_ball() * self.unit().cbrt() }
 
     /// Evenly spread over a disc of radius 1 that faces +Y.
-    pub(crate) fn on_disc(&mut self) -> Vec3 {
-        let radius = self.unit().sqrt();
+    pub(crate) fn on_disc(&mut self) -> Vec3 { self.on_ring() * self.unit().sqrt() }
+
+    /// Evenly spread over the edge of that disc.
+    pub(crate) fn on_ring(&mut self) -> Vec3 {
         let (z, x) = self.between(0.0, TAU).sin_cos();
-        Vec3::new(x * radius, 0.0, z * radius)
+        Vec3::new(x, 0.0, z)
     }
 }
+
+/// Another number from 0 to 1 that goes with the given one, and has nothing to
+/// do with it otherwise.
+pub(crate) fn another(random: f32, which: u32) -> f32 { (random * (97.0 + 64.0 * which as f32)).fract() }

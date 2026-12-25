@@ -26,7 +26,8 @@ dlss = ["dep:dlss_wgpu", "dep:uuid"]
 dlss-stub = ["dlss_wgpu?/mock"]
 
 [dev-dependencies]
-vetrace_particles = { path = "../vetrace_particles" }
+vetrace_particles = { path = "../vetrace_particles", features = ["physics"] }
+vetrace_physics = { path = "../vetrace_physics" }
 pollster = "0.3"
 vetrace_render = { path = "../vetrace_render", features = ["wgpu_window", "gltf_loader", "egui_overlay"] }
 

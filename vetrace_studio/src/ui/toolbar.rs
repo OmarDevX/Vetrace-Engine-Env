@@ -188,6 +188,9 @@ impl StudioEguiTool {
                 self.command(StudioCommand::SpawnSprite2D);
                 ui.close();
             }
+            ui.menu_button("Particles", |ui| {
+                if let Some(preset) = inspector::particle_preset_menu(ui) { self.command(StudioCommand::SpawnParticles(preset)); }
+            });
             ui.separator();
             for (label, kind) in [
                 ("Cube", vetrace_primitives::PrimitiveKind::Cube),

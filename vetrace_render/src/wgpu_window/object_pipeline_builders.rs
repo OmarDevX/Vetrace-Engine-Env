@@ -57,45 +57,148 @@ pub(super) fn create_object_pipeline_from_modules(
     depth_compare: wgpu::CompareFunction,
     cull_mode: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(&format!("{label} layout")),
+    ObjectPipeline {
         bind_group_layouts: &[Some(material_layout), Some(camera_layout), Some(environment_layout)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: vertex,
-            entry_point: Some("vs_main"),
-            buffers: &[Some(GpuVertex::layout())],
-            compilation_options: Default::default(),
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(depth_write),
-            depth_compare: Some(depth_compare),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: fragment,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: surface.format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+        vertex,
+        fragment,
+        entry_point: "fs_main",
+        label,
+        depth_write,
+        depth_compare,
+        cull_mode,
+        blend: wgpu::BlendState::ALPHA_BLENDING,
+    }
+    .create(device, surface)
+}
+
+/// What sets the pipelines that draw scene objects apart.
+struct ObjectPipeline<'a> {
+    bind_group_layouts: &'a [Option<&'a wgpu::BindGroupLayout>],
+    vertex: &'a wgpu::ShaderModule,
+    fragment: &'a wgpu::ShaderModule,
+    entry_point: &'a str,
+    label: &'a str,
+    depth_write: bool,
+    depth_compare: wgpu::CompareFunction,
+    cull_mode: Option<wgpu::Face>,
+    blend: wgpu::BlendState,
+}
+
+impl ObjectPipeline<'_> {
+    fn create(self, device: &wgpu::Device, surface: GpuSurfaceConfig) -> wgpu::RenderPipeline {
+        let Self { bind_group_layouts, vertex, fragment, entry_point, label, depth_write, depth_compare, cull_mode, blend } = self;
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(&format!("{label} layout")),
+            bind_group_layouts,
+            immediate_size: 0,
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: vertex,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(GpuVertex::layout())],
+                compilation_options: Default::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(depth_compare),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: fragment,
+                entry_point: Some(entry_point),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: surface.format,
+                    blend: Some(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+}
+
+/// Pipelines that only read the scene's depth, which their shader samples too:
+/// for surfaces that fade out before they cut into geometry, and for additive
+/// ones.
+pub(crate) struct SoftPipelines {
+    pub(super) depth_layout: wgpu::BindGroupLayout,
+    pub(super) soft: wgpu::RenderPipeline,
+    pub(super) additive: wgpu::RenderPipeline,
+    pub(super) additive_double_sided: wgpu::RenderPipeline,
+}
+
+impl SoftPipelines {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        surface: GpuSurfaceConfig,
+        material_layout: &wgpu::BindGroupLayout,
+        camera_layout: &wgpu::BindGroupLayout,
+        environment_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("vetrace scene depth layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let vertex = create_vertex_module(device);
+        let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vetrace soft object fragment"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(DEFAULT_FRAGMENT_WGSL)),
+        });
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            // The image stays as opaque as it was.
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let pipeline = |label, cull_mode, blend| {
+            ObjectPipeline {
+                bind_group_layouts: &[Some(material_layout), Some(camera_layout), Some(environment_layout), Some(&depth_layout)],
+                vertex: &vertex,
+                fragment: &fragment,
+                entry_point: "fs_soft",
+                label,
+                depth_write: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                cull_mode,
+                blend,
+            }
+            .create(device, surface)
+        };
+        Self {
+            soft: pipeline("vetrace soft object pipeline", None, wgpu::BlendState::ALPHA_BLENDING),
+            additive: pipeline("vetrace additive object pipeline", Some(wgpu::Face::Back), additive),
+            additive_double_sided: pipeline("vetrace additive double-sided object pipeline", None, additive),
+            depth_layout,
+        }
+    }
 }

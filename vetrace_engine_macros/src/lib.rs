@@ -238,6 +238,10 @@ fn capitalize(value: &str) -> String {
 /// implement `Clone`, `Default`, `serde::Serialize`, and
 /// `serde::de::DeserializeOwned` (normally through derives).
 ///
+/// A field without a `description` uses the first paragraph of its doc comment.
+/// `#[vetrace(group = "Movement")]` puts a field and the ones after it under a
+/// heading, up to the next field that names a group.
+///
 /// ```ignore
 /// #[derive(Clone, Default, Serialize, Deserialize, VetraceComponent)]
 /// #[vetrace_component(id = "my_game.health", display_name = "Health", category = "Gameplay")]
@@ -316,6 +320,7 @@ fn expand_vetrace_component(input: DeriveInput) -> syn::Result<proc_macro2::Toke
     };
 
     let mut field_builders = Vec::new();
+    let mut group = None::<LitStr>;
     for field in fields {
         let syn::Field { ident, ty, attrs, .. } = field;
         let ident = ident.expect("named fields have identifiers");
@@ -347,6 +352,8 @@ fn expand_vetrace_component(input: DeriveInput) -> syn::Result<proc_macro2::Toke
                     field_display_name = Some(meta.value()?.parse()?);
                 } else if meta.path.is_ident("description") {
                     field_description = Some(meta.value()?.parse()?);
+                } else if meta.path.is_ident("group") {
+                    group = Some(meta.value()?.parse()?);
                 } else if meta.path.is_ident("kind") {
                     field_kind = Some(meta.value()?.parse()?);
                 } else if meta.path.is_ident("enum_options") {
@@ -369,11 +376,14 @@ fn expand_vetrace_component(input: DeriveInput) -> syn::Result<proc_macro2::Toke
         if skip { continue; }
 
         let display_chain = field_display_name.map(|value| quote!(field = field.with_display_name(#value);));
-        let description_chain = field_description.map(|value| quote!(field = field.with_description(#value);));
+        let description_chain = field_description
+            .or_else(|| first_doc_paragraph(&attrs).map(|text| LitStr::new(&text, ident.span())))
+            .map(|value| quote!(field = field.with_description(#value);));
+        let group_chain = group.as_ref().map(|value| quote!(field = field.with_group(#value);));
         let kind_chain = match field_kind {
             Some(kind) => {
                 let variant = field_kind_variant(&kind.value()).ok_or_else(|| {
-                    syn::Error::new_spanned(kind, "unsupported field kind; expected bool, integer, unsigned, number, string, vec2, vec3, vec4, quaternion, color, enum, asset_path, entity_reference, array, object, or unknown")
+                    syn::Error::new_spanned(kind, "unsupported field kind; expected bool, integer, unsigned, number, string, vec2, vec3, vec4, quaternion, color, enum, asset_path, entity_reference, curve, gradient, array, object, or unknown")
                 })?;
                 Some(quote!(field = field.with_kind(::vetrace_core::reflection::FieldKind::#variant);))
             }
@@ -403,6 +413,7 @@ fn expand_vetrace_component(input: DeriveInput) -> syn::Result<proc_macro2::Toke
             );
             #display_chain
             #description_chain
+            #group_chain
             #kind_chain
             #enum_chain
             #read_only_chain
@@ -439,6 +450,17 @@ fn expand_vetrace_component(input: DeriveInput) -> syn::Result<proc_macro2::Toke
     })
 }
 
+/// The first paragraph of a doc comment, on one line and without code marks.
+fn first_doc_paragraph(attributes: &[Attribute]) -> Option<String> {
+    let lines = attributes.iter().filter(|attribute| attribute.path().is_ident("doc")).filter_map(|attribute| {
+        let syn::Meta::NameValue(meta) = &attribute.meta else { return None; };
+        let Expr::Lit(ExprLit { lit: Lit::Str(text), .. }) = &meta.value else { return None; };
+        Some(text.value().trim().to_owned())
+    });
+    let text = lines.skip_while(String::is_empty).take_while(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then(|| text.replace(['`', '[', ']'], ""))
+}
+
 fn field_kind_variant(value: &str) -> Option<syn::Ident> {
     let variant = match value.to_ascii_lowercase().as_str() {
         "null" => "Null",
@@ -455,6 +477,8 @@ fn field_kind_variant(value: &str) -> Option<syn::Ident> {
         "enum" => "Enum",
         "asset" | "asset_path" => "AssetPath",
         "entity" | "entity_reference" => "EntityReference",
+        "curve" => "Curve",
+        "gradient" => "Gradient",
         "array" => "Array",
         "object" => "Object",
         "unknown" => "Unknown",

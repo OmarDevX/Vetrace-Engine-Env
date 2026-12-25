@@ -48,7 +48,7 @@ impl WgpuRenderer {
             let pipeline = if let Some(custom) = &object.custom_shader {
                 PipelineKind::Custom { key: self.ensure_custom_pipeline(custom, assets), bucket: custom.render_bucket }
             } else {
-                material_pipeline_kind(&object.material)
+                object_pipeline_kind(object)
             };
             let (bounds_min, bounds_max) = world_bounds_from_local(object, prepared.local_bounds);
             if !bounds_min.x.is_finite() || !bounds_max.x.is_finite() {
@@ -78,7 +78,7 @@ impl WgpuRenderer {
             if object.entity.0 == probe.entity.0 || object.render_layers & layer_mask == 0 {
                 continue;
             }
-            if matches!(object.material.alpha_mode, AlphaMode::Blend) && !probe.capture_transparent {
+            if object.material.alpha_mode.blends() && !probe.capture_transparent {
                 continue;
             }
 
@@ -96,11 +96,11 @@ impl WgpuRenderer {
                             bucket: custom.render_bucket,
                         }
                     }
-                    _ => material_pipeline_kind(&object.material),
+                    _ => object_pipeline_kind(object),
                 };
                 effective_mode
             } else {
-                material_pipeline_kind(&object.material)
+                object_pipeline_kind(object)
             };
 
             if matches!(

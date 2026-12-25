@@ -43,7 +43,7 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 #[cfg(feature = "wgpu_window")]
 use winit::window::{CursorGrabMode, Window, WindowBuilder, WindowId};
 
-use crate::backend::{RenderSpriteBatch, RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
+use crate::backend::{RenderParticleBatch, RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
 use crate::components::{
     AlphaMode, CustomShaderCullMode, CustomShaderDepthCompare, CustomShaderMaterial,
     CustomShaderReflectionCaptureMode, CustomShaderRenderBucket, Material, PrimitiveShape, ShadowMode, Shape,
@@ -201,6 +201,7 @@ struct RenderPipelineState {
     default_double_sided_pipeline: wgpu::RenderPipeline,
     transparent_pipeline: wgpu::RenderPipeline,
     transparent_double_sided_pipeline: wgpu::RenderPipeline,
+    soft_pipelines: implementation::object_pipeline_builders::SoftPipelines,
     sky_pipeline: wgpu::RenderPipeline,
     capture_default_pipeline: wgpu::RenderPipeline,
     capture_default_double_sided_pipeline: wgpu::RenderPipeline,

@@ -10,6 +10,9 @@ impl WgpuRenderer {
             PipelineKind::DefaultDoubleSided => pass.set_pipeline(&self.pipelines.default_double_sided_pipeline),
             PipelineKind::Transparent => pass.set_pipeline(&self.pipelines.transparent_pipeline),
             PipelineKind::TransparentDoubleSided => pass.set_pipeline(&self.pipelines.transparent_double_sided_pipeline),
+            PipelineKind::Soft => pass.set_pipeline(&self.pipelines.soft_pipelines.soft),
+            PipelineKind::Additive => pass.set_pipeline(&self.pipelines.soft_pipelines.additive),
+            PipelineKind::AdditiveDoubleSided => pass.set_pipeline(&self.pipelines.soft_pipelines.additive_double_sided),
             PipelineKind::Custom { key, .. } => {
                 let pipeline = self.pipelines.custom_pipelines.get(key).unwrap_or(&self.pipelines.default_pipeline);
                 pass.set_pipeline(pipeline);

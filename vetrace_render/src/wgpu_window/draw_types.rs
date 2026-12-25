@@ -9,6 +9,10 @@ pub(super) enum PipelineKind {
     DefaultDoubleSided,
     Transparent,
     TransparentDoubleSided,
+    /// Double-sided and fading out near geometry.
+    Soft,
+    Additive,
+    AdditiveDoubleSided,
     Custom { key: String, bucket: CustomShaderRenderBucket },
     OutlineMask,
     OutlineOverlay,

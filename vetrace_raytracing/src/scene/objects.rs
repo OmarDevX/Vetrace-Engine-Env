@@ -54,8 +54,8 @@ pub(crate) fn collect_objects(
             object_to_world,
             mask,
             non_opaque: instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND | FLAG_GLASS) != 0,
-            dynamic: object.skin.is_some() || object.sprite_batch.is_some(),
-            flickers: object.sprite_batch.is_some(),
+            dynamic: object.skin.is_some() || object.particle_batch.is_some(),
+            flickers: object.has_particle_sprites(),
             instance,
         });
     }
@@ -74,8 +74,8 @@ pub(crate) fn sprite_on_top(object: &RenderObject, mode: RaytracingMode) -> bool
 }
 
 fn is_soft_sprite(object: &RenderObject) -> bool {
-    (object.sprite.is_some() || object.sprite_batch.is_some())
-        && object.material.alpha_mode == AlphaMode::Blend
+    (object.sprite.is_some() || object.has_particle_sprites())
+        && object.material.alpha_mode.blends()
         && !object.material.is_glass
 }
 
@@ -149,7 +149,8 @@ fn material_instance(
 fn material_flags(object: &RenderObject, material: &Material) -> u32 {
     let mut flags = 0;
     if material.double_sided { flags |= FLAG_DOUBLE_SIDED; }
-    if object.sprite_batch.is_some() { flags |= FLAG_BILLBOARD | FLAG_TINTED_GLOW; }
+    if object.particle_batch.is_some() { flags |= FLAG_TINTED_GLOW; }
+    if object.has_particle_sprites() { flags |= FLAG_BILLBOARD; }
     if object.sprite.is_some_and(|sprite| sprite.billboard) { flags |= FLAG_BILLBOARD; }
     if material.is_glass {
         flags |= FLAG_GLASS;
@@ -163,7 +164,7 @@ fn material_flags(object: &RenderObject, material: &Material) -> u32 {
     // Same rule the raster renderer uses to pick its transparent pipeline.
     match material.alpha_mode {
         AlphaMode::Mask => flags |= FLAG_ALPHA_MASK,
-        AlphaMode::Blend => flags |= FLAG_ALPHA_BLEND,
+        AlphaMode::Blend | AlphaMode::Additive => flags |= FLAG_ALPHA_BLEND,
         AlphaMode::Opaque if material.alpha < 0.999 => flags |= FLAG_ALPHA_BLEND,
         AlphaMode::Opaque => {}
     }

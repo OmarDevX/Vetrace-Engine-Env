@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use glam::{Mat4, Vec2, Vec3};
 
 use crate::backend::RenderObject;
-use crate::components::{AlphaMode, PrimitiveShape, Shape};
+use crate::components::{PrimitiveShape, Shape};
 use crate::resources::{MeshAsset, RenderAssets};
 
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +45,7 @@ pub(crate) fn cube_face_lightmap_uv(face_index: usize) -> [Vec2; 4] {
 }
 
 pub(crate) fn append_object_triangles(object: &RenderObject, assets: Option<&RenderAssets>, key: u64, out: &mut Vec<BakeTriangle>) {
-    if object.material.alpha_mode == AlphaMode::Blend || object.material.alpha <= 0.001 { return; }
+    if object.material.alpha_mode.blends() || object.material.alpha <= 0.001 { return; }
     if let Some(mesh_handle) = object.mesh {
         if let Some(mesh) = assets.and_then(|assets| assets.meshes.get(&mesh_handle.0)) {
             append_mesh_triangles(object, mesh, key, out);

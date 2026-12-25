@@ -129,17 +129,21 @@ pub(super) fn casts_directional_shadow(material: &Material, pipeline: &PipelineK
     if is_transparent_pipeline(pipeline) {
         return false;
     }
-    material.alpha_mode != AlphaMode::Blend && material.alpha > 0.001
+    !material.alpha_mode.blends() && material.alpha > 0.001
 }
 
 pub(super) fn vertex_bounds(vertices: &[GpuVertex]) -> (Vec3, Vec3) {
-    let mut min = Vec3::splat(f32::INFINITY);
-    let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for vertex in vertices {
-        let p = Vec3::from_array(vertex.position);
-        min = min.min(p);
-        max = max.max(p);
-    }
+    use rayon::prelude::*;
+    let nothing = || (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let (min, max) = vertices
+        .par_chunks(16 * 1024)
+        .map(|vertices| {
+            vertices.iter().fold(nothing(), |(min, max), vertex| {
+                let p = Vec3::from_array(vertex.position);
+                (min.min(p), max.max(p))
+            })
+        })
+        .reduce(nothing, |a, b| (a.0.min(b.0), a.1.max(b.1)));
     if !(min.x.is_finite() && min.y.is_finite() && min.z.is_finite() && max.x.is_finite() && max.y.is_finite() && max.z.is_finite()) {
         return (Vec3::splat(f32::NAN), Vec3::splat(f32::NAN));
     }
@@ -179,7 +183,7 @@ pub(super) fn geometry_cache_key(object: &RenderObject, extra: Option<f32>) -> u
     // A skinned pose changes every frame. Key it by its entity, not by its
     // pose, so a new pose replaces that entity's buffers (the signature still
     // carries the pose) instead of piling up a cache entry per frame.
-    let revision = if object.skin.is_some() || object.sprite_batch.is_some() {
+    let revision = if object.skin.is_some() || object.particle_batch.is_some() {
         0x736b696e00000000_u64 ^ object.cache_id().wrapping_mul(0x9e3779b97f4a7c15)
     } else {
         object.geometry_revision
@@ -345,6 +349,9 @@ pub(super) fn pipeline_signature(pipeline: &PipelineKind) -> u64 {
         PipelineKind::Custom { key, bucket } => 5 ^ fnv1a64(key.as_bytes()) ^ (custom_bucket_signature(*bucket) << 48),
         PipelineKind::OutlineMask => 6,
         PipelineKind::OutlineOverlay => 7,
+        PipelineKind::Soft => 8,
+        PipelineKind::Additive => 9,
+        PipelineKind::AdditiveDoubleSided => 10,
     }
 }
 
@@ -390,7 +397,7 @@ mod shadow_distance_tests {
             skin: skin.map(|x| crate::backend::RenderSkin { joint_matrices: vec![Mat4::from_translation(Vec3::X * x)].into() }),
             geometry_revision: skin.map(|x| x.to_bits() as u64).unwrap_or(1),
             sprite: None,
-            sprite_batch: None,
+            particle_batch: None,
             render_layers: 1,
             baked_lightmap: None,
             baked_probes: None,
@@ -428,7 +435,7 @@ mod shape_cache_key_tests {
                 skin: None,
                 geometry_revision: 0,
                 sprite: None,
-                sprite_batch: None,
+                particle_batch: None,
                 render_layers: u32::MAX,
                 baked_lightmap: None,
                 baked_probes: None,

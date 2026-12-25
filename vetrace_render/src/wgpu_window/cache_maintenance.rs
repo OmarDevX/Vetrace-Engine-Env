@@ -111,7 +111,7 @@ impl WgpuRenderer {
             let loaded = object.mesh.is_some_and(|mesh| {
                 assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
             });
-            if !(object.skin.is_some() && loaded || object.sprite_batch.is_some()) {
+            if !(object.skin.is_some() && loaded || object.particle_batch.is_some()) {
                 continue;
             }
             match previous.remove(&pose_key(object)) {
@@ -131,7 +131,7 @@ impl WgpuRenderer {
     pub(super) fn prepare_cpu_geometry(
         &mut self, object: &RenderObject, assets: Option<&RenderAssets>,
     ) -> Option<PreparedCpuGeometry> {
-        let posed = object.skin.is_some() || object.sprite_batch.is_some();
+        let posed = object.skin.is_some() || object.particle_batch.is_some();
         if posed {
             if let Some(posed) = self.scene.cpu_geometry_cache.posed.get(&pose_key(object)) {
                 return Some(posed.clone());

@@ -22,6 +22,10 @@ pub enum StudioCommand {
     Rename { entity: Entity, name: String },
     SpawnEmpty,
     SpawnPrimitive(PrimitiveKind),
+    /// Adds an entity with one of `ParticleBundle::PRESETS`.
+    SpawnParticles(&'static str),
+    /// Replaces an entity's emitter, material and glow with those of a preset.
+    ApplyParticlePreset { entity: Entity, preset: &'static str },
     #[cfg(feature = "render_2d")]
     SpawnSprite2D,
     #[cfg(feature = "render_2d")]

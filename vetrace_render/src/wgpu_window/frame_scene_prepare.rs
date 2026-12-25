@@ -48,7 +48,10 @@ impl WgpuRenderer {
                 shadow_info.evsm_exponent,
             );
             uniform.set_model(object_model_matrix(pending.object));
-            if pending.object.sprite_batch.is_some() { uniform.tint_emission(); }
+            if let Some(batch) = pending.object.particle_batch.as_ref().filter(|_| custom_material.is_none()) {
+                uniform.tint_emission();
+                uniform.set_soft_edges(batch.soft_edges);
+            }
 
             let indirect_enabled = !matches!(
                 frame.post_processing.gi_mode,
