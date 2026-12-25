@@ -120,9 +120,15 @@ fn sample_directional_shadow(world_position: vec3<f32>, normal: vec3<f32>) -> f3
         return 1.0;
     }
 
-    let normal_bias = max(vetrace_custom.shadow_bias_extra.y, 0.0);
+    // Look from a little above the surface, or it shadows itself: by more where the
+    // light grazes it, and in far cascades, whose texels cover more ground.
+    let cascade = vetrace_custom.shadow_cascade_view_proj[cascade_index];
+    let across = length(vec3<f32>(cascade[0].x, cascade[1].x, cascade[2].x));
+    let texel = 2.0 / max(across * vetrace_custom.shadow_params.y, 0.0001);
+    let facing = clamp(dot(normalize(normal), normalize(-vetrace_custom.directional_lights[0].xyz)), 0.0, 1.0);
+    let normal_bias = max(vetrace_custom.shadow_bias_extra.y, texel * 2.0 * sqrt(1.0 - facing * facing));
     let biased_position = world_position + normalize(normal) * normal_bias;
-    let clip = vetrace_custom.shadow_cascade_view_proj[cascade_index] * vec4<f32>(biased_position, 1.0);
+    let clip = cascade * vec4<f32>(biased_position, 1.0);
     if (abs(clip.w) < 0.00001) {
         return 1.0;
     }
@@ -132,9 +138,7 @@ fn sample_directional_shadow(world_position: vec3<f32>, normal: vec3<f32>) -> f3
         return 1.0;
     }
 
-    let light_dir = normalize(-vetrace_custom.directional_lights[0].xyz);
-    let ndotl = clamp(dot(normalize(normal), light_dir), 0.0, 1.0);
-    let slope = 1.0 - ndotl;
+    let slope = 1.0 - facing;
     let base_bias = max(vetrace_custom.shadow_params.z, 0.0);
     let slope_bias = max(vetrace_custom.shadow_bias_extra.x, 0.0);
     let depth = ndc.z - base_bias * (1.0 + slope_bias * slope);

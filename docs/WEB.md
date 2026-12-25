@@ -1,6 +1,6 @@
 # Vetrace on the web
 
-Vetrace uses one WGPU renderer on desktop and in the browser. The browser crate no longer owns a second mesh pipeline or reduced WGSL shader. It creates a canvas surface and passes it to `vetrace_render::WgpuRenderer`, which owns the same geometry caches, materials, custom shaders, shadows, SSAO, SSR, render textures, reflection probes, environment lighting, bloom/FXAA, atmosphere/fog, baked-lighting, and runtime egui/UI paths used by native WGPU builds.
+Vetrace uses one WGPU renderer on desktop and in the browser. The browser crate no longer owns a second mesh pipeline or reduced WGSL shader. It creates a canvas surface and passes it to `vetrace_render::WgpuRenderer`, which owns the same geometry caches, materials, custom shaders, shadows, SSAO, SSR, render textures, reflection probes, environment lighting, bloom/FXAA, fog, baked-lighting, and runtime egui/UI paths used by native WGPU builds.
 
 Only platform services differ:
 

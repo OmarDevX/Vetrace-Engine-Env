@@ -8,6 +8,7 @@ use vetrace_project::{
 
 use crate::asset_browser::AssetBrowserState;
 use crate::build_panel::BuildPanelState;
+use crate::lights::LightKind;
 use crate::script_asset_ui::ScriptAssetUi;
 use crate::script_assets::{is_lua_script_field, LUA_SCRIPT_COMPONENT_ID};
 use crate::script_panel::ScriptEditorPanel;

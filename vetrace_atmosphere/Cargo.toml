@@ -1,0 +1,13 @@
+[package]
+name = "vetrace_atmosphere"
+version = "0.1.0"
+edition = "2024"
+description = "A sky of real air for Vetrace: blue days, sunsets, haze and other planets"
+
+[dependencies]
+vetrace_core = { path = "../vetrace_core" }
+vetrace_render = { path = "../vetrace_render" }
+glam = { workspace = true }
+half = "2"
+rayon = "1"
+serde = { workspace = true }

@@ -48,7 +48,7 @@ pub use baked_lighting::{
     baked_lighting_runtime_mode, unload_baked_lighting,
     BakedLightingBakeConfig, BakedLightingBakeReport,
 };
-pub use backend::{build_render_frame, build_object_index, material_color, primitive_radius, project_to_screen, HeadlessRenderTarget, RenderDirectionalLight, RenderEnvironment, RenderFrame, RenderObject, RenderOverlayRect, RenderPointLight, RenderReflectionProbe, RenderSkin, RenderSprite, RenderParticleBatch, RenderSpriteQuad, RenderSpotLight, RenderTarget, RenderTextureView, SceneRenderBackend};
+pub use backend::{build_render_frame, build_object_index, material_color, primitive_radius, project_to_screen, HeadlessRenderTarget, RenderDirectionalLight, RenderEnvironment, RenderSkySun, RenderFrame, RenderObject, RenderOverlayRect, RenderPointLight, RenderReflectionProbe, RenderSkin, RenderSprite, RenderParticleBatch, RenderSpriteQuad, RenderSpotLight, RenderTarget, RenderTextureView, SceneRenderBackend};
 #[cfg(feature = "render_2d")]
 pub use backend::RenderSprite2D;
 
@@ -63,7 +63,7 @@ pub use resources::{
     BakedLightingRuntimeMode, BakedLightingScene, BakedLightmapRegion, BakedProbeGrid, BakedProbeSample,
     Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayPanel,
     FreeFlightCameraController, ReflectionProbeCaptureRequests, ScreenSpaceOutlines, ScreenSpaceReflections, SCREEN_SPACE_OUTLINES_PASS_ID, SCREEN_SPACE_REFLECTIONS_PASS_ID,
-    CubemapAsset, EnvironmentCubemap, MeshAsset, MeshVertex, PostProcessInput, PresentModePreference, RenderAssets,
+    CubemapAsset, EnvironmentCubemap, SkySun, DEFAULT_SUN_DIRECTION, MeshAsset, MeshVertex, PostProcessInput, PresentModePreference, RenderAssets,
     RenderSettings, RenderStats, ShadowFilterMode, TextureAsset,
 };
 

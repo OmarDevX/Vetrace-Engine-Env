@@ -14,7 +14,7 @@ use vetrace_net::{
 use vetrace_pathfinding::{NavigationGrid, PathfindingSettings, PathfindingWorld};
 use vetrace_render::{
     bake_and_save_baked_lighting, cycle_baked_lighting_debug_mode, load_baked_lighting,
-    set_baked_lighting_runtime_mode, unload_baked_lighting, Atmosphere,
+    set_baked_lighting_runtime_mode, unload_baked_lighting,
     BakedLightingBakeConfig, BakedLightingRuntimeMode, BakedLightmapReceiver, BakedLightProbeDebugMarker, BakedLightProbeReceiver, Camera, CustomPostProcessPass, CustomPostProcessStack, CustomShaderCullMode,
     CustomShaderDepthCompare, CustomShaderMaterial, CustomShaderRenderBucket, DirectionalLight,
     EmissiveLightEmitter, Material, PostProcessInput, PresentModePreference, PrimitiveShape, RenderSettings, Renderable, ScreenSpaceRect,

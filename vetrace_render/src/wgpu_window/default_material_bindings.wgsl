@@ -148,11 +148,13 @@ fn fresnel_schlick_roughness(cos_theta: f32, f0: vec3<f32>, roughness: f32) -> v
 
 fn normal_from_map(input: FragmentInput) -> vec3<f32> {
     let geometric_n = normalize(input.normal);
-    let tangent = normalize(input.tangent.xyz);
-    var bitangent = normalize(cross(geometric_n, tangent) * input.tangent.w);
+    var bitangent = cross(geometric_n, input.tangent.xyz) * input.tangent.w;
+    // The tangents of built-in shapes point along the normal in places.
     if (dot(bitangent, bitangent) < 0.0001) {
-        bitangent = normalize(cross(geometric_n, vec3<f32>(0.0, 1.0, 0.0)));
+        bitangent = cross(geometric_n, vec3<f32>(0.0, 1.0, 0.0));
     }
+    bitangent = normalize(bitangent);
+    let tangent = cross(bitangent, geometric_n) * input.tangent.w;
     let sampled = textureSample(normal_texture, material_sampler, input.uv * max(vetrace_custom.params[0].xy, vec2<f32>(0.0001))).xyz * 2.0 - vec3<f32>(1.0);
     let normal_scale = max(vetrace_custom.pbr_extra.x, 0.0);
     let tangent_space = normalize(vec3<f32>(sampled.xy * normal_scale, sampled.z));

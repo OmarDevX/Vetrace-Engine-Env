@@ -21,6 +21,7 @@ impl StudioCommand {
             | StudioCommand::Rename { .. }
             | StudioCommand::SpawnEmpty
             | StudioCommand::SpawnPrimitive(..)
+            | StudioCommand::SpawnLight(..)
             | StudioCommand::SpawnParticles(..)
             | StudioCommand::ApplyParticlePreset { .. }
             | StudioCommand::DeleteSelected => CommandDomain::Entity,

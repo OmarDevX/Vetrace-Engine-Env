@@ -102,6 +102,12 @@ impl StudioPlugin {
                     settings.enabled = shown;
                 }
             }
+            StudioCommand::SpawnLight(kind) => {
+                let actor = crate::lights::spawn_light(engine, kind);
+                vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
+                self.status = format!("Added {}", kind.label());
+                self.mark_scene_changed(self.status.clone());
+            }
             StudioCommand::SpawnParticles(preset) => {
                 let actor = engine.spawn_actor(preset).with(Transform::default()).build();
                 vetrace_editor::select_editor_entity(engine, Some(actor.entity()));

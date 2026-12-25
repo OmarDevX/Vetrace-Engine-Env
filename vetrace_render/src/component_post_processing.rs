@@ -65,21 +65,3 @@ impl Default for PostProcessing {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Atmosphere {
-    pub sun_direction: Vec3,
-    pub sky_tint: Vec3,
-    pub ground_tint: Vec3,
-    pub intensity: f32,
-}
-
-impl Default for Atmosphere {
-    fn default() -> Self {
-        Self {
-            sun_direction: Vec3::new(0.0, 1.0, 0.0),
-            sky_tint: Vec3::new(0.45, 0.65, 1.0),
-            ground_tint: Vec3::new(0.35, 0.30, 0.25),
-            intensity: 1.0,
-        }
-    }
-}

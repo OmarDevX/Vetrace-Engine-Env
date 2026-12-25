@@ -5,6 +5,7 @@ mod bridge;
 mod build_panel;
 mod builds;
 mod debugger;
+mod lights;
 mod plugin;
 mod process;
 mod project_manager;

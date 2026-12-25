@@ -277,6 +277,37 @@ fn sunlight_matches_the_reflectance_formula() {
 }
 
 #[test]
+fn the_sun_of_a_sky_is_seen_but_lights_nothing_twice() {
+    let Some(mut harness) = Harness::new() else { return };
+    let to_sun = Vec3::new(0.0, 1.0, -1.0).normalize();
+    let scene = |target: Vec3, tint: f32| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 2.0, 0.0) + target, 0.1);
+        scene.add(PrimitiveShape::Plane, Vec3::new(10.0, 0.0, 10.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        scene.sun(-to_sun, 3.0);
+        let light = scene.engine.raw_world().query::<DirectionalLight>().into_iter().find(|(_, light)| light.intensity > 0.0);
+        let light = light.map(|(entity, _)| entity);
+        let night = CubemapAsset::from_faces_rgba8("night", 1, std::array::from_fn(|_| vec![0, 0, 0, 255])).unwrap();
+        let primary = scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_cubemap(night);
+        let sun = SkySun { light, tint: Vec3::splat(tint), angular_radius: 0.05 };
+        scene.engine.insert_resource(EnvironmentCubemap {
+            enabled: true,
+            primary: Some(primary),
+            sun: Some(sun),
+            ..EnvironmentCubemap::default()
+        });
+        scene
+    };
+    let disc = mean(&harness.render(&scene(to_sun, 1.0), &exact(3), 8, 8));
+    assert_close(disc, 25.0, 0.01, "the sun");
+    assert_eq!(mean(&harness.render(&scene(Vec3::Y, 1.0), &exact(3), 8, 8)), 0.0, "next to the sun");
+
+    let floor = Vec3::new(0.0, -1.0, 0.2).normalize();
+    let expected = 3.0 * bsdf_cos(0.8, 1.0, Vec3::Y, -floor, to_sun);
+    assert_close(mean(&harness.render(&scene(floor, 1.0), &exact(3), 8, 64)), expected, 0.01, "the floor");
+    assert_close(mean(&harness.render(&scene(floor, 0.5), &exact(3), 8, 64)), expected * 0.5, 0.01, "through thick air");
+}
+
+#[test]
 fn objects_cast_shadows() {
     let Some(mut harness) = Harness::new() else { return };
     let mut scene = Scene::new(0.0, Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 0.1);

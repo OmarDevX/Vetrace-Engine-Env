@@ -59,7 +59,7 @@ pub(crate) fn fallback_sun() -> GpuLight {
     GpuLight {
         kind: LIGHT_DIRECTIONAL,
         radiance: [1.0; 3],
-        direction: Vec3::new(-0.35, -1.0, -0.25).normalize().to_array(),
+        direction: vetrace_render::DEFAULT_SUN_DIRECTION.normalize().to_array(),
         casts_shadows: 1,
         ..bytemuck::Zeroable::zeroed()
     }

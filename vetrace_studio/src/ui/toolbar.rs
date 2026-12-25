@@ -198,6 +198,14 @@ impl StudioEguiTool {
                 self.command(StudioCommand::SpawnSprite2D);
                 ui.close();
             }
+            ui.menu_button("Light", |ui| {
+                for kind in LightKind::ALL {
+                    if ui.button(kind.label()).clicked() {
+                        self.command(StudioCommand::SpawnLight(kind));
+                        ui.close();
+                    }
+                }
+            });
             ui.menu_button("Particles", |ui| {
                 if let Some(preset) = inspector::particle_preset_menu(ui) { self.command(StudioCommand::SpawnParticles(preset)); }
             });

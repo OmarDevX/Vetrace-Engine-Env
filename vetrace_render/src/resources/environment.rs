@@ -1,6 +1,25 @@
 use serde::{Deserialize, Serialize};
 
+use glam::Vec3;
+use vetrace_core::Entity;
+
 use crate::components::CubemapHandle;
+
+/// Direction of the light that scenes without any get.
+pub const DEFAULT_SUN_DIRECTION: Vec3 = Vec3::new(-0.35, -1.0, -0.25);
+
+/// The light that a sky was made for. It is drawn as a disc, and shines through the
+/// sky's air.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SkySun {
+    /// The entity with its `DirectionalLight`, or `None` for the light that scenes
+    /// without any get.
+    pub light: Option<Entity>,
+    /// What becomes of its light on the way to the scene, by color.
+    pub tint: Vec3,
+    /// Radius of its disc in radians. Zero hides it.
+    pub angular_radius: f32,
+}
 
 /// Scene-wide sky and image-based-lighting selection.
 ///
@@ -18,6 +37,8 @@ pub struct EnvironmentCubemap {
     pub draw_sky: bool,
     pub diffuse_ibl: bool,
     pub specular_ibl: bool,
+    #[serde(default)]
+    pub sun: Option<SkySun>,
 }
 
 impl Default for EnvironmentCubemap {
@@ -32,6 +53,7 @@ impl Default for EnvironmentCubemap {
             draw_sky: true,
             diffuse_ibl: false,
             specular_ibl: true,
+            sun: None,
         }
     }
 }

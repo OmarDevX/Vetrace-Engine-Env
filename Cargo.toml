@@ -4,6 +4,7 @@ members = [
     "simple_shooter",
     "vetrace_animation",
     "vetrace_asset",
+    "vetrace_atmosphere",
     "vetrace_audio",
     "vetrace_build",
     "vetrace_core",

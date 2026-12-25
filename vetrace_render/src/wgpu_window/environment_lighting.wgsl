@@ -160,6 +160,7 @@ fn environment_specular_ibl(
     return vec4<f32>(specular, coverage);
 }
 
+// The last level holds the average light around each direction.
 fn environment_diffuse_ibl(normal: vec3<f32>) -> vec3<f32> {
     if (environment.params1.y < 0.5) {
         return vec3<f32>(0.0);

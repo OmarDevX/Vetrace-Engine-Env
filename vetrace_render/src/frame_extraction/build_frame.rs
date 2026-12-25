@@ -19,7 +19,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         .get_resource::<PostProcessing>()
         .cloned()
         .unwrap_or_default();
-    let environment = {
+    let mut environment = {
         profile_scope!("frame.environment");
         extract_environment(engine, assets)
     };
@@ -29,6 +29,10 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         profile_scope!("frame.extract_scene");
         extract_scene(engine, assets, baked_lighting, max_reflection_capture_resolution)
     };
+
+    if let (Some(environment), Some(sun)) = (environment.as_mut(), sky_sun(engine)) {
+        environment.sun = sun_disc(sun, scene.sun);
+    }
 
     let (reflection_global_signature, reflection_layer_signatures) = {
         profile_scope!("frame.reflection_signatures");
@@ -90,7 +94,6 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         reflection_probes: scene.reflection_probes,
         reflection_global_signature,
         reflection_layer_signatures,
-        atmosphere: scene.atmosphere,
         fog: scene.fog,
         post_processing,
         custom_post_process_passes,

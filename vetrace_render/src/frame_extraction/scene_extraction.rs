@@ -18,7 +18,8 @@ pub(super) struct SceneExtraction {
     pub(super) point_lights: Vec<RenderPointLight>,
     pub(super) spot_lights: Vec<RenderSpotLight>,
     pub(super) reflection_probes: Vec<RenderReflectionProbe>,
-    pub(super) atmosphere: Option<Atmosphere>,
+    /// Direction and light of the sky's sun, once found.
+    pub(super) sun: Option<(Vec3, Vec3)>,
     pub(super) fog: Option<VolumetricFog>,
     pub(super) skins: SkinCache,
 }

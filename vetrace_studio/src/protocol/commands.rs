@@ -8,6 +8,8 @@ use vetrace_project::ProjectManifest;
 use vetrace_script_editor::ExternalChangeResolution;
 use vetrace_scripting_lua::LuaDebuggerCommand;
 
+use crate::lights::LightKind;
+
 #[derive(Clone, Debug)]
 pub enum StudioCommand {
     Select(Option<Entity>),
@@ -25,6 +27,7 @@ pub enum StudioCommand {
     /// Shows the scene ray traced, or with the normal renderer.
     #[cfg(feature = "raytracing")]
     SetRayTracedView(bool),
+    SpawnLight(LightKind),
     /// Adds an entity with one of `ParticleBundle::PRESETS`.
     SpawnParticles(&'static str),
     /// Replaces an entity's emitter, material and glow with those of a preset.

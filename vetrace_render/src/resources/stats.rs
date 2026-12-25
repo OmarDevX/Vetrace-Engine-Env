@@ -9,6 +9,5 @@ pub struct RenderStats {
     pub directional_lights: usize,
     pub point_lights: usize,
     pub spot_lights: usize,
-    pub has_atmosphere: bool,
     pub has_fog: bool,
 }

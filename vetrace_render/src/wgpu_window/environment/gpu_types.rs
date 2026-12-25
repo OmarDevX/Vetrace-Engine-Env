@@ -20,6 +20,10 @@ pub(super) struct EnvironmentUniform {
     pub(super) params1: [f32; 4],
     /// x = exposure, y = gamma, z = tone mapper, w = reserved.
     pub(super) post_process: [f32; 4],
+    /// xyz = towards the sun of the sky, w = radius of its disc in radians.
+    pub(super) sun_direction: [f32; 4],
+    /// rgb = its radiance, w = reserved.
+    pub(super) sun_radiance: [f32; 4],
 }
 
 impl Default for EnvironmentUniform {
@@ -29,6 +33,8 @@ impl Default for EnvironmentUniform {
             params0: [0.0, 1.0, 0.0, 0.0],
             params1: [0.0, 0.0, 0.0, 0.0],
             post_process: [1.0, 2.2, 1.0, 0.0],
+            sun_direction: [0.0; 4],
+            sun_radiance: [0.0; 4],
         }
     }
 }

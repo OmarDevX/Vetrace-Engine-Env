@@ -306,6 +306,52 @@
         }
       ],
       "children": []
+    },
+    {
+      "id": "3c0c58de-6c1f-4a5e-9d0b-6a5f0e4f2b11",
+      "name": "Sun and Sky",
+      "transform": {
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "type": "vetrace.render.directional_light",
+          "data": {
+            "direction": [
+              -0.5,
+              -0.7,
+              -0.6
+            ],
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 4.0,
+            "shadow_mode": "Soft"
+          }
+        },
+        {
+          "type": "vetrace.atmosphere",
+          "data": {}
+        }
+      ],
+      "children": []
     }
   ],
   "resources": {

@@ -84,6 +84,7 @@ impl WgpuRenderer {
         let (global_primary_slot, global_secondary_slot, global_transition) = environment
             .map(|value| self.environment_slot_pair(value.primary, value.secondary, value.transition))
             .unwrap_or((0, 0, 0.0));
+        let sun = environment.and_then(|value| value.sun);
         let uniform = EnvironmentUniform {
             slots_counts: [
                 global_primary_slot,
@@ -109,6 +110,8 @@ impl WgpuRenderer {
                 frame.post_processing.tone_mapper.shader_value(),
                 0.0,
             ],
+            sun_direction: sun.map_or([0.0; 4], |sun| sun.direction.extend(sun.angular_radius).to_array()),
+            sun_radiance: sun.map_or([0.0; 4], |sun| sun.radiance.extend(0.0).to_array()),
         };
         self.core.queue.write_buffer(&self.environment.environment_uniform_buffer, 0, bytemuck::bytes_of(&uniform));
         let capture_uniform = EnvironmentUniform {
@@ -121,6 +124,9 @@ impl WgpuRenderer {
             params0: uniform.params0,
             params1: [uniform.params1[0], uniform.params1[1], uniform.params1[2], 1.0],
             post_process: uniform.post_process,
+            // Too small for the texels of a capture, where it would flicker.
+            sun_direction: [0.0; 4],
+            sun_radiance: [0.0; 4],
         };
         self.core.queue.write_buffer(
             &self.environment.capture_environment_uniform_buffer,

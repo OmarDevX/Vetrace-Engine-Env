@@ -6,6 +6,7 @@ description = "Project editor application for Vetrace Engine"
 
 [dependencies]
 vetrace_asset = { path = "../vetrace_asset" }
+vetrace_atmosphere = { path = "../vetrace_atmosphere" }
 vetrace_build = { path = "../vetrace_build", features = ["template_download"] }
 vetrace_core = { path = "../vetrace_core" }
 vetrace_editor = { path = "../vetrace_editor", features = ["window"] }
