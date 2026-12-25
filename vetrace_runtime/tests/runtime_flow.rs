@@ -344,12 +344,11 @@ fn ray_tracing_follows_the_project_and_scripts_can_change_it() {
         project.manifest_mut().rendering.ray_tracing = ray_tracing;
         let mut runtime = VetraceRuntime::builder(project).mode(RuntimeMode::Test).run_project_scripts(frames > 0).build().unwrap();
         for _ in 0..frames { runtime.update(1.0 / 60.0).unwrap(); }
-        let settings = runtime.engine().get_resource::<RaytracingSettings>().unwrap();
-        (settings.enabled, settings.mode)
+        runtime.engine().get_resource::<RaytracingSettings>().unwrap().active_mode()
     };
-    assert_eq!(mode(RayTracing::Off, 0), (false, RaytracingMode::Denoised));
-    assert_eq!(mode(RayTracing::Dlss, 0), (true, RaytracingMode::Dlss));
-    assert_eq!(mode(RayTracing::Denoised, 2), (true, RaytracingMode::Dlss));
+    assert_eq!(mode(RayTracing::Off, 0), None);
+    assert_eq!(mode(RayTracing::Dlss, 0), Some(RaytracingMode::Dlss));
+    assert_eq!(mode(RayTracing::Denoised, 2), Some(RaytracingMode::Dlss));
 }
 
 #[test]

@@ -4,6 +4,8 @@ use vetrace_asset::{AssetDiagnosticSeverity, AssetId, AssetKind, AssetStatus};
 use vetrace_build::ExportPreset;
 use vetrace_core::{ComponentSchema, DynamicValue, Entity, FieldPath, FieldSchema};
 use vetrace_project::ProjectManifest;
+#[cfg(feature = "raytracing")]
+use vetrace_raytracing::{DlssSupport, RaytracingMode};
 use vetrace_script_editor::LanguageContext;
 
 use crate::debugger::DebuggerSnapshot;
@@ -100,12 +102,14 @@ pub struct BuildSnapshot {
     pub last_report: Option<BuildReportSnapshot>,
 }
 
-/// Whether the scene is shown ray traced.
+/// How the scene is shown, and what else this computer could do.
 #[cfg(feature = "raytracing")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RayTracingView {
-    pub shown: bool,
+    /// `None` for the normal renderer.
+    pub mode: Option<RaytracingMode>,
     pub supported: bool,
+    pub dlss: DlssSupport,
 }
 
 #[derive(Clone, Debug, Default)]

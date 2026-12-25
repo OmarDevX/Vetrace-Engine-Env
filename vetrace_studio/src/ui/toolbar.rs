@@ -169,12 +169,7 @@ impl StudioEguiTool {
     fn draw_creation_controls(&self, ui: &mut egui::Ui, snapshot: &StudioSnapshot) {
         #[cfg(feature = "raytracing")]
         {
-            let view = snapshot.ray_tracing;
-            let button = ui
-                .add_enabled(view.supported, egui::Button::selectable(view.shown, "Ray traced"))
-                .on_hover_text("Show the scene ray traced. Project settings decide whether the game is.")
-                .on_disabled_hover_text("This graphics card or its driver has no ray tracing.");
-            if button.clicked() { self.command(StudioCommand::SetRayTracedView(!view.shown)); }
+            self.draw_ray_tracing_menu(ui, snapshot.ray_tracing);
             ui.separator();
         }
         #[cfg(feature = "render_2d")]
@@ -227,6 +222,44 @@ impl StudioEguiTool {
             self.command(StudioCommand::DeleteSelected);
         }
         ui.separator();
+    }
+
+    #[cfg(feature = "raytracing")]
+    fn draw_ray_tracing_menu(&self, ui: &mut egui::Ui, view: RayTracingView) {
+        let label = match view.mode {
+            None => "Ray tracing: Off",
+            Some(RaytracingMode::Dlss) if view.dlss == DlssSupport::Supported => "Ray tracing: DLSS",
+            Some(RaytracingMode::Dlss) => "Ray tracing: no DLSS",
+            Some(_) => "Ray tracing: On",
+        };
+        ui.add_enabled_ui(view.supported, |ui| {
+            ui.menu_button(label, |ui| {
+                for (mode, name) in [
+                    (None, "Off"),
+                    (Some(RaytracingMode::Dlss), "DLSS"),
+                    (Some(RaytracingMode::Denoised), "Engine denoiser"),
+                ] {
+                    let built = mode != Some(RaytracingMode::Dlss) || view.dlss != DlssSupport::NotBuilt;
+                    if ui.add_enabled(built, egui::Button::selectable(view.mode == mode, name)).clicked() {
+                        self.command(StudioCommand::SetRayTracedView(mode));
+                        ui.close();
+                    }
+                }
+                let note = match view.dlss {
+                    DlssSupport::Supported => return,
+                    DlssSupport::NotBuilt => "This Studio was built without DLSS, see docs/ray-tracing.md.",
+                    DlssSupport::Unsupported => {
+                        "DLSS isn't available and looks like Engine denoiser. Often DLSS_SDK is not set; the terminal says more once DLSS is chosen."
+                    }
+                };
+                ui.separator();
+                ui.set_max_width(220.0);
+                ui.weak(note);
+            })
+            .response
+            .on_hover_text("How Studio shows the scene. Project settings decide how the game looks.")
+            .on_disabled_hover_text("This graphics card or its driver has no ray tracing.");
+        });
     }
 
     fn draw_scene_status_and_navigation(

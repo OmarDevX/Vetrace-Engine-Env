@@ -1,6 +1,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::error::Error;
 use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
 
 use vetrace_core::{App, Engine, InputState};
 use vetrace_project::{VetraceProject, PROJECT_MANIFEST_FILE};
@@ -17,7 +18,7 @@ pub(crate) struct RuntimeApp {
     project: VetraceProject,
     config: RuntimeConfig,
     project_settings_fingerprint: Option<u64>,
-    project_settings_poll_seconds: f32,
+    project_settings_checked: Instant,
 }
 
 impl RuntimeApp {
@@ -27,7 +28,7 @@ impl RuntimeApp {
             project,
             config,
             project_settings_fingerprint,
-            project_settings_poll_seconds: 0.0,
+            project_settings_checked: Instant::now(),
         }
     }
 
@@ -40,16 +41,16 @@ impl RuntimeApp {
         Ok(())
     }
 
-    fn refresh_editor_project_settings(&mut self, engine: &mut Engine, dt: f32) {
+    fn refresh_editor_project_settings(&mut self, engine: &mut Engine) {
         if self.config.mode != RuntimeMode::EditorPreview {
             return;
         }
 
-        self.project_settings_poll_seconds += dt.max(0.0).min(0.1);
-        if self.project_settings_poll_seconds < 0.25 {
+        // By the clock, as an editor's game time stands still.
+        if self.project_settings_checked.elapsed() < Duration::from_millis(250) {
             return;
         }
-        self.project_settings_poll_seconds = 0.0;
+        self.project_settings_checked = Instant::now();
 
         let fingerprint = manifest_fingerprint(&self.project);
         if fingerprint.is_none() || fingerprint == self.project_settings_fingerprint {
@@ -94,8 +95,8 @@ impl App for RuntimeApp {
         Ok(())
     }
 
-    fn update(&mut self, engine: &mut Engine, dt: f32) {
-        self.refresh_editor_project_settings(engine, dt);
+    fn update(&mut self, engine: &mut Engine, _dt: f32) {
+        self.refresh_editor_project_settings(engine);
 
         let should_stop = self.config.stop_on_window_close
             && engine

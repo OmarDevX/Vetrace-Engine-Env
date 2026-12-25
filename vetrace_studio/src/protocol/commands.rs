@@ -24,9 +24,9 @@ pub enum StudioCommand {
     Rename { entity: Entity, name: String },
     SpawnEmpty,
     SpawnPrimitive(PrimitiveKind),
-    /// Shows the scene ray traced, or with the normal renderer.
+    /// Shows the scene ray traced, or with the normal renderer for `None`.
     #[cfg(feature = "raytracing")]
-    SetRayTracedView(bool),
+    SetRayTracedView(Option<vetrace_raytracing::RaytracingMode>),
     SpawnLight(LightKind),
     /// Adds an entity with one of `ParticleBundle::PRESETS`.
     SpawnParticles(&'static str),

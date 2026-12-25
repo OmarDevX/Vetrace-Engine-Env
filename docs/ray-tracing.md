@@ -25,8 +25,9 @@ It needs a graphics card and driver with Vulkan ray queries, such as an NVIDIA R
 card or an AMD RX 6000 or newer. Other computers show the game with the normal
 renderer, so light your scenes in a way that works for both.
 
-**Ray traced** in Studio's toolbar shows the scene that way while you edit. It changes
-nothing in the project.
+**Ray tracing** in Studio's toolbar shows the scene that way while you edit: with DLSS,
+or with the engine's own denoiser, as players without DLSS see it. This is only for the
+editor. The project's setting decides how the game looks, also when you press Play.
 
 ## Lua
 
