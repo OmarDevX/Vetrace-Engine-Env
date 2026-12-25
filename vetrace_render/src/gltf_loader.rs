@@ -7,7 +7,6 @@
 //! collision nodes, but it does not create Rapier bodies/colliders directly.
 
 use std::path::{Path, PathBuf};
-#[cfg(feature = "gltf_animation")]
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
@@ -24,6 +23,8 @@ mod assets;
 #[cfg(feature = "gltf_animation")]
 mod animations;
 mod materials;
+#[cfg(test)]
+mod material_tests;
 mod meshes;
 mod nodes;
 mod collisions;

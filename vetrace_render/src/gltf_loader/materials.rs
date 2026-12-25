@@ -1,15 +1,54 @@
 use super::*;
 
-pub(crate) fn import_materials(engine: &mut Engine, document: &gltf::Document, texture_handles: &[Option<TextureHandle>]) -> Vec<MaterialHandle> {
+/// Opacity of imported glass in renderers that blend it instead of tracing it.
+const BLENDED_GLASS_ALPHA: f32 = 0.35;
+
+pub(crate) fn import_materials(
+    engine: &mut Engine,
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+    texture_handles: &[Option<TextureHandle>],
+) -> Vec<MaterialHandle> {
     let mut handles = Vec::new();
     for material in document.materials() {
-        let handle = {
-            let assets = render_assets_mut(engine);
-            assets.insert_material(material_from_gltf(&material, texture_handles))
-        };
+        let mut imported = material_from_gltf(&material, texture_handles);
+        if is_glass(&material) {
+            imported.is_glass = true;
+            imported.thin_glass = !is_solid(&material, document, buffers);
+            imported.alpha_mode = AlphaMode::Blend;
+            imported.alpha = imported.alpha.min(BLENDED_GLASS_ALPHA);
+        }
+        if !UvMapping::shared_by_all_textures(&material) {
+            eprintln!(
+                "vetrace_render: glTF material '{}' places its textures differently from each other; all of them follow the first one",
+                material.name().unwrap_or("unnamed")
+            );
+        }
+        let handle = render_assets_mut(engine).insert_material(imported);
         handles.push(handle);
     }
     handles
+}
+
+/// `Material` is glass or it isn't, so partly transmissive materials stay opaque.
+fn is_glass(material: &gltf::Material) -> bool {
+    let pbr = material.pbr_metallic_roughness();
+    let metal = pbr.metallic_factor() >= 0.5 && pbr.metallic_roughness_texture().is_none();
+    !metal
+        && material.transmission().is_some_and(|transmission| {
+            transmission.transmission_factor() >= 0.5 && transmission.transmission_texture().is_none()
+        })
+}
+
+/// glTF calls glass without a thickness thin. Exporters rarely write one, so
+/// closed shapes such as a glass ball count as solid too.
+fn is_solid(material: &gltf::Material, document: &gltf::Document, buffers: &[gltf::buffer::Data]) -> bool {
+    if material.volume().is_some_and(|volume| volume.thickness_factor() > 0.0) { return true; }
+    document
+        .meshes()
+        .flat_map(|mesh| mesh.primitives())
+        .filter(|primitive| primitive.material().index() == material.index())
+        .all(|primitive| encloses_volume(&primitive, buffers))
 }
 
 fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<TextureHandle>]) -> Material {
@@ -64,7 +103,7 @@ fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<Textu
         occlusion_texture,
         baked_rgb_ao,
         emissive_texture,
-        emissive: Vec3::new(emissive[0], emissive[1], emissive[2]),
+        emissive: Vec3::from_array(emissive) * material.emissive_strength().unwrap_or(1.0).max(0.0),
         roughness: pbr.roughness_factor().clamp(0.04, 1.0),
         metallic: pbr.metallic_factor().clamp(0.0, 1.0),
         alpha,
@@ -74,7 +113,8 @@ fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<Textu
         normal_scale: normal_info.map(|info| info.scale()).unwrap_or(1.0).max(0.0),
         occlusion_strength: occlusion_info.map(|info| info.strength()).unwrap_or(1.0).clamp(0.0, 1.0),
         is_glass: false,
+        thin_glass: false,
         specular_f0: Vec3::splat(0.04),
-        ior: 1.5,
+        ior: material.ior().unwrap_or(1.5).max(1.0),
     }
 }

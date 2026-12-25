@@ -128,7 +128,7 @@ fn material_flags(object: &RenderObject, material: &Material) -> u32 {
             && object.shape.as_ref().is_some_and(|shape| {
                 matches!(shape.primitive, PrimitiveShape::Plane | PrimitiveShape::Quad)
             });
-        if flat { flags |= FLAG_THIN; }
+        if flat || material.thin_glass { flags |= FLAG_THIN; }
         return flags;
     }
     // Same rule the raster renderer uses to pick its transparent pipeline.

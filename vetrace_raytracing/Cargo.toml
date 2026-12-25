@@ -27,7 +27,7 @@ dlss-stub = ["dlss_wgpu?/mock"]
 
 [dev-dependencies]
 pollster = "0.3"
-vetrace_render = { path = "../vetrace_render", features = ["wgpu_window"] }
+vetrace_render = { path = "../vetrace_render", features = ["wgpu_window", "gltf_loader", "egui_overlay"] }
 
 [[example]]
 name = "path_traced_room"
