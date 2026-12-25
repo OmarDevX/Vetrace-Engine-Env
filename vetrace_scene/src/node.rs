@@ -294,4 +294,35 @@ mod tests {
         assert_eq!(material.metallic, expected.metallic);
         assert_eq!(material.alpha, expected.alpha);
     }
+    #[test]
+    fn scene_files_keep_every_setting_of_a_material() {
+        let authored = Material {
+            base_color: Vec3::new(0.9, 0.5, 0.2),
+            roughness: 0.1,
+            metallic: 0.3,
+            alpha: 0.4,
+            alpha_mode: vetrace_render::AlphaMode::Additive,
+            alpha_cutoff: 0.2,
+            emissive: Vec3::new(3.0, 2.0, 1.0),
+            is_glass: true,
+            thin_glass: true,
+            ior: 1.33,
+            specular_f0: Vec3::splat(0.1),
+            double_sided: false,
+            normal_scale: 0.7,
+            occlusion_strength: 0.6,
+            base_color_texture_path: Some("assets/a.png".to_owned()),
+            uv_scale: glam::Vec2::new(2.0, 3.0),
+            ..Material::default()
+        };
+        let mut engine = Engine::new();
+        engine.spawn_actor("Lamp").with(Transform::default()).with(authored.clone()).build();
+        let saved = serde_json::to_string(&crate::SceneDocument::from_engine(&engine, "Scene")).unwrap();
+
+        let document: crate::SceneDocument = serde_json::from_str(&saved).unwrap();
+        let mut engine = Engine::new();
+        let scene = document.instantiate(&mut engine).unwrap();
+        let loaded = scene.roots[0].get_component::<Material>(&engine).unwrap();
+        assert_eq!(format!("{loaded:?}"), format!("{authored:?}"));
+    }
 }
