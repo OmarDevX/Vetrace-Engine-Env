@@ -213,7 +213,8 @@ mod tests {
     }
 
     fn batch(sprites: &[BatchedSprite]) -> SpriteBatch3D {
-        let mut batch = SpriteBatch3D { fallback_texture: Some(TextureHandle(9)), ..SpriteBatch3D::default() };
+        let mut batch = SpriteBatch3D::default();
+        batch.fallback_texture = Some(TextureHandle(9));
         batch.sprites_mut().extend_from_slice(sprites);
         batch
     }
