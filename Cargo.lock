@@ -3813,6 +3813,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vetrace_core",
+ "vetrace_physics",
  "vetrace_render",
 ]
 
@@ -3888,6 +3889,7 @@ dependencies = [
  "uuid",
  "vetrace_core",
  "vetrace_particles",
+ "vetrace_physics",
  "vetrace_profiler",
  "vetrace_render",
 ]
@@ -3997,6 +3999,7 @@ dependencies = [
  "vetrace_core",
  "vetrace_editor",
  "vetrace_lua_tools",
+ "vetrace_particles",
  "vetrace_primitives",
  "vetrace_project",
  "vetrace_render",

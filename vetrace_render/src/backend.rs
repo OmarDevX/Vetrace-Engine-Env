@@ -9,7 +9,7 @@ use vetrace_core::{DebugTextOverlayPanel, Entity, InputState};
 use vetrace_profiler::{ProfilerReport, ProfilerUiSettings};
 
 use crate::baked_lighting::render_baked_lighting_for_object;
-use crate::components::{AlphaMode, BatchedSprite, SpriteBatch3D, Atmosphere, Bloom, CubemapHandle, BakedLightmapReceiver, BakedLightProbeReceiver, CustomShaderMaterial, DirectionalLight, EmissiveLightEmitter, Material, MeshHandle, ObjMesh, Outline, PointLight, PostProcessing, PrimitiveShape, ReflectionProbe, ReflectionProbeCaptureMode, ReflectionProbeCustomMaterialCaptureMode, ReflectionProbeInvalidationMode, ReflectionProbeParallaxMode, Renderable, RenderLayers, RenderTextureCamera, ScreenSpaceRect, ShadowMode, Shape, SpotLight, Sprite3D, VolumetricFog, ALL_RENDER_LAYERS};
+use crate::components::{AlphaMode, BatchForm, BatchedParticle, ParticleBatch, Atmosphere, Bloom, CubemapHandle, BakedLightmapReceiver, BakedLightProbeReceiver, CustomShaderMaterial, DirectionalLight, EmissiveLightEmitter, Material, MeshHandle, ObjMesh, Outline, PointLight, PostProcessing, PrimitiveShape, ReflectionProbe, ReflectionProbeCaptureMode, ReflectionProbeCustomMaterialCaptureMode, ReflectionProbeInvalidationMode, ReflectionProbeParallaxMode, Renderable, RenderLayers, RenderTextureCamera, ScreenSpaceRect, ShadowMode, Shape, SpotLight, Sprite3D, VolumetricFog, ALL_RENDER_LAYERS};
 #[cfg(feature = "render_2d")]
 use crate::components::{CanvasItem2D, Sprite2D};
 use crate::resources::{BakedLightingScene, Camera, CustomPostProcessPass, CustomPostProcessStack, EguiOverlayInputSnapshot, EguiOverlayKeyEvent, EguiOverlayKeyboardInputSnapshot, EguiOverlayPanel, EnvironmentCubemap, RenderAssets, RenderSettings, RenderStats, ScreenSpaceOutlines, ScreenSpaceReflections};
@@ -34,6 +34,8 @@ mod entity_environment;
 mod entity_ui;
 #[path = "frame_extraction/entity_renderables.rs"]
 mod entity_renderables;
+#[path = "frame_extraction/entity_particles.rs"]
+mod entity_particles;
 #[path = "frame_extraction/entity_sprites.rs"]
 mod entity_sprites;
 #[cfg(feature = "render_2d")]
@@ -59,6 +61,7 @@ pub use utils::{build_object_index, material_color, primitive_radius, project_to
 use emissive_lights::*;
 use entity_environment::*;
 use entity_renderables::*;
+use entity_particles::*;
 use entity_sprites::*;
 #[cfg(feature = "render_2d")]
 use entity_2d::*;

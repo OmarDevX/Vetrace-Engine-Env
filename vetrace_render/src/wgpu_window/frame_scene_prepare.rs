@@ -48,7 +48,10 @@ impl WgpuRenderer {
                 shadow_info.evsm_exponent,
             );
             uniform.set_model(object_model_matrix(pending.object));
-            if pending.object.sprite_batch.is_some() { uniform.tint_emission(); }
+            if let Some(batch) = pending.object.particle_batch.as_ref().filter(|_| custom_material.is_none()) {
+                uniform.tint_emission();
+                uniform.set_particles(batch);
+            }
 
             let indirect_enabled = !matches!(
                 frame.post_processing.gi_mode,
@@ -96,7 +99,10 @@ impl WgpuRenderer {
                 self.selected_reflection_probe_indices(frame, &pending, scene_frame);
             uniform.set_reflection_probes(reflection_probe_indices, reflection_probe_count);
             profile_scope!("scene.prepare_draw");
-            let buffers = self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, scene_frame);
+            let buffers = match &pending.sprites {
+                Some(sprites) => sprites.clone(),
+                None => self.geometry_buffers_for(pending.geometry_key, pending.geometry_signature, &pending.geometry, scene_frame),
+            };
             let signature = scene_draw_signature(&pending, 0);
             let draw = self.prepare_draw(
                 scene_cache_key(pending.object.cache_id(), 0),

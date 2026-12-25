@@ -94,7 +94,7 @@ impl RenderExtension for PathTracerExtension {
     }
 
     fn draws_object(&self, object: &RenderObject) -> bool {
-        !crate::scene::sprite_on_top(object, self.settings.mode)
+        !crate::scene::drawn_on_top(object, self.settings.mode)
     }
 
     fn render_scene(&mut self, context: &mut SceneContext<'_>) {

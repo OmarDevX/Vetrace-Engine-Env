@@ -62,7 +62,7 @@ fn material_from_gltf(material: &gltf::Material, texture_handles: &[Option<Textu
     };
     let alpha = match alpha_mode {
         AlphaMode::Opaque => 1.0,
-        AlphaMode::Mask | AlphaMode::Blend => base[3].clamp(0.0, 1.0),
+        AlphaMode::Mask | AlphaMode::Blend | AlphaMode::Additive => base[3].clamp(0.0, 1.0),
     };
     let base_color_texture = pbr
         .base_color_texture()

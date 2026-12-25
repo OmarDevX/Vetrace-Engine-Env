@@ -128,12 +128,14 @@ impl WgpuRenderer {
             PipelineKind::DefaultDoubleSided => {
                 if transparent { &self.pipelines.capture_transparent_double_sided_pipeline } else { &self.pipelines.capture_default_double_sided_pipeline }
             }
-            PipelineKind::Transparent => &self.pipelines.capture_transparent_pipeline,
-            PipelineKind::TransparentDoubleSided => &self.pipelines.capture_transparent_double_sided_pipeline,
+            PipelineKind::Transparent | PipelineKind::Additive => &self.pipelines.capture_transparent_pipeline,
+            PipelineKind::TransparentDoubleSided | PipelineKind::Soft | PipelineKind::AdditiveDoubleSided => &self.pipelines.capture_transparent_double_sided_pipeline,
             PipelineKind::Custom { key, .. } => {
                 let Some(pipeline) = self.pipelines.custom_capture_pipelines.get(key) else { return; };
                 pipeline
             }
+            // Captures draw sprites as ordinary triangles.
+            PipelineKind::Sprites | PipelineKind::AdditiveSprites => return,
             PipelineKind::OutlineMask | PipelineKind::OutlineOverlay => return,
         };
         pass.set_pipeline(pipeline);

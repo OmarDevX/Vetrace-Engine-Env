@@ -48,7 +48,7 @@ pub use baked_lighting::{
     baked_lighting_runtime_mode, unload_baked_lighting,
     BakedLightingBakeConfig, BakedLightingBakeReport,
 };
-pub use backend::{build_render_frame, build_object_index, material_color, primitive_radius, project_to_screen, HeadlessRenderTarget, RenderDirectionalLight, RenderEnvironment, RenderFrame, RenderObject, RenderOverlayRect, RenderPointLight, RenderReflectionProbe, RenderSkin, RenderSprite, RenderSpriteBatch, RenderSpriteQuad, RenderSpotLight, RenderTarget, RenderTextureView, SceneRenderBackend};
+pub use backend::{build_render_frame, build_object_index, material_color, primitive_radius, project_to_screen, HeadlessRenderTarget, RenderDirectionalLight, RenderEnvironment, RenderFrame, RenderObject, RenderOverlayRect, RenderPointLight, RenderReflectionProbe, RenderSkin, RenderSprite, RenderParticleBatch, RenderSpriteQuad, RenderSpotLight, RenderTarget, RenderTextureView, SceneRenderBackend};
 #[cfg(feature = "render_2d")]
 pub use backend::RenderSprite2D;
 

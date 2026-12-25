@@ -20,6 +20,7 @@ use crate::protocol::{
 mod bottom_panel;
 mod confirmation;
 mod console;
+mod curve_editor;
 mod dynamic_value;
 mod inspector;
 mod inspector_panel;

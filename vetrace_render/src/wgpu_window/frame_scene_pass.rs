@@ -9,7 +9,7 @@ pub(super) enum SceneOutputTarget<'a> {
     PostProcessTargetA,
     RenderTexture {
         color: &'a wgpu::TextureView,
-        depth: &'a wgpu::TextureView,
+        depth: &'a DepthTarget,
         camera: &'a wgpu::BindGroup,
     },
 }
@@ -20,6 +20,32 @@ pub(super) enum SceneStart {
     Clear([f32; 4]),
     /// Keep what a scene extension drew, including its sky.
     Continue,
+}
+
+/// Another scene pass that draws over what the ones before it left.
+fn continue_scene_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    color: &wgpu::TextureView,
+    depth: &DepthTarget,
+    reads_depth: bool,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("vetrace wgpu scene pass, continued"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: color,
+            resolve_target: None,
+            depth_slice: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: &depth.view,
+            depth_ops: (!reads_depth).then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
 }
 
 impl WgpuRenderer {
@@ -41,7 +67,7 @@ impl WgpuRenderer {
         let Some(scene_output_view) = self.scene_output_view(output) else {
             return;
         };
-        let scene_depth_view = self.scene_depth_view(output);
+        let scene_depth = self.scene_depth(output);
         let scene_camera_bind_group = self.scene_camera_bind_group(output);
         let (color_load, depth_load) = match start {
             SceneStart::Clear(clear) => (
@@ -66,7 +92,7 @@ impl WgpuRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: scene_depth_view,
+                    view: &scene_depth.view,
                     depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
@@ -86,18 +112,32 @@ impl WgpuRenderer {
                 pass.draw(0..3, 0..1);
             }
 
-            transparent_draws.sort_by(|a, b| b.sort_depth.partial_cmp(&a.sort_depth).unwrap_or(std::cmp::Ordering::Equal));
-            for draw in transparent_draws {
-                self.draw_prepared_scene_draw(&mut pass, draw, scene_camera_bind_group);
+            // What samples the depth needs a pass that does not write it, so
+            // the pass ends at each change between the two.
+            for draws in [&mut *transparent_draws, &mut *overlay_draws] {
+                draws.sort_by(|a, b| b.sort_depth.partial_cmp(&a.sort_depth).unwrap_or(std::cmp::Ordering::Equal));
             }
-
-            overlay_draws.sort_by(|a, b| b.sort_depth.partial_cmp(&a.sort_depth).unwrap_or(std::cmp::Ordering::Equal));
-            for draw in overlay_draws {
+            let mut reads_depth = false;
+            for draw in transparent_draws.iter().chain(overlay_draws.iter()) {
+                if reads_depth != reads_scene_depth(&draw.pipeline) {
+                    reads_depth = !reads_depth;
+                    drop(pass);
+                    pass = continue_scene_pass(encoder, scene_output_view, scene_depth, reads_depth);
+                    if reads_depth { pass.set_bind_group(3, &self.scene_depth_bind_group(scene_depth), &[]); }
+                }
                 self.draw_prepared_scene_draw(&mut pass, draw, scene_camera_bind_group);
             }
         }
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.scene_pass_cpu_encode", started.elapsed());
+    }
+
+    fn scene_depth_bind_group(&self, depth: &DepthTarget) -> wgpu::BindGroup {
+        self.core.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vetrace scene depth"),
+            layout: &self.pipelines.soft_pipelines.depth_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&depth.sample_view) }],
+        })
     }
 
     pub(super) fn render_outline_draws(
@@ -116,7 +156,7 @@ impl WgpuRenderer {
             let Some(scene_output_view) = self.scene_output_view(output) else {
                 return;
             };
-            let scene_depth_view = self.scene_depth_view(output);
+            let scene_depth_view = &self.scene_depth(output).view;
             let scene_camera_bind_group = self.scene_camera_bind_group(output);
             #[cfg(not(feature = "profiler"))]
             let outline_timestamp_writes = None;
@@ -165,7 +205,7 @@ impl WgpuRenderer {
             pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..draw.index_count, 0, 0..1);
         } else {
-            pass.draw(0..draw.vertex_count, 0..1);
+            pass.draw(0..draw.vertex_count, 0..draw.instance_count);
         }
     }
 
@@ -206,10 +246,10 @@ impl WgpuRenderer {
         }
     }
 
-    pub(super) fn scene_depth_view<'a>(&'a self, output: SceneOutputTarget<'a>) -> &'a wgpu::TextureView {
+    pub(super) fn scene_depth<'a>(&'a self, output: SceneOutputTarget<'a>) -> &'a DepthTarget {
         match output {
             SceneOutputTarget::RenderTexture { depth, .. } => depth,
-            _ => &self.core.depth.view,
+            _ => &self.core.depth,
         }
     }
 

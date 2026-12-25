@@ -96,8 +96,25 @@ pub(super) fn is_transparent_pipeline(pipeline: &PipelineKind) -> bool {
         pipeline,
         PipelineKind::Transparent
             | PipelineKind::TransparentDoubleSided
+            | PipelineKind::Soft
+            | PipelineKind::Additive
+            | PipelineKind::AdditiveDoubleSided
+            | PipelineKind::Sprites
+            | PipelineKind::AdditiveSprites
             | PipelineKind::Custom { bucket: CustomShaderRenderBucket::Transparent, .. }
             | PipelineKind::Custom { bucket: CustomShaderRenderBucket::Overlay, .. }
+    )
+}
+
+/// Whether the pipeline samples the scene's depth, and so cannot write it.
+pub(super) fn reads_scene_depth(pipeline: &PipelineKind) -> bool {
+    matches!(
+        pipeline,
+        PipelineKind::Soft
+            | PipelineKind::Additive
+            | PipelineKind::AdditiveDoubleSided
+            | PipelineKind::Sprites
+            | PipelineKind::AdditiveSprites
     )
 }
 
@@ -105,7 +122,15 @@ pub(super) fn is_overlay_pipeline(pipeline: &PipelineKind) -> bool {
     matches!(pipeline, PipelineKind::Custom { bucket: CustomShaderRenderBucket::Overlay, .. })
 }
 
-pub(super) fn material_pipeline_kind(material: &Material) -> PipelineKind {
+/// The pipeline for an object without a custom shader.
+pub(super) fn object_pipeline_kind(object: &RenderObject) -> PipelineKind {
+    let material = &object.material;
+    if material.alpha_mode == AlphaMode::Additive {
+        return if material.double_sided { PipelineKind::AdditiveDoubleSided } else { PipelineKind::Additive };
+    }
+    if material.alpha_mode == AlphaMode::Blend && object.particle_batch.as_ref().is_some_and(|batch| batch.soft_edges > 0.0) {
+        return PipelineKind::Soft;
+    }
     let transparent = material.alpha_mode == AlphaMode::Blend
         || (material.alpha_mode == AlphaMode::Opaque && material.alpha < 0.999);
     match (transparent, material.double_sided) {
@@ -120,6 +145,6 @@ pub(super) fn alpha_mode_code(alpha_mode: AlphaMode) -> f32 {
     match alpha_mode {
         AlphaMode::Opaque => 0.0,
         AlphaMode::Mask => 1.0,
-        AlphaMode::Blend => 2.0,
+        AlphaMode::Blend | AlphaMode::Additive => 2.0,
     }
 }

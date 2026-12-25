@@ -245,7 +245,7 @@ mod ambient_occlusion_pipeline_builders;
 #[allow(unused_imports)]
 use ambient_occlusion_pipeline_builders::*;
 #[path = "object_pipeline_builders.rs"]
-mod object_pipeline_builders;
+pub(super) mod object_pipeline_builders;
 #[allow(unused_imports)]
 use object_pipeline_builders::*;
 #[path = "outline_pipeline_builders.rs"]
@@ -276,6 +276,12 @@ use frame_uniforms::*;
 mod geometry;
 #[allow(unused_imports)]
 use geometry::*;
+#[path = "particle_geometry.rs"]
+mod particle_geometry;
+use particle_geometry::*;
+#[path = "particle_sprites.rs"]
+pub(super) mod particle_sprites;
+use particle_sprites::*;
 #[cfg(feature = "wgpu_window")]
 #[path = "input.rs"]
 mod input;

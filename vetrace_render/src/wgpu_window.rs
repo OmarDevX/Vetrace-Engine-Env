@@ -43,7 +43,7 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 #[cfg(feature = "wgpu_window")]
 use winit::window::{CursorGrabMode, Window, WindowBuilder, WindowId};
 
-use crate::backend::{RenderSpriteBatch, RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
+use crate::backend::{RenderParticleBatch, RenderFrame, RenderObject, RenderOverlayRect, RenderReflectionProbe, RenderTarget};
 use crate::components::{
     AlphaMode, CustomShaderCullMode, CustomShaderDepthCompare, CustomShaderMaterial,
     CustomShaderReflectionCaptureMode, CustomShaderRenderBucket, Material, PrimitiveShape, ShadowMode, Shape,
@@ -192,6 +192,9 @@ struct SceneGpuState {
     baked_lightmap_texture: Option<(u64, GpuTextureResource)>,
     geometry_buffer_cache: HashMap<u64, CachedGeometryBuffers>,
     cpu_geometry_cache: CpuGeometryCache,
+    sprite_cache: HashMap<u64, implementation::particle_sprites::CachedSprites>,
+    /// Kept to be filled again every frame.
+    sprite_scratch: Vec<implementation::particle_sprites::GpuSprite>,
     scene_draw_cache: HashMap<u64, CachedSceneDraw>,
     scene_cache_frame: u64,
 }
@@ -201,6 +204,7 @@ struct RenderPipelineState {
     default_double_sided_pipeline: wgpu::RenderPipeline,
     transparent_pipeline: wgpu::RenderPipeline,
     transparent_double_sided_pipeline: wgpu::RenderPipeline,
+    soft_pipelines: implementation::object_pipeline_builders::SoftPipelines,
     sky_pipeline: wgpu::RenderPipeline,
     capture_default_pipeline: wgpu::RenderPipeline,
     capture_default_double_sided_pipeline: wgpu::RenderPipeline,

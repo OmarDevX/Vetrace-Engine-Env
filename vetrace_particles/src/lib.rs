@@ -17,14 +17,19 @@
 //! and emission. An emissive material makes them glow, and the path tracer
 //! lights the scene with them. Every emitter is drawn as one object, however
 //! many particles it has.
+//!
+//! With the `physics` feature, particles collide with `vetrace_physics`
+//! colliders.
 
+mod curve;
 mod emitter;
 mod plugin;
 mod presets;
 mod random;
 mod simulation;
 
-pub use emitter::{EmitterShape, ParticleEmitter};
-pub use plugin::ParticlesPlugin;
+pub use curve::{Curve, Gradient};
+pub use emitter::{EmitterShape, EmitterTrigger, ParticleCollision, ParticleEmitter, ParticleForm};
+pub use plugin::{ParticlePreview, ParticlesPlugin};
 pub use presets::ParticleBundle;
 pub use simulation::Particles;

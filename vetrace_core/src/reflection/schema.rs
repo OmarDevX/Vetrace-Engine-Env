@@ -21,6 +21,11 @@ pub enum FieldKind {
     Enum,
     AssetPath,
     EntityReference,
+    /// A number that changes over time: a list of `[time, value]` points.
+    Curve,
+    /// A color that changes over time: a list of
+    /// `[time, red, green, blue, alpha]` points.
+    Gradient,
     Array,
     Object,
     Unknown,
@@ -81,6 +86,9 @@ pub struct FieldSchema {
     pub lua_accessible: bool,
     #[serde(default)]
     pub description: Option<String>,
+    /// Heading that inspectors show this field under, for components with many.
+    #[serde(default)]
+    pub group: Option<String>,
     #[serde(default)]
     pub numeric_range: Option<NumericRange>,
     #[serde(default)]
@@ -107,6 +115,7 @@ impl FieldSchema {
             serializable: true,
             lua_accessible: true,
             description: None,
+            group: None,
             numeric_range: None,
             children,
         }
@@ -149,6 +158,11 @@ impl FieldSchema {
 
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    pub fn with_group(mut self, group: impl Into<String>) -> Self {
+        self.group = Some(group.into());
         self
     }
 

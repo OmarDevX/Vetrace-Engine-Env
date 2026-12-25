@@ -4,16 +4,17 @@ use std::error::Error;
 use glam::Vec3;
 #[cfg(feature = "render_2d")]
 use glam::{Vec2, Vec4};
-use vetrace_core::{DynamicValue, Engine, FieldPath, InputState, Plugin, Transform};
+use vetrace_core::{Actor, Bundle, DynamicValue, Engine, FieldPath, InputState, Plugin, Transform};
 use vetrace_editor::{
     EditorKeyboardCapture, EditorOnly, EditorPointerCapture, EditorState, EditorViewportBounds,
     UndoHistory,
 };
+use vetrace_particles::ParticleBundle;
 use vetrace_primitives::{spawn_primitive_actor, PrimitiveColliderOptions, PrimitiveSpawnOptions};
 #[cfg(feature = "render_2d")]
 use vetrace_primitives::{spawn_sprite_2d_actor, Sprite2DSpawnOptions};
 use vetrace_project::VetraceProject;
-use vetrace_render::{Camera, EguiToolRegistry, RenderSettings};
+use vetrace_render::{Camera, EguiToolRegistry, EmissiveLightEmitter, RenderSettings};
 #[cfg(feature = "render_2d")]
 use vetrace_render::{Camera2D, RenderAssets, Sprite2D, TextureAsset};
 

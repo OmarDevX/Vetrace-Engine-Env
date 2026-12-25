@@ -9,6 +9,13 @@ pub(super) enum PipelineKind {
     DefaultDoubleSided,
     Transparent,
     TransparentDoubleSided,
+    /// Double-sided and fading out near geometry.
+    Soft,
+    Additive,
+    AdditiveDoubleSided,
+    /// Particle sprites whose quads the GPU builds, soft like those above.
+    Sprites,
+    AdditiveSprites,
     Custom { key: String, bucket: CustomShaderRenderBucket },
     OutlineMask,
     OutlineOverlay,
@@ -25,6 +32,7 @@ pub(super) struct PreparedGeometryBuffers {
     pub(super) index_buffer: Option<Arc<wgpu::Buffer>>,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
+    pub(super) instance_count: u32,
 }
 
 impl PreparedGeometryBuffers {
@@ -49,6 +57,7 @@ pub(super) struct PreparedDraw {
     pub(super) material_bind_group: Arc<wgpu::BindGroup>,
     pub(super) vertex_count: u32,
     pub(super) index_count: u32,
+    pub(super) instance_count: u32,
     pub(super) pipeline: PipelineKind,
     pub(super) sort_depth: f32,
 }
@@ -58,6 +67,8 @@ pub(super) struct PendingDraw<'a> {
     pub(super) geometry: Arc<IndexedGeometry>,
     pub(super) geometry_key: u64,
     pub(super) geometry_signature: GeometryBufferSignature,
+    /// On the GPU already, for sprites, which have no `geometry`.
+    pub(super) sprites: Option<PreparedGeometryBuffers>,
     pub(super) pipeline: PipelineKind,
     pub(super) use_custom_material: bool,
     pub(super) sort_depth: f32,

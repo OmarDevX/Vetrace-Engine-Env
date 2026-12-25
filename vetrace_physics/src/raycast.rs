@@ -52,6 +52,29 @@ pub(crate) fn update_raycast_components(engine: &mut Engine) {
     }
 }
 
+/// Where something small meets a collider.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfaceHit {
+    pub position: Vec3,
+    /// Points out of the collider.
+    pub normal: Vec3,
+}
+
+impl PhysicsState {
+    /// The first surface that something small hits on its way from a point along
+    /// a vector. Sensors and the collider of `except` are left out, and whatever
+    /// starts inside a collider may leave it.
+    pub fn first_surface(&self, from: Vec3, way: Vec3, except: Option<Entity>) -> Option<SurfaceHit> {
+        let ray = Ray::new(Point::new(from.x, from.y, from.z), Vector::new(way.x, way.y, way.z));
+        let mut filter = QueryFilter::default().exclude_sensors();
+        filter.exclude_collider = except.and_then(|entity| self.entity_colliders.get(&entity)).copied();
+        let (_, hit) = self.query_pipeline.cast_ray_and_get_normal(&self.bodies, &self.colliders, &ray, 1.0, true, filter)?;
+        let normal = Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z).try_normalize()?;
+        (hit.time_of_impact > 0.0 && normal.dot(way) < 0.0)
+            .then(|| SurfaceHit { position: from + way * hit.time_of_impact, normal })
+    }
+}
+
 /// Casts a ray against authored `Collider` components directly from ECS state.
 ///
 /// This is useful for gameplay queries that must be correct immediately after a

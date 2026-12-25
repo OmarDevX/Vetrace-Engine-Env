@@ -154,7 +154,7 @@ pub(super) fn reflection_scene_signatures(
 
     let mut layers = [0xcbf29ce484222325_u64; 32];
     // Nor must particles themselves, which change every frame.
-    for object in objects.iter().filter(|object| object.sprite_batch.is_none()) {
+    for object in objects.iter().filter(|object| object.particle_batch.is_none()) {
         let signature = reflection_object_signature(object, assets);
         for (bit, layer_signature) in layers.iter_mut().enumerate() {
             if object.render_layers & (1_u32 << bit) != 0 {

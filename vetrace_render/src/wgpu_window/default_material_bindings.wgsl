@@ -50,6 +50,7 @@ struct Camera {
     view_proj: mat4x4<f32>,
     camera_position: vec4<f32>,
     camera_forward: vec4<f32>,
+    inverse_view_proj: mat4x4<f32>,
 };
 
 @group(0) @binding(0)

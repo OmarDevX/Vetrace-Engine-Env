@@ -2,12 +2,20 @@ use super::*;
 
 /// glTF-compatible alpha handling. `Mask` keeps depth writes and discards
 /// pixels below `Material::alpha_cutoff`; `Blend` is rendered in the transparent
-/// pass with depth writes disabled.
+/// pass with depth writes disabled. `Additive` is too, and only ever makes what
+/// is behind it brighter: for magic, lasers and flames. The path tracer blends
+/// it instead in `Reference` mode and in reflections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, vetrace_core::VetraceEnum)]
 pub enum AlphaMode {
     Opaque,
     Mask,
     Blend,
+    Additive,
+}
+
+impl AlphaMode {
+    /// Whether surfaces show what is behind them, and are drawn after it.
+    pub fn blends(self) -> bool { matches!(self, Self::Blend | Self::Additive) }
 }
 
 impl Default for AlphaMode {

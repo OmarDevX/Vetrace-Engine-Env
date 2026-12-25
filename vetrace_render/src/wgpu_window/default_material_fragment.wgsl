@@ -170,8 +170,7 @@ fn evaluate_light(
     return mix(pbr, diffuse + specular, blend);
 }
 
-@fragment
-fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
+fn shade(input: FragmentInput) -> vec4<f32> {
     let health = clamp(vetrace_custom.time_health.y, 0.0, 1.0);
     let material_uv = input.uv * max(vetrace_custom.params[0].xy, vec2<f32>(0.0001));
     let base_tex = textureSample(base_color_texture, material_sampler, material_uv);
@@ -357,4 +356,30 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         color = apply_simple_volumetric_fog(lit_color, input.world_position);
     }
     return vec4<f32>(apply_tonemap(color), output_alpha);
+}
+
+@fragment
+fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
+    return shade(input);
+}
+
+@group(3) @binding(0)
+var scene_depth: texture_depth_2d;
+
+// Fades out over a distance of `params[1].x` before it cuts into what is behind
+// it, or into the camera.
+@fragment
+fn fs_soft(@builtin(position) pixel: vec4<f32>, input: FragmentInput) -> @location(0) vec4<f32> {
+    let color = shade(input);
+    let distance = vetrace_custom.params[1].x;
+    if (distance <= 0.0) {
+        return color;
+    }
+    let place = pixel.xy / vec2<f32>(textureDimensions(scene_depth)) * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    let depth = textureLoad(scene_depth, vec2<i32>(pixel.xy), 0);
+    let behind = camera.inverse_view_proj * vec4<f32>(place, depth, 1.0);
+    let forward = camera.camera_forward.xyz;
+    let gap = dot(behind.xyz / behind.w - input.world_position, forward);
+    let near = dot(input.world_position - camera.camera_position.xyz, forward);
+    return vec4<f32>(color.rgb, color.a * smoothstep(0.0, 1.0, min(gap, near) / distance));
 }

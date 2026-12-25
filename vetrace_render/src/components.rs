@@ -11,8 +11,8 @@ mod gltf_collision;
 mod material;
 #[path = "component_primitives.rs"]
 mod primitives;
-#[path = "component_sprite_batch.rs"]
-mod sprite_batch;
+#[path = "component_particle_batch.rs"]
+mod particle_batch;
 #[path = "component_custom_shader.rs"]
 mod custom_shader;
 #[path = "component_render_texture.rs"]
@@ -39,6 +39,6 @@ pub use material::*;
 pub use post_processing::*;
 pub use primitives::*;
 pub use render_texture::*;
-pub use sprite_batch::*;
+pub use particle_batch::*;
 #[cfg(feature = "render_2d")]
 pub use render_2d::*;

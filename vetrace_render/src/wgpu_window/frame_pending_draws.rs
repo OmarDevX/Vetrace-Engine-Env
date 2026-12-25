@@ -8,7 +8,8 @@ impl WgpuRenderer {
         frame: &'a RenderFrame,
         assets: Option<&'a RenderAssets>,
     ) -> Vec<PendingDraw<'a>> {
-        self.pose_skinned_geometry(&frame.objects, assets);
+        let traced = self.scene_extension_for(frame).is_some();
+        self.pose_skinned_geometry(&frame.objects, assets, traced);
         self.prepare_pending_draws_for_view(
             frame,
             assets,
@@ -43,12 +44,25 @@ impl WgpuRenderer {
             }) {
                 continue;
             }
-            let Some(prepared) = self.prepare_cpu_geometry(object, assets) else { continue; };
             let sort_depth = object_sort_depth(object, camera_position);
+            if draws_as_sprites(object) {
+                let Some((sprites, (bounds_min, bounds_max))) = self.prepare_sprites(object) else { continue; };
+                let additive = object.material.alpha_mode == AlphaMode::Additive;
+                let geometry = IndexedGeometry { vertices: Vec::new(), indices: None };
+                pending_draws.push(PendingDraw {
+                    object, geometry_key: geometry_cache_key(object, None),
+                    geometry_signature: geometry_buffer_signature(object, &geometry, None),
+                    geometry: Arc::new(geometry), sprites: Some(sprites),
+                    pipeline: if additive { PipelineKind::AdditiveSprites } else { PipelineKind::Sprites },
+                    use_custom_material: false, sort_depth, bounds_min, bounds_max,
+                });
+                continue;
+            }
+            let Some(prepared) = self.prepare_cpu_geometry(object, assets) else { continue; };
             let pipeline = if let Some(custom) = &object.custom_shader {
                 PipelineKind::Custom { key: self.ensure_custom_pipeline(custom, assets), bucket: custom.render_bucket }
             } else {
-                material_pipeline_kind(&object.material)
+                object_pipeline_kind(object)
             };
             let (bounds_min, bounds_max) = world_bounds_from_local(object, prepared.local_bounds);
             if !bounds_min.x.is_finite() || !bounds_max.x.is_finite() {
@@ -56,7 +70,7 @@ impl WgpuRenderer {
             }
             pending_draws.push(PendingDraw {
                 object, geometry: prepared.geometry, geometry_key: prepared.key,
-                geometry_signature: prepared.signature, pipeline, use_custom_material: object.custom_shader.is_some(),
+                geometry_signature: prepared.signature, sprites: None, pipeline, use_custom_material: object.custom_shader.is_some(),
                 sort_depth, bounds_min, bounds_max,
             });
         }
@@ -78,7 +92,7 @@ impl WgpuRenderer {
             if object.entity.0 == probe.entity.0 || object.render_layers & layer_mask == 0 {
                 continue;
             }
-            if matches!(object.material.alpha_mode, AlphaMode::Blend) && !probe.capture_transparent {
+            if object.material.alpha_mode.blends() && !probe.capture_transparent {
                 continue;
             }
 
@@ -96,11 +110,11 @@ impl WgpuRenderer {
                             bucket: custom.render_bucket,
                         }
                     }
-                    _ => material_pipeline_kind(&object.material),
+                    _ => object_pipeline_kind(object),
                 };
                 effective_mode
             } else {
-                material_pipeline_kind(&object.material)
+                object_pipeline_kind(object)
             };
 
             if matches!(
@@ -128,6 +142,7 @@ impl WgpuRenderer {
                 geometry: prepared.geometry,
                 geometry_key: prepared.key,
                 geometry_signature: prepared.signature,
+                sprites: None,
                 pipeline,
                 use_custom_material,
                 sort_depth,

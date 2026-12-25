@@ -96,6 +96,15 @@ impl StudioPlugin {
                 self.status = status.clone();
                 self.mark_scene_changed(status);
             }
+            StudioCommand::SpawnParticles(preset) => {
+                let actor = engine.spawn_actor(preset).with(Transform::default()).build();
+                vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
+                self.apply_particle_preset(engine, actor, preset);
+            }
+            StudioCommand::ApplyParticlePreset { entity, preset } => match engine.actor(entity) {
+                Some(actor) => self.apply_particle_preset(engine, actor, preset),
+                None => self.log("selected entity no longer exists"),
+            },
             #[cfg(feature = "render_2d")]
             StudioCommand::SpawnSprite2D => {
                 self.spawn_sprite_2d(engine, None, None);
@@ -132,6 +141,20 @@ impl StudioPlugin {
                 }
             }
             _ => unreachable!("non-entity command routed to entity handler"),
+        }
+    }
+
+    fn apply_particle_preset(&mut self, engine: &mut Engine, actor: Actor, preset: &str) {
+        let Some((name, bundle)) = ParticleBundle::PRESETS.into_iter().find(|(name, _)| *name == preset) else { return; };
+        // Not every effect glows.
+        actor.remove::<EmissiveLightEmitter>(engine);
+        match bundle().insert(actor, engine) {
+            Ok(()) => {
+                let status = format!("Added the {name} particles");
+                self.status = status.clone();
+                self.mark_scene_changed(status);
+            }
+            Err(error) => self.log(error.to_string()),
         }
     }
 }

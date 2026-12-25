@@ -33,7 +33,7 @@ pub use scene_definitions::*;
 pub use plugin::{add_dynamic_box, RapierPhysicsPlugin};
 #[cfg(feature = "gltf_collisions")]
 pub use gltf_collisions::{apply_gltf_imported_colliders, GltfCollisionApplyReport};
-pub use raycast::raycast_colliders;
+pub use raycast::{raycast_colliders, SurfaceHit};
 pub use state::PhysicsState;
 #[cfg(feature = "physics_2d")]
 pub use physics_2d::*;

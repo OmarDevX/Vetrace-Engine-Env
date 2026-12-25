@@ -15,6 +15,13 @@ pub(super) fn draw_dynamic_value(
         return false;
     }
 
+    let id = egui::Id::unique(("point_editor", component_id, path.to_string()));
+    match schema.kind {
+        FieldKind::Curve => return curve_editor::curve_editor(ui, id, &schema.display_name, value),
+        FieldKind::Gradient => return curve_editor::gradient_editor(ui, id, &schema.display_name, value),
+        _ => {}
+    }
+
     match value {
         DynamicValue::Bool(current) => ui.checkbox(current, &schema.display_name).changed(),
         DynamicValue::I64(current) => {

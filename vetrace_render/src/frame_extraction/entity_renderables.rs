@@ -24,7 +24,7 @@ pub(super) fn extract_entity_renderables(
         || world.has::<Shape>(entity)
         || world.has::<ObjMesh>(entity)
         || world.has::<Sprite3D>(entity)
-        || world.has::<SpriteBatch3D>(entity)
+        || world.has::<ParticleBatch>(entity)
         || world.has::<ScreenSpaceRect>(entity)
         || world.has::<EmissiveLightEmitter>(entity))
     {
@@ -32,14 +32,14 @@ pub(super) fn extract_entity_renderables(
     }
 
     let material = material_for(engine, entity, assets);
-    let sprite_batch = engine.raw_world().get::<SpriteBatch3D>(entity);
+    let particle_batch = engine.raw_world().get::<ParticleBatch>(entity);
     if let Some(emitter) = engine.raw_world().get::<EmissiveLightEmitter>(entity) {
         let mut glow = material.emissive;
-        if let Some(batch) = sprite_batch { glow *= batch.average_color(); }
+        if let Some(batch) = particle_batch { glow *= batch.average_color(); }
         push_emissive_point_lights(emitter, glow, &transform, &mut scene.point_lights);
     }
-    if let Some(batch) = sprite_batch {
-        scene.objects.extend(sprite_batch_object(engine, entity, batch, material.clone(), assets, &scene.camera));
+    if let Some(batch) = particle_batch {
+        scene.objects.extend(particle_object(engine, entity, batch, material.clone(), assets, &scene.camera));
     }
 
     if extract_overlay(engine, entity, &material, scene) {
@@ -174,14 +174,14 @@ fn extract_render_object(
 ) {
     let shape = engine.raw_world().get::<Shape>(entity).cloned();
     let renderable = engine.raw_world().get::<Renderable>(entity);
-    let obj_mesh = engine.raw_world().get::<ObjMesh>(entity);
-    let mesh = renderable
-        .and_then(|renderable| renderable.mesh)
-        .or_else(|| obj_mesh.map(|mesh| mesh.mesh));
+    let mesh = own_mesh(engine.raw_world(), entity);
     // One entity draws one object: a shape or mesh goes before the sprite.
     let sprite = engine.raw_world().get::<Sprite3D>(entity).filter(|_| shape.is_none() && mesh.is_none());
-    // Without either, a `Renderable` draws a cube, unless it is there for a batch.
-    let stand_in = renderable.is_some() && !engine.raw_world().has::<SpriteBatch3D>(entity);
+    let particles = engine.raw_world().get::<ParticleBatch>(entity);
+    // They are what its mesh is for.
+    if particles.is_some_and(|batch| batch.form == BatchForm::Meshes) { return; }
+    // Without either, a `Renderable` draws a cube, unless it is there for particles.
+    let stand_in = renderable.is_some() && particles.is_none();
     if !stand_in && shape.is_none() && mesh.is_none() && sprite.is_none() {
         return;
     }
@@ -234,7 +234,7 @@ fn extract_render_object(
         outline,
         skin,
         sprite,
-        sprite_batch: None,
+        particle_batch: None,
         geometry_revision,
         render_layers,
         baked_lightmap: None,

@@ -53,6 +53,13 @@ impl WgpuRenderer {
             wgpu::CompareFunction::LessEqual,
             None,
         );
+        self.pipelines.soft_pipelines = SoftPipelines::new(
+            &self.core.device,
+            info,
+            &self.scene.material_layout,
+            &self.scene.camera_layout,
+            &self.environment.environment_layout,
+        );
         self.pipelines.sky_pipeline = create_sky_pipeline(&self.core.device, info, &self.scene.camera_layout, &self.environment.environment_layout);
         self.shadows.shadow_pipeline = create_shadow_pipeline(&self.core.device, &self.shadows.shadow_material_layout, &self.scene.camera_layout);
         self.shadows.evsm_moment_pipeline = create_evsm_moment_pipeline(&self.core.device, &self.shadows.evsm_moment_layout);
