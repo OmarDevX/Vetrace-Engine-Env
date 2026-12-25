@@ -167,6 +167,16 @@ impl StudioEguiTool {
     }
 
     fn draw_creation_controls(&self, ui: &mut egui::Ui, snapshot: &StudioSnapshot) {
+        #[cfg(feature = "raytracing")]
+        {
+            let view = snapshot.ray_tracing;
+            let button = ui
+                .add_enabled(view.supported, egui::Button::selectable(view.shown, "Ray traced"))
+                .on_hover_text("Show the scene ray traced. Project settings decide whether the game is.")
+                .on_disabled_hover_text("This graphics card or its driver has no ray tracing.");
+            if button.clicked() { self.command(StudioCommand::SetRayTracedView(!view.shown)); }
+            ui.separator();
+        }
         #[cfg(feature = "render_2d")]
         {
             let is_2d = snapshot.viewport_mode == vetrace_editor::EditorViewportMode::TwoD;

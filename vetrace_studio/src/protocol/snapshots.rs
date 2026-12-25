@@ -100,6 +100,14 @@ pub struct BuildSnapshot {
     pub last_report: Option<BuildReportSnapshot>,
 }
 
+/// Whether the scene is shown ray traced.
+#[cfg(feature = "raytracing")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RayTracingView {
+    pub shown: bool,
+    pub supported: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct StudioSnapshot {
     pub project_name: String,
@@ -127,6 +135,8 @@ pub struct StudioSnapshot {
     pub project_manifest: ProjectManifest,
     pub project_revision: u64,
     pub recovery_available: bool,
+    #[cfg(feature = "raytracing")]
+    pub ray_tracing: RayTracingView,
     #[cfg(feature = "render_2d")]
     pub viewport_mode: vetrace_editor::EditorViewportMode,
 }

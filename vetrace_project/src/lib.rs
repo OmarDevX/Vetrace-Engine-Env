@@ -27,7 +27,7 @@ pub use paths::{ProjectPath, ProjectPaths};
 pub use project::VetraceProject;
 pub use settings::{
     AdapterPreference, AmbientOcclusion, AntiAliasing, ApplicationSettings, GiMode,
-    PhysicsSettings, PresentMode, RenderingBackend, RenderingSettings, RuntimeSettings,
+    PhysicsSettings, PresentMode, RayTracing, RenderingBackend, RenderingSettings, RuntimeSettings,
     ScriptLanguage, ScriptingSettings, ShadowQuality,
 };
 pub use validation::{

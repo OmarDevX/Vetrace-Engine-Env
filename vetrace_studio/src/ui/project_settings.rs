@@ -116,6 +116,18 @@ impl StudioEguiTool {
                     (ShadowQuality::Medium, "Medium"), (ShadowQuality::High, "High"),
                     (ShadowQuality::Ultra, "Ultra"),
                 ]);
+                enum_combo(ui, "Ray tracing", "ray_tracing", &mut manifest.rendering.ray_tracing, &[
+                    (RayTracing::Off, "Off"), (RayTracing::Denoised, "On"), (RayTracing::Dlss, "On, with DLSS"),
+                ]);
+                match manifest.rendering.ray_tracing {
+                    RayTracing::Off => {}
+                    RayTracing::Denoised => {
+                        ui.weak("Graphics cards without ray tracing use the normal renderer.");
+                    }
+                    RayTracing::Dlss => {
+                        ui.weak("NVIDIA RTX cards use DLSS, and others the engine's own denoiser. Needs a player that was built with DLSS; see docs/ray-tracing.md before you publish a game with it.");
+                    }
+                }
                 enum_combo(ui, "Global illumination", "gi_mode", &mut manifest.rendering.gi_mode, &[
                     (GiMode::None, "None"), (GiMode::Baked, "Baked"), (GiMode::Ddgi, "DDGI"),
                 ]);

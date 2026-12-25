@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 // Pending-draw collection for the WGPU frame path.
 

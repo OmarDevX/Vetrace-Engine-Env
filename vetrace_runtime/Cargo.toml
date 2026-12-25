@@ -12,12 +12,14 @@ vetrace_net = { path = "../vetrace_net" }
 vetrace_particles = { path = "../vetrace_particles", features = ["physics"] }
 vetrace_physics = { path = "../vetrace_physics" }
 vetrace_project = { path = "../vetrace_project" }
+vetrace_raytracing = { path = "../vetrace_raytracing", optional = true }
 vetrace_render = { path = "../vetrace_render" }
 vetrace_scene = { path = "../vetrace_scene", features = ["physics"] }
 vetrace_scripting_lua = { path = "../vetrace_scripting_lua" }
 vetrace_ui = { path = "../vetrace_ui" }
 
 [dev-dependencies]
+vetrace_raytracing = { path = "../vetrace_raytracing" }
 uuid = { workspace = true }
 
 [features]
@@ -25,6 +27,10 @@ default = []
 render_2d = ["vetrace_render/render_2d", "vetrace_scene/render_2d"]
 physics_2d = ["vetrace_physics/physics_2d", "vetrace_scene/physics_2d"]
 window = ["vetrace_render/wgpu_window", "vetrace_render/egui_overlay"]
+# Hardware ray tracing, for projects that turn it on.
+raytracing = ["dep:vetrace_raytracing", "vetrace_scripting_lua/raytracing"]
+# NVIDIA DLSS for it. Needs the DLSS SDK to build.
+dlss = ["raytracing", "vetrace_raytracing/dlss"]
 software_window = ["vetrace_render/sdl_window"]
 audio_backend = ["vetrace_audio/kira_backend"]
 gltf = ["vetrace_render/gltf_animation", "vetrace_physics/gltf_collisions", "vetrace_scripting_lua/gltf_models"]

@@ -114,6 +114,15 @@ impl StudioPlugin {
             ..StudioSnapshot::default()
         };
         fill_scene_snapshot(engine, &mut snapshot);
+        #[cfg(feature = "raytracing")]
+        {
+            use vetrace_raytracing::{RaytracingSettings, RaytracingStats, RaytracingStatus};
+            let status = engine.get_resource::<RaytracingStats>().map(|stats| stats.status);
+            snapshot.ray_tracing = crate::protocol::RayTracingView {
+                shown: engine.get_resource::<RaytracingSettings>().is_some_and(|settings| settings.enabled),
+                supported: matches!(status, Some(RaytracingStatus::Disabled | RaytracingStatus::Active)),
+            };
+        }
         #[cfg(feature = "render_2d")]
         {
             snapshot.viewport_mode = engine

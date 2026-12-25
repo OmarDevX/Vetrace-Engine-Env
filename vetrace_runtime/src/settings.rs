@@ -1,7 +1,7 @@
 use vetrace_core::{Engine, FixedTime};
 use vetrace_project::{
     AdapterPreference as ProjectAdapterPreference, AmbientOcclusion, AntiAliasing, GiMode,
-    PresentMode, ShadowQuality, VetraceProject,
+    PresentMode, RayTracing, ShadowQuality, VetraceProject,
 };
 use vetrace_render::{
     AdapterPreference, AmbientOcclusionMode, AntiAliasingMode, GlobalIlluminationMode,
@@ -81,6 +81,11 @@ pub(crate) fn install_project_resources(
         if (manifest.rendering.render_scale - 1.0).abs() > f32::EPSILON {
             diagnostics.push_warning(
                 "rendering.render_scale is not yet mapped to the active renderer",
+            );
+        }
+        if manifest.rendering.ray_tracing != RayTracing::Off && !cfg!(feature = "raytracing") {
+            diagnostics.push_warning(
+                "ray tracing is enabled by the project, but this runtime build has no raytracing feature",
             );
         }
         match manifest.rendering.gi_mode {
@@ -178,6 +183,8 @@ pub(crate) fn apply_project_render_settings(
     }
     apply_shadow_quality(&mut settings, rendering.shadow_quality);
     engine.insert_resource(settings);
+    #[cfg(feature = "raytracing")]
+    apply_ray_tracing(engine, rendering.ray_tracing, mode);
 
     let mut post_processing = engine
         .get_resource::<PostProcessing>()
@@ -212,6 +219,23 @@ fn map_gi_mode(mode: GiMode) -> GlobalIlluminationMode {
         GiMode::Baked => GlobalIlluminationMode::Ambient,
         GiMode::Ddgi => GlobalIlluminationMode::Ddgi,
     }
+}
+
+/// Editors choose for themselves when to look at the scene ray traced, and then
+/// see it as the project will.
+#[cfg(feature = "raytracing")]
+fn apply_ray_tracing(engine: &mut Engine, ray_tracing: RayTracing, mode: RuntimeMode) {
+    use vetrace_raytracing::{RaytracingMode, RaytracingSettings};
+    let mut settings = engine
+        .get_resource::<RaytracingSettings>()
+        .cloned()
+        .unwrap_or(RaytracingSettings { enabled: false, ..RaytracingSettings::default() });
+    if mode != RuntimeMode::EditorPreview { settings.enabled = ray_tracing != RayTracing::Off; }
+    settings.mode = match ray_tracing {
+        RayTracing::Off | RayTracing::Denoised => RaytracingMode::Denoised,
+        RayTracing::Dlss => RaytracingMode::Dlss,
+    };
+    engine.insert_resource(settings);
 }
 
 fn apply_shadow_quality(settings: &mut RenderSettings, quality: ShadowQuality) {

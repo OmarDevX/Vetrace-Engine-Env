@@ -93,6 +93,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 - [Lua mods](docs/LUA_MODS.md)
 - [Build and export](docs/BUILD_EXPORT.md)
 - [Web runtime and examples](docs/WEB.md)
+- [Ray tracing in projects](docs/ray-tracing.md)
 - [Path tracing plugin](vetrace_raytracing/README.md)
 
 ## Main crates

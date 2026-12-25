@@ -22,6 +22,9 @@ pub enum StudioCommand {
     Rename { entity: Entity, name: String },
     SpawnEmpty,
     SpawnPrimitive(PrimitiveKind),
+    /// Shows the scene ray traced, or with the normal renderer.
+    #[cfg(feature = "raytracing")]
+    SetRayTracedView(bool),
     /// Adds an entity with one of `ParticleBundle::PRESETS`.
     SpawnParticles(&'static str),
     /// Replaces an entity's emitter, material and glow with those of a preset.

@@ -16,13 +16,19 @@ builds/desktop/
 └── licenses/          # copied when present beside the player template
 ```
 
+Games that use [ray tracing with DLSS](ray-tracing.md#dlss) also get NVIDIA's libraries.
+
 The exported player automatically discovers a single sidecar `.vpak`, `game.vpak`, or a package matching its executable name.
 
 ## Command line
 
-Build `vetrace-player` once, then export without invoking Cargo:
+Build `vetrace-player` once and let it write the file that exports need beside it, then
+export without invoking Cargo:
 
 ```bash
+cargo build --release -p vetrace_player
+target/release/vetrace-player --write-template-metadata target/release/vetrace-player
+
 vetrace-build \
   --player-template target/release/vetrace-player \
   --preset Desktop \

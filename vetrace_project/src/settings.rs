@@ -104,6 +104,7 @@ pub struct RenderingSettings {
     pub shadow_normal_bias: f32,
     pub shadow_cache_geometry: bool,
     pub gi_mode: GiMode,
+    pub ray_tracing: RayTracing,
 }
 
 impl Default for RenderingSettings {
@@ -129,6 +130,7 @@ impl Default for RenderingSettings {
             shadow_normal_bias: 0.025,
             shadow_cache_geometry: true,
             gi_mode: GiMode::None,
+            ray_tracing: RayTracing::Off,
         }
     }
 }
@@ -140,6 +142,20 @@ pub enum RenderingBackend {
     Auto,
     Wgpu,
     SoftwareSdl,
+}
+
+/// Whether light is traced with the graphics card's ray tracing hardware.
+/// Computers that lack it use the normal renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RayTracing {
+    #[default]
+    Off,
+    /// With the engine's own denoiser.
+    Denoised,
+    /// Denoised and upscaled by NVIDIA DLSS where it is available, and as
+    /// `Denoised` elsewhere.
+    Dlss,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

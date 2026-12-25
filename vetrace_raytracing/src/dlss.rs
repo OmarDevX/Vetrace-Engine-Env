@@ -31,6 +31,8 @@ pub(crate) struct Dlss {
     /// library look for updates.
     sdk: Option<Arc<Mutex<DlssSdk>>>,
     failed: bool,
+    /// Why, until someone who wants the mode was told.
+    complaint: Option<String>,
 }
 
 impl Dlss {
@@ -38,7 +40,7 @@ impl Dlss {
         // Checked first: a process in which NVIDIA's SDK failed to start for
         // want of its libraries crashes on exit.
         if !libraries_found() {
-            self.fail("DLSS_SDK does not point at a DLSS SDK with the Ray Reconstruction library".into());
+            self.fail("its Ray Reconstruction library is neither next to the program nor in the SDK that DLSS_SDK names".into());
             return None;
         }
         dlss_wgpu::create_instance(PROJECT_ID, descriptor, &mut self.support)
@@ -86,8 +88,11 @@ impl Dlss {
         }
     }
 
-    /// Loads the SDK, the first time the mode is wanted.
+    /// Loads the SDK, the first time the mode is wanted, or says why not.
     pub fn start(&mut self) {
+        if let Some(reason) = self.complaint.take() {
+            eprintln!("vetrace_raytracing: DLSS is unavailable, {reason}");
+        }
         if self.sdk.is_some() || self.support() != DlssSupport::Supported {
             return;
         }
@@ -170,21 +175,23 @@ impl Dlss {
 
     fn fail(&mut self, reason: String) {
         self.failed = true;
-        eprintln!("vetrace_raytracing: DLSS is unavailable, {reason}");
+        self.complaint = Some(reason);
     }
 }
 
-/// Whether the library NVIDIA's loader will look for is where the crate tells it
-/// to look.
+/// Whether NVIDIA's loader will find its library: in the SDK, or next to the
+/// executable, where a game ships it.
 fn libraries_found() -> bool {
     let (platform, library) = if cfg!(windows) {
         ("Windows_x86_64", "nvngx_dlssd")
     } else {
         ("Linux_x86_64", "libnvidia-ngx-dlssd")
     };
-    let Some(sdk) = std::env::var_os("DLSS_SDK") else { return false; };
-    let directory = std::path::Path::new(&sdk).join("lib").join(platform).join("rel");
-    std::fs::read_dir(directory).is_ok_and(|mut entries| {
-        entries.any(|entry| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with(library)))
+    let sdk = std::env::var_os("DLSS_SDK").map(|sdk| std::path::Path::new(&sdk).join("lib").join(platform).join("rel"));
+    let game = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned()));
+    [sdk, game].into_iter().flatten().any(|directory| {
+        std::fs::read_dir(directory).is_ok_and(|mut entries| {
+            entries.any(|entry| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with(library)))
+        })
     })
 }

@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 use crate::components::{BatchForm, BatchedParticle};
 use rayon::prelude::*;
 

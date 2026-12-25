@@ -5,6 +5,8 @@
 
 mod config;
 mod distribution;
+#[cfg(feature = "export")]
+mod dlss;
 mod error;
 #[cfg(feature = "export")]
 mod export;

@@ -10,8 +10,13 @@ use crate::{PathTracer, RaytracingMode, RaytracingSettings, RaytracingStats, Ray
 pub struct PathTracerExtension {
     settings: RaytracingSettings,
     max_textures: u32,
+    /// Where to create the tracer, on GPUs that support it.
+    gpu: Option<(wgpu::Device, wgpu::Queue)>,
+    /// Created when it is first enabled: building its shaders takes a while.
     tracer: Option<PathTracer>,
-    status: RaytracingStatus,
+    /// Whether the renderer has a device, and with it an answer.
+    attached: bool,
+    complained: bool,
     dlss: Dlss,
 }
 
@@ -20,8 +25,10 @@ impl PathTracerExtension {
         Self {
             settings: RaytracingSettings::default(),
             max_textures,
+            gpu: None,
             tracer: None,
-            status: RaytracingStatus::Waiting,
+            attached: false,
+            complained: false,
             dlss: Dlss::default(),
         }
     }
@@ -58,30 +65,39 @@ impl RenderExtension for PathTracerExtension {
 
     fn attach(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.dlss.attach(device);
-        if device.features().contains(required_features()) {
-            self.tracer = Some(PathTracer::new(device, queue, self.max_textures));
-        } else {
-            self.status = RaytracingStatus::Unsupported;
-            eprintln!("vetrace_raytracing: this GPU or driver has no hardware ray queries; using the normal renderer");
-        }
+        self.attached = true;
+        self.tracer = None;
+        self.gpu = device.features().contains(required_features()).then(|| (device.clone(), queue.clone()));
     }
 
     fn sync(&mut self, engine: &mut Engine) {
         if let Some(settings) = engine.get_resource::<RaytracingSettings>() {
             self.settings.clone_from(settings);
         }
-        // Positions from before the normal renderer took over are stale.
-        if !self.settings.enabled {
-            if let Some(tracer) = self.tracer.as_mut() { tracer.reset_history(); }
-        }
-        if self.tracer.is_some() {
-            self.status = if self.settings.enabled { RaytracingStatus::Active } else { RaytracingStatus::Disabled };
+        if self.settings.enabled {
+            match &self.gpu {
+                Some((device, queue)) if self.tracer.is_none() => {
+                    self.tracer = Some(PathTracer::new(device, queue, self.max_textures));
+                }
+                None if self.attached && !std::mem::replace(&mut self.complained, true) => {
+                    eprintln!("vetrace_raytracing: this GPU or driver has no hardware ray queries; using the normal renderer");
+                }
+                _ => {}
+            }
+        } else if let Some(tracer) = self.tracer.as_mut() {
+            // Positions from before the normal renderer took over are stale.
+            tracer.reset_history();
         }
         let mut stats = match &self.tracer {
             Some(tracer) if self.settings.enabled => tracer.stats(),
             _ => RaytracingStats::default(),
         };
-        stats.status = self.status;
+        stats.status = match (self.attached, self.gpu.is_some(), self.settings.enabled) {
+            (false, ..) => RaytracingStatus::Waiting,
+            (true, false, _) => RaytracingStatus::Unsupported,
+            (true, true, false) => RaytracingStatus::Disabled,
+            (true, true, true) => RaytracingStatus::Active,
+        };
         if self.settings.enabled && self.settings.mode == RaytracingMode::Dlss {
             self.dlss.start();
         }

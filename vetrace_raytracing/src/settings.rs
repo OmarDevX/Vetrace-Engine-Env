@@ -121,6 +121,17 @@ impl Default for RaytracingSettings {
     }
 }
 
+impl RaytracingSettings {
+    /// The mode in use, or `None` for the normal renderer.
+    pub fn active_mode(&self) -> Option<RaytracingMode> { self.enabled.then_some(self.mode) }
+
+    /// Switches to a mode, or with `None` to the normal renderer.
+    pub fn set_active_mode(&mut self, mode: Option<RaytracingMode>) {
+        self.enabled = mode.is_some();
+        self.mode = mode.unwrap_or(self.mode);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RaytracingStatus {
     /// The renderer has not created a GPU device yet, or it runs headless.

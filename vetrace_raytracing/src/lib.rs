@@ -1,6 +1,6 @@
 //! Hardware ray tracing for Vetrace, as an optional plugin.
 //!
-//! Nothing in the engine depends on this crate. Add it to your game and load the
+//! Projects made with Studio turn it on in their settings. A Rust game loads the
 //! plugin next to [`vetrace_render::RenderPlugin`]:
 //!
 //! ```no_run
