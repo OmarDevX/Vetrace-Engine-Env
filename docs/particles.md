@@ -88,6 +88,7 @@ Add a `ParticleEmitter` and a `Material` to an entity.
 | `stretch` | Draws streaks, as long as the way a particle goes in this many seconds |
 | `trail` | Draws ribbons along the way it took in this many seconds |
 | `soft_edges` | Distance over which sprites fade before they cut into walls and floors |
+| `ray_traced` | Whether rays hit the particles, see [Speed](#speed) |
 | `start_angle`, `spin` | Largest angle at the start, and fastest turn per second, in degrees |
 | `sheet_columns`, `sheet_rows` | Pictures in the texture |
 | `sheet_cycles`, `sheet_random_start` | How often all of them are played in a life, and whether to begin at any of them |
@@ -160,8 +161,11 @@ on all cores if there are many, and the graphics card builds the sprites. 10,000
 sprites take less than a millisecond of CPU time on two cores, and 100,000 take five to
 ten. A few emitters with thousands of particles are cheaper than thousands of emitters.
 
-Trails, meshes, custom shaders, `Mask` materials and path tracing need real triangles
-for every particle, which costs several times as much.
+Trails, meshes, custom shaders and `Mask` materials need real triangles for every
+particle, which costs several times as much. So does path tracing, where every ray that
+crosses a cloud of particles also has to look at those in its way. Turn `ray_traced`
+off for effects with many particles that give no light, as `rain` and `snow` do. They
+are then drawn over the traced picture, without shadows and mirror images.
 
 Collision costs a ray per particle and step, and a mesh costs as much as it has
 vertices, for every copy. Large smoke puffs that overlap cost the graphics card more

@@ -81,6 +81,9 @@ pub struct ParticleBatch {
     /// Sprites and trails fade out over this distance before they cut into
     /// geometry or the camera. Zero turns that off.
     pub soft_edges: f32,
+    /// Whether the path tracer lets rays hit the particles. Otherwise the normal
+    /// renderer draws them over its picture.
+    pub ray_traced: bool,
     particles: Arc<Vec<BatchedParticle>>,
     trails: Arc<Vec<Vec3>>,
     revision: u64,
@@ -93,6 +96,7 @@ impl Default for ParticleBatch {
             fallback_texture: None,
             sheet: [1, 1],
             soft_edges: 0.0,
+            ray_traced: true,
             particles: Arc::default(),
             trails: Arc::default(),
             revision: 0,

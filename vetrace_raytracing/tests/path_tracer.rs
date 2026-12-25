@@ -992,3 +992,16 @@ fn a_trail_glows_along_its_way() {
     assert!(column(14) > column(8) * 1.5 && column(8) > column(1) * 1.5 && column(1) > 0.05, "{:?}", [1, 8, 14].map(column));
     assert_eq!(image[16 + 8].x, 0.0);
 }
+
+#[test]
+fn particles_that_are_not_ray_traced_leave_the_image_alone() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.4, Vec3::new(0.0, 1.0, 3.0), Vec3::ZERO, 40.0);
+    scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::NEG_Y * 0.5, Quat::IDENTITY, matte(0.6));
+    let empty = harness.render(&scene, &exact(2), 16, 16);
+    add_batch(&mut scene, glow(5.0), &[(Vec3::ZERO, 1.0, [1.0; 4])]);
+    assert!(mean(&harness.render(&scene, &exact(2), 16, 16)) > mean(&empty) * 1.5);
+    let batches: Vec<_> = scene.engine.raw_world().query::<ParticleBatch>().into_iter().map(|(entity, _)| entity).collect();
+    for entity in batches { scene.engine.raw_world_mut().get_mut::<ParticleBatch>(entity).unwrap().ray_traced = false; }
+    assert_eq!(harness.render(&scene, &exact(2), 16, 16), empty);
+}

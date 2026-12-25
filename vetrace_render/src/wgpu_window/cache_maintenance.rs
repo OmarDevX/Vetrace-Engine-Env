@@ -114,7 +114,7 @@ impl WgpuRenderer {
             let loaded = object.mesh.is_some_and(|mesh| {
                 assets.is_some_and(|assets| assets.meshes.contains_key(&mesh.0))
             });
-            let particles = object.particle_batch.is_some() && (traced || !draws_as_sprites(object));
+            let particles = object.particle_batch.as_ref().is_some_and(|batch| traced && batch.ray_traced || !draws_as_sprites(object));
             if !(object.skin.is_some() && loaded || particles) {
                 continue;
             }

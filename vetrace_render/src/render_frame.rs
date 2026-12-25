@@ -197,6 +197,8 @@ pub struct RenderParticleBatch {
     /// Distance to keep from a picture's edges, in texture coordinates.
     pub uv_inset: Vec2,
     pub soft_edges: f32,
+    /// Whether a renderer that traces rays should let them hit the particles.
+    pub ray_traced: bool,
     pub camera_position: Vec3,
     /// Turns +X, +Y and +Z to the camera's right, up, and back towards it.
     pub camera_rotation: Quat,

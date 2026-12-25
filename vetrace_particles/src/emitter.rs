@@ -191,6 +191,10 @@ pub struct ParticleEmitter {
     /// camera, instead of ending in a hard line.
     #[vetrace(min = 0.0, step = 0.01)]
     pub soft_edges: f32,
+    /// With ray tracing on, particles give light, cast shadows and show up in
+    /// mirrors. Turn this off for rain, snow and dust, which gain little from
+    /// that and are much faster without it.
+    pub ray_traced: bool,
 
     /// Largest angle particles start out at either way, in degrees. Sprites
     /// turn around the view direction and meshes around an axis of their own.
@@ -258,6 +262,7 @@ impl Default for ParticleEmitter {
             stretch: 0.0,
             trail: 0.0,
             soft_edges: 0.0,
+            ray_traced: true,
             start_angle: 0.0,
             spin: 0.0,
             sheet_columns: 1,

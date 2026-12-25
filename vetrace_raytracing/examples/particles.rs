@@ -4,7 +4,8 @@
 //! `cargo run --release -p vetrace_raytracing --example particles`
 //!
 //! `--show 2` starts with the second scene. `--denoised`, `--dlss` or `--raster`
-//! starts in that view. `--many N` adds an emitter with N particles, and
+//! starts in that view. `--many N` adds an emitter with N particles, which rays
+//! only hit with `--many-ray-traced`.
 //! `--step 0.016` advances every frame by that many seconds, however long it
 //! took. With `--features profiler`, `--profile` prints what takes the time.
 //!
@@ -40,6 +41,7 @@ struct Demo {
     next_event: f32,
     events: u32,
     many: u32,
+    many_ray_traced: bool,
     last_frame: Option<Instant>,
     frame_seconds: f32,
 }
@@ -272,6 +274,7 @@ impl App for Demo {
                 min_lifetime: 2.0,
                 size: 0.03,
                 turbulence: 1.0,
+                ray_traced: self.many_ray_traced,
                 ..ParticleEmitter::default()
             };
             engine.spawn_actor("many").with(at(0.0, 0.0, 0.0)).bundle(ParticleBundle { emitter, ..ParticleBundle::default() }).build();
@@ -446,6 +449,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let scene: usize = args.next().ok_or("--show needs a number")?.parse()?;
                 demo.scene = scene.clamp(1, SCENES.len()) - 1;
             }
+            "--many-ray-traced" => demo.many_ray_traced = true,
             "--many" => demo.many = args.next().ok_or("--many needs a number")?.parse()?,
             #[cfg(feature = "profiler")]
             "--profile" => profile = true,

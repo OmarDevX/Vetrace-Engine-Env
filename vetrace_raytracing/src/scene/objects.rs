@@ -66,11 +66,16 @@ pub(crate) fn triangle_count(geometry: &SceneGeometry) -> usize {
     geometry.indices().map_or(geometry.vertices().len(), <[u32]>::len) / 3
 }
 
-/// Whether the engine rasterizes a soft sprite, such as smoke, over the traced
-/// image. Rays hit or miss it at random, and that grain only averages out in a
-/// picture that stands still.
-pub(crate) fn sprite_on_top(object: &RenderObject, mode: RaytracingMode) -> bool {
-    mode != RaytracingMode::Reference && is_soft_sprite(object)
+/// Whether the engine rasterizes an object over the traced image: particles that
+/// are not ray traced, and soft sprites, such as smoke. Rays hit or miss those
+/// at random, and that grain only averages out in a picture that stands still.
+pub(crate) fn drawn_on_top(object: &RenderObject, mode: RaytracingMode) -> bool {
+    is_left_out(object) || mode != RaytracingMode::Reference && is_soft_sprite(object)
+}
+
+/// Whether no ray should hit an object at all.
+fn is_left_out(object: &RenderObject) -> bool {
+    object.particle_batch.as_ref().is_some_and(|batch| !batch.ray_traced)
 }
 
 fn is_soft_sprite(object: &RenderObject) -> bool {
@@ -80,9 +85,10 @@ fn is_soft_sprite(object: &RenderObject) -> bool {
 }
 
 fn instance_mask(object: &RenderObject, mode: RaytracingMode) -> Option<u8> {
+    if is_left_out(object) { return None; }
     let Some(custom) = object.custom_shader.as_ref() else {
         let mut mask = MASK_BOUNCES;
-        if !sprite_on_top(object, mode) { mask |= MASK_DRAWN; }
+        if !drawn_on_top(object, mode) { mask |= MASK_DRAWN; }
         // Flames give light and do not stand in its way.
         if !(is_soft_sprite(object) && object.material.emissive.max_element() > 0.0) { mask |= MASK_SHADOWS; }
         return Some(mask);

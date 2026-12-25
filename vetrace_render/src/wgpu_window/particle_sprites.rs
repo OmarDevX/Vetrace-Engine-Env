@@ -173,6 +173,7 @@ mod tests {
             sheet: [2, 2],
             uv_inset: Vec2::ZERO,
             soft_edges: 0.0,
+            ray_traced: true,
             camera_position: Vec3::Z * 10.0,
             camera_rotation: glam::Quat::IDENTITY,
         };

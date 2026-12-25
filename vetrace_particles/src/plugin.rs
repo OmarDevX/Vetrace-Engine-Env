@@ -169,6 +169,7 @@ fn update_emitter(
     batch.form = form;
     batch.sheet = [emitter.sheet_columns, emitter.sheet_rows];
     batch.soft_edges = emitter.soft_edges;
+    batch.ray_traced = emitter.ray_traced;
     batch.fallback_texture = dot;
 
     let world = engine.raw_world_mut();

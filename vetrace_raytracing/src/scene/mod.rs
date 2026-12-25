@@ -13,7 +13,7 @@ pub(crate) use geometry::{GeometryRequest, GeometryStore};
 pub(crate) use gpu_types::{GpuGlobals, GpuInstance, GpuLight, GpuMotion, GpuResolve};
 pub(crate) use lights::{collect_lights, fallback_sun, EmissiveList};
 pub(crate) use motion::MotionHistory;
-pub(crate) use objects::{collect_objects, instance_transform, sprite_on_top, triangle_count, SceneObject};
+pub(crate) use objects::{collect_objects, instance_transform, drawn_on_top, triangle_count, SceneObject};
 pub(crate) use textures::TextureTable;
 
 /// FNV-1a over 8-byte words. Only used to notice that a frame changed.

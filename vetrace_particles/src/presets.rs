@@ -199,6 +199,7 @@ impl ParticleBundle {
                 size: 0.012,
                 color_over_life: Gradient::constant(Vec4::new(0.75, 0.82, 0.9, 0.45)),
                 stretch: 0.028,
+                ray_traced: false,
                 ..ParticleEmitter::default()
             },
             material: Material { roughness: 0.3, ..Material::default() },
@@ -226,6 +227,7 @@ impl ParticleBundle {
                 drag: 0.05,
                 collision: ParticleCollision::Stick,
                 size: 0.055,
+                ray_traced: false,
                 size_variation: 0.5,
                 ..ParticleEmitter::default()
             },

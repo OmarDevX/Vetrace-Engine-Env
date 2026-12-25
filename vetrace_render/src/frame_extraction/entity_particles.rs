@@ -60,6 +60,7 @@ pub(super) fn particle_object(
             sheet: batch.sheet.map(|count| count.max(1)),
             uv_inset,
             soft_edges: if meshes { 0.0 } else { batch.soft_edges },
+            ray_traced: batch.ray_traced,
             camera_position: camera.position,
             camera_rotation,
         }),
