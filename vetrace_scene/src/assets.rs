@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use glam::Vec2;
 use vetrace_core::{Engine, Entity};
-use vetrace_render::{Material, RenderAssets, TextureAsset, TextureHandle};
+use vetrace_render::{Material, RenderAssets, Sprite3D, TextureAsset, TextureHandle};
 #[cfg(feature = "render_2d")]
 use vetrace_render::Sprite2D;
 
@@ -29,8 +29,15 @@ pub fn load_scene_render_textures(
     let mut cache: HashMap<PathBuf, (TextureHandle, u32, u32)> = HashMap::new();
 
     load_material_textures(engine, entities, scene_path, &mut cache, &mut report);
+    load_sprite_textures::<Sprite3D>(
+        engine, entities, scene_path, &mut cache, &mut report,
+        |sprite| sprite.texture_path.as_ref(), |sprite| &mut sprite.texture,
+    );
     #[cfg(feature = "render_2d")]
-    load_sprite_2d_textures(engine, entities, scene_path, &mut cache, &mut report);
+    load_sprite_textures::<Sprite2D>(
+        engine, entities, scene_path, &mut cache, &mut report,
+        |sprite| sprite.texture_path.as_ref(), |sprite| &mut sprite.texture,
+    );
 
     report
 }
@@ -75,32 +82,24 @@ fn load_material_textures(
     }
 }
 
-#[cfg(feature = "render_2d")]
-fn load_sprite_2d_textures(
+/// Reconnects sprites of type `S`, given where they keep their path and handle.
+fn load_sprite_textures<S: Send + Sync + 'static>(
     engine: &mut Engine,
     entities: &[Entity],
     scene_path: Option<&Path>,
     cache: &mut HashMap<PathBuf, (TextureHandle, u32, u32)>,
     report: &mut SceneTextureLoadReport,
+    path: fn(&S) -> Option<&String>,
+    texture: fn(&mut S) -> &mut Option<TextureHandle>,
 ) {
     for entity in entities.iter().copied() {
-        let Some(path_text) = engine
-            .raw_world()
-            .get::<Sprite2D>(entity)
-            .and_then(|sprite| sprite.texture_path.clone())
-        else {
+        let Some(path_text) = engine.raw_world().get::<S>(entity).and_then(|sprite| path(sprite).cloned()) else {
             continue;
         };
-
-        if let Some(sprite) = engine.raw_world_mut().get_mut::<Sprite2D>(entity) {
-            sprite.texture = None;
-        }
         let texture_path = resolve_scene_texture_path(&path_text, scene_path);
-        let Some((handle, _, _)) = load_cached_texture(engine, texture_path, cache, report) else {
-            continue;
-        };
-        if let Some(sprite) = engine.raw_world_mut().get_mut::<Sprite2D>(entity) {
-            sprite.texture = Some(handle);
+        let loaded = load_cached_texture(engine, texture_path, cache, report);
+        if let Some(sprite) = engine.raw_world_mut().get_mut::<S>(entity) {
+            *texture(sprite) = loaded.map(|(handle, _, _)| handle);
         }
     }
 }
@@ -204,4 +203,29 @@ fn expand_user_path(path: &str) -> PathBuf {
         }
     }
     PathBuf::from(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sprite_3d_finds_its_picture_again() {
+        let folder = std::env::temp_dir().join(format!("vetrace-sprite-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        image::RgbaImage::new(3, 2).save(folder.join("tree.png")).unwrap();
+        // `texture` is what this field was called before sprites had handles.
+        let sprite: Sprite3D = serde_json::from_str(r#"{"texture":"tree.png","size":[2.0,3.0],"billboard":false}"#).unwrap();
+        assert_eq!((sprite.size, sprite.billboard), (Vec2::new(2.0, 3.0), false));
+
+        let mut engine = Engine::new();
+        let actor = engine.spawn_actor("tree").with(sprite).build();
+        let report = load_scene_render_textures(&mut engine, &[actor.entity()], Some(&folder.join("scene.json")));
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert_eq!((report.loaded, report.missing), (1, 0));
+        let handle = actor.get_component::<Sprite3D>(&engine).unwrap().texture.unwrap();
+        let picture = &engine.get_resource::<RenderAssets>().unwrap().textures[&handle.0];
+        assert_eq!((picture.width, picture.height), (3, 2));
+    }
 }

@@ -2,6 +2,8 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct SceneExtraction {
+    /// The main camera, which billboards face.
+    pub(super) camera: Camera,
     pub(super) objects: Vec<RenderObject>,
     pub(super) render_texture_views: Vec<RenderTextureView>,
     pub(super) sprites: Vec<RenderSprite>,
@@ -27,7 +29,10 @@ pub(super) fn extract_scene(
     baked_lighting: Option<&BakedLightingScene>,
     max_reflection_capture_resolution: u32,
 ) -> SceneExtraction {
-    let mut scene = SceneExtraction::default();
+    let mut scene = SceneExtraction {
+        camera: engine.get_resource::<Camera>().cloned().unwrap_or_default(),
+        ..SceneExtraction::default()
+    };
 
     for entity in engine.raw_world().entities() {
         let transform = global_transform_for(engine, entity);

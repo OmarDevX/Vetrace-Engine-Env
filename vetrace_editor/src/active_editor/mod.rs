@@ -12,7 +12,7 @@ use vetrace_core::engine::{ComponentManager, Engine};
 use vetrace_core::{Entity, InputState};
 use vetrace_render::{
     Camera, EguiOverlayPanel, Material, Outline, PrimitiveShape, ReflectionProbe,
-    ReflectionProbeCaptureRequests, RenderSettings, RenderStats, Renderable, ScreenSpaceRect, Shape,
+    ReflectionProbeCaptureRequests, RenderSettings, RenderStats, Renderable, ScreenSpaceRect, Shape, Sprite3D,
 };
 #[cfg(feature = "window")]
 use vetrace_render::{egui, EguiTool, EguiToolContext, EguiToolLayer, EguiToolRegistry};

@@ -17,7 +17,7 @@ impl WgpuRenderer {
         pending_draws: Vec<PendingDraw<'_>>,
         shadow_info: &ShadowInfo,
         scene_frame: u64,
-        scene_replaced: bool,
+        scene_extension: Option<usize>,
     ) -> PreparedSceneDraws {
         let mut opaque_draws = Vec::new();
         let mut transparent_draws = Vec::new();
@@ -25,7 +25,7 @@ impl WgpuRenderer {
         let mut outline_draws = Vec::new();
         for pending in pending_draws {
             // Already drawn by a scene extension; only its outline is left.
-            let drawn_by_extension = scene_replaced && !pending.use_custom_material;
+            let drawn_by_extension = self.drawn_by_extension(scene_extension, pending.object);
             if drawn_by_extension && !pending.object.outline.as_ref().is_some_and(|outline| outline.enabled) {
                 continue;
             }

@@ -55,7 +55,8 @@ impl RenderTarget for SdlRenderTarget {
         let mut faces = Vec::new();
         let mut wires = Vec::new();
 
-        for object in &frame.objects {
+        // Sprites are drawn from `frame.sprites` below.
+        for object in frame.objects.iter().filter(|object| object.sprite.is_none()) {
             build_object_draw_commands(object, frame, self.width as f32, self.height as f32, &mut faces, &mut wires);
         }
 

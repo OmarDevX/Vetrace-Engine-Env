@@ -360,7 +360,7 @@ impl PathTracer {
         self.textures.begin_frame();
         let mut objects = {
             profile_scope!("raytracing.collect_objects");
-            collect_objects(resources, frame, &mut self.textures)
+            collect_objects(resources, frame, settings.mode, &mut self.textures)
         };
         objects.truncate(self.device.limits().max_tlas_instance_count as usize);
         let scene_changed = self.sync_scene(resources.encoder(), &mut objects, frame, settings);

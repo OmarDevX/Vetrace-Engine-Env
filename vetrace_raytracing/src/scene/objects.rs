@@ -9,11 +9,12 @@ use vetrace_render::{
 use super::gpu_types::*;
 use super::TextureTable;
 use crate::path_tracer::SceneResources;
+use crate::RaytracingMode;
 
 /// TLAS mask for objects the tracer draws itself.
 const MASK_DRAWN: u8 = 0x1;
-/// TLAS mask for custom-shader objects, which the engine rasterizes on top.
-/// Bounces and shadows still see them through their standard material.
+/// TLAS mask for objects the engine rasterizes on top. Bounces and shadows
+/// still see them, custom shaders through their standard material.
 const MASK_INDIRECT_ONLY: u8 = 0x2;
 
 /// One object ready to become a TLAS instance.
@@ -31,11 +32,12 @@ pub(crate) struct SceneObject {
 pub(crate) fn collect_objects(
     resources: &mut impl SceneResources,
     frame: &RenderFrame,
+    mode: RaytracingMode,
     textures: &mut TextureTable,
 ) -> Vec<SceneObject> {
     let mut objects = Vec::with_capacity(frame.objects.len());
     for object in &frame.objects {
-        let Some(mask) = instance_mask(object) else { continue; };
+        let Some(mask) = instance_mask(object, mode) else { continue; };
         let object_to_world = object_matrix(object);
         if !object_to_world.is_finite() { continue; }
         let Some(geometry) = resources.geometry(object) else { continue; };
@@ -58,8 +60,21 @@ pub(crate) fn triangle_count(geometry: &SceneGeometry) -> usize {
     geometry.indices().map_or(geometry.vertices().len(), <[u32]>::len) / 3
 }
 
-fn instance_mask(object: &RenderObject) -> Option<u8> {
-    let Some(custom) = object.custom_shader.as_ref() else { return Some(MASK_DRAWN); };
+/// Whether the engine rasterizes a soft sprite, such as smoke, over the traced
+/// image. Rays hit or miss it at random, and that grain only averages out in a
+/// picture that stands still.
+pub(crate) fn sprite_on_top(object: &RenderObject, mode: RaytracingMode) -> bool {
+    let material = &object.material;
+    mode != RaytracingMode::Reference
+        && object.sprite.is_some()
+        && material.alpha_mode == AlphaMode::Blend
+        && !material.is_glass
+}
+
+fn instance_mask(object: &RenderObject, mode: RaytracingMode) -> Option<u8> {
+    let Some(custom) = object.custom_shader.as_ref() else {
+        return Some(if sprite_on_top(object, mode) { MASK_INDIRECT_ONLY } else { MASK_DRAWN });
+    };
     // Transparent and overlay shells (water, clouds, highlights) would show up
     // as solid blocks in reflections and shadows.
     let solid = matches!(custom.render_bucket, CustomShaderRenderBucket::Opaque)

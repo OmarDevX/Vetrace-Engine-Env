@@ -26,10 +26,13 @@ pub(super) fn reflection_object_signature(object: &RenderObject, assets: Option<
     let mut hash = 0xcbf29ce484222325_u64;
     reflection_hash_mix(&mut hash, object.entity.0);
     reflection_hash_vec3(&mut hash, object.transform.translation);
-    reflection_hash_mix(&mut hash, object.transform.rotation.x.to_bits() as u64);
-    reflection_hash_mix(&mut hash, object.transform.rotation.y.to_bits() as u64);
-    reflection_hash_mix(&mut hash, object.transform.rotation.z.to_bits() as u64);
-    reflection_hash_mix(&mut hash, object.transform.rotation.w.to_bits() as u64);
+    // A billboard turns with the camera, which must not recapture every probe.
+    if !object.sprite.is_some_and(|sprite| sprite.billboard) {
+        reflection_hash_mix(&mut hash, object.transform.rotation.x.to_bits() as u64);
+        reflection_hash_mix(&mut hash, object.transform.rotation.y.to_bits() as u64);
+        reflection_hash_mix(&mut hash, object.transform.rotation.z.to_bits() as u64);
+        reflection_hash_mix(&mut hash, object.transform.rotation.w.to_bits() as u64);
+    }
     reflection_hash_vec3(&mut hash, object.transform.scale);
     reflection_hash_mix(&mut hash, object.geometry_revision);
     reflection_hash_mix(&mut hash, object.mesh.map_or(u64::MAX, |mesh| mesh.0));

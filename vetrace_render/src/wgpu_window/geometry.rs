@@ -246,13 +246,18 @@ pub(super) fn plane_geometry(object: &RenderObject, size: Vec3, extra: f32) -> I
     let c = Vec3::new( sx, y,  sz);
     let d = Vec3::new(-sx, y,  sz);
     let object_scale = safe_object_scale(object);
-    let u = (sx * 2.0 * object_scale.x).abs().max(0.001);
-    let v_len = (sz * 2.0 * object_scale.z).abs().max(0.001);
+    let (from, to) = match object.sprite {
+        Some(sprite) => (sprite.uv_min, sprite.uv_max),
+        None => (Vec2::ZERO, Vec2::new(
+            (sx * 2.0 * object_scale.x).abs().max(0.001),
+            (sz * 2.0 * object_scale.z).abs().max(0.001),
+        )),
+    };
     let mut vertices = vec![v(object, a, n), v(object, b, n), v(object, c, n), v(object, d, n)];
-    vertices[0].uv = [0.0, 0.0];
-    vertices[1].uv = [u, 0.0];
-    vertices[2].uv = [u, v_len];
-    vertices[3].uv = [0.0, v_len];
+    vertices[0].uv = [from.x, from.y];
+    vertices[1].uv = [to.x, from.y];
+    vertices[2].uv = [to.x, to.y];
+    vertices[3].uv = [from.x, to.y];
     vertices[0].lightmap_uv = [0.0, 0.0];
     vertices[1].lightmap_uv = [1.0, 0.0];
     vertices[2].lightmap_uv = [1.0, 1.0];

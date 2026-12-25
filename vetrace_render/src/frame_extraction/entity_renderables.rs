@@ -171,7 +171,9 @@ fn extract_render_object(
     let mesh = renderable
         .and_then(|renderable| renderable.mesh)
         .or_else(|| obj_mesh.map(|mesh| mesh.mesh));
-    if renderable.is_none() && shape.is_none() && mesh.is_none() {
+    // One entity draws one object: a shape or mesh goes before the sprite.
+    let sprite = engine.raw_world().get::<Sprite3D>(entity).filter(|_| shape.is_none() && mesh.is_none());
+    if renderable.is_none() && shape.is_none() && mesh.is_none() && sprite.is_none() {
         return;
     }
 
@@ -185,6 +187,14 @@ fn extract_render_object(
         .cloned();
     let outline = engine.raw_world().get::<Outline>(entity).cloned();
     let (skin, mut geometry_revision) = shared_skin(engine, entity, &transform, &mut scene.skins);
+    let (transform, shape, material, sprite) = match sprite {
+        Some(sprite) => {
+            let Some(object) = sprite_object(sprite, &transform, material, assets, &scene.camera) else { return; };
+            geometry_revision = object.geometry_revision;
+            (object.transform, Some(object.shape), object.material, Some(object.quad))
+        }
+        None => (transform, shape, material, None),
+    };
     if let Some(mesh_asset) = mesh.and_then(|handle| assets.and_then(|assets| assets.meshes.get(&handle.0))) {
         geometry_revision ^= mesh_asset.revision.rotate_left(17);
     }
@@ -214,6 +224,7 @@ fn extract_render_object(
         custom_shader,
         outline,
         skin,
+        sprite,
         geometry_revision,
         render_layers,
         baked_lightmap: None,
