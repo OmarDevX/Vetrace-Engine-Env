@@ -125,6 +125,8 @@ impl Plugin for StudioPlugin {
             self.apply_command(engine, command);
         }
 
+        let scene = active_scene_project_path(engine, &self.project).to_string();
+        if let Err(error) = self.views.update(engine, scene) { self.log(format!("The camera was not kept: {error}")); }
         self.track_editor_changes(engine);
         let primary_pointer_down = engine
             .get_resource::<InputState>()

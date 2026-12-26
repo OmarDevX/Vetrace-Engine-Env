@@ -41,6 +41,7 @@ use crate::protocol::{StudioBridge, StudioCommand, StudioSnapshot};
 use crate::recovery::RecoveryManager;
 use vetrace_scripting_lua::{LuaDebuggerCommand, LuaDebuggerEvent};
 use crate::ui::StudioEguiTool;
+use crate::views::SceneViews;
 
 mod camera;
 mod command_dispatch;
@@ -67,13 +68,11 @@ use shortcuts::append_keyboard_shortcuts;
 
 #[derive(Clone, Copy, Debug)]
 struct StudioCameraState {
-    yaw: f32,
-    pitch: f32,
     speed: f32,
 }
 
 impl Default for StudioCameraState {
-    fn default() -> Self { Self { yaw: -2.45, pitch: -0.35, speed: 7.0 } }
+    fn default() -> Self { Self { speed: 7.0 } }
 }
 
 pub struct StudioPlugin {
@@ -96,6 +95,7 @@ pub struct StudioPlugin {
     saved_fingerprint: Vec<u8>,
     project_revision: u64,
     recovery: RecoveryManager,
+    views: SceneViews,
     debugger: StudioDebugger,
     last_update: Instant,
 }
@@ -105,6 +105,7 @@ impl StudioPlugin {
         let (builds, build_logs) = StudioBuilds::initialize(&project);
         let scripts = StudioScripts::new(&project);
         let recovery = RecoveryManager::new(&project);
+        let views = SceneViews::new(&project);
         let debugger = StudioDebugger::load(&project);
         Self {
             project,
@@ -126,6 +127,7 @@ impl StudioPlugin {
             saved_fingerprint: Vec::new(),
             project_revision: 0,
             recovery,
+            views,
             debugger,
             last_update: Instant::now(),
         }
