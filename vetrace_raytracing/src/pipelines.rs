@@ -7,11 +7,11 @@ use crate::path_tracer::SceneBindingSources;
 
 /// Compute and resolve pipelines with their layouts.
 pub(crate) struct Pipelines {
-    pub trace: wgpu::ComputePipeline,
-    /// [`Self::trace`] that also writes the split signals.
-    pub trace_split: wgpu::ComputePipeline,
-    /// [`Self::trace_split`] with what only the denoiser uses.
-    pub trace_denoised: wgpu::ComputePipeline,
+    trace_shader: wgpu::ShaderModule,
+    trace_layout: wgpu::PipelineLayout,
+    /// Built on first use.
+    trace: HashMap<TraceKind, wgpu::ComputePipeline>,
+    photons: Option<PhotonPipelines>,
     scene_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
@@ -20,6 +20,22 @@ pub(crate) struct Pipelines {
     material_sampler: wgpu::Sampler,
     empty: wgpu::TextureView,
     max_textures: u32,
+}
+
+/// What a path tracing pipeline does besides making a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TraceKind {
+    /// Writes the split signals.
+    pub split: bool,
+    /// Does what only a denoiser needs.
+    pub denoising: bool,
+    /// Looks up the light that photons brought.
+    pub caustics: bool,
+}
+
+pub(crate) struct PhotonPipelines {
+    pub fade: wgpu::ComputePipeline,
+    pub trace: wgpu::ComputePipeline,
 }
 
 pub(crate) struct SceneBindings {
@@ -35,7 +51,12 @@ impl Pipelines {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vetrace_raytracing path trace"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shaders/path_trace.wgsl"), include_str!("shaders/fog.wgsl")).into(),
+                concat!(
+                    include_str!("shaders/path_trace.wgsl"),
+                    include_str!("shaders/caustics.wgsl"),
+                    include_str!("shaders/fog.wgsl"),
+                )
+                .into(),
             ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -43,28 +64,11 @@ impl Pipelines {
             bind_group_layouts: &[Some(&scene_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let pipeline = |split: bool, denoising: bool| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("vetrace_raytracing path trace"),
-                layout: Some(&layout),
-                module: &shader,
-                entry_point: Some("trace_main"),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[
-                        ("SPLIT_SIGNALS", f64::from(u8::from(split))),
-                        ("DENOISING", f64::from(u8::from(denoising))),
-                    ],
-                    ..Default::default()
-                },
-                cache: None,
-            })
-        };
-        let (trace, trace_split) = (pipeline(false, false), pipeline(true, false));
-        let trace_denoised = pipeline(true, true);
         Self {
-            trace,
-            trace_split,
-            trace_denoised,
+            trace_shader: shader,
+            trace_layout: layout,
+            trace: HashMap::new(),
+            photons: None,
             scene_layout,
             texture_layout,
             resolve_layout: resolve_layout(device),
@@ -87,6 +91,37 @@ impl Pipelines {
         }
     }
 
+    /// Builds what a frame needs, before it borrows anything.
+    pub(crate) fn build(&mut self, device: &wgpu::Device, kind: TraceKind) {
+        let (shader, layout) = (&self.trace_shader, &self.trace_layout);
+        let pipeline = |entry_point: &str, constants: &[(&str, f64)]| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("vetrace_raytracing path trace"),
+                layout: Some(layout),
+                module: shader,
+                entry_point: Some(entry_point),
+                compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
+                cache: None,
+            })
+        };
+        self.trace.entry(kind).or_insert_with(|| {
+            pipeline("trace_main", &[
+                ("SPLIT_SIGNALS", f64::from(u8::from(kind.split))),
+                ("DENOISING", f64::from(u8::from(kind.denoising))),
+                ("CAUSTICS", f64::from(u8::from(kind.caustics))),
+            ])
+        });
+        if kind.caustics {
+            self.photons.get_or_insert_with(|| PhotonPipelines {
+                fade: pipeline("fade_cells", &[]),
+                trace: pipeline("trace_photons", &[]),
+            });
+        }
+    }
+
+    pub(crate) fn trace(&self, kind: TraceKind) -> Option<&wgpu::ComputePipeline> { self.trace.get(&kind) }
+    pub(crate) fn photons(&self) -> Option<&PhotonPipelines> { self.photons.as_ref() }
+
     pub(crate) fn bind_scene(&self, device: &wgpu::Device, sources: SceneBindingSources<'_>) -> SceneBindings {
         let [primary, secondary] = sources.environment;
         let mut entries: Vec<wgpu::BindGroupEntry<'_>> = [
@@ -101,6 +136,8 @@ impl Pipelines {
             (12, sources.motion),
             (13, sources.gbuffer),
             (14, sources.signals),
+            (15, sources.caustic_cells),
+            (16, sources.beams),
         ]
         .into_iter()
         .map(|(binding, buffer)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })
@@ -191,6 +228,8 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             buffer_entry(12, stage, read),
             buffer_entry(13, stage, write),
             buffer_entry(14, stage, write),
+            buffer_entry(15, stage, write),
+            buffer_entry(16, stage, read),
             cube(9),
             cube(10),
             wgpu::BindGroupLayoutEntry {

@@ -152,8 +152,9 @@ top, and returns the keys the renderer refused (they are skipped, not fatal).
 `Graphics.next(name)` cycles, wrapping to `low`, and `Graphics.valid(name)`
 checks a saved value.
 
-`ray_tracing` (`off`, `denoised`, `dlss`) switches hardware ray tracing, and
-`ray_tracing_support` tells what the computer has; see
+`ray_tracing` (`off`, `denoised`, `dlss`) switches hardware ray tracing,
+`caustics` the light that glass focuses, and `ray_tracing_support` tells what the
+computer has; see
 [ray-tracing.md](ray-tracing.md#lua).
 
 `Rendering.get`/`set` take the post-processing keys `bloom`,

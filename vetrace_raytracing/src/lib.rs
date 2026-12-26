@@ -26,6 +26,7 @@ macro_rules! profile_scope {
     };
 }
 
+mod caustics;
 mod denoise;
 #[cfg(all(feature = "dlss", not(feature = "dlss-stub")))]
 mod dlss;

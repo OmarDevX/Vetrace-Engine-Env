@@ -13,6 +13,8 @@ override SPLIT_SIGNALS: bool = false;
 // glass and note what moved. A constant, so that the other modes' pipelines
 // carry none of it: branching at run time slowed them down.
 override DENOISING: bool = false;
+// Set when photons bring the light that glass and mirrors focus.
+override CAUSTICS: bool = false;
 
 const PI: f32 = 3.14159265359;
 const T_MAX: f32 = 1.0e9;
@@ -37,6 +39,8 @@ const FLAG_ALPHA_BLEND: u32 = 16u;
 const FLAG_BILLBOARD: u32 = 32u;
 // Vertex colors tint the emission as well.
 const FLAG_TINTED_GLOW: u32 = 64u;
+// Photons carry the light that it bends or mirrors.
+const FLAG_CAUSTIC: u32 = 128u;
 
 const LIGHT_DIRECTIONAL: u32 = 0u;
 const LIGHT_POINT: u32 = 1u;
@@ -69,6 +73,13 @@ struct Globals {
     // pixel, and anti-aliasing comes from moving it between frames.
     jitter: vec2<f32>,
     fixed_jitter: u32,
+    beam_count: u32,
+    // Width of the cells that collect photons, at a distance of 1 and at least.
+    caustic_cell_angle: f32,
+    caustic_cell_size: f32,
+    // Share of the light they keep each frame, and what turns it into an average.
+    caustic_kept: f32,
+    caustic_scale: f32,
 };
 
 // Where each TLAS instance was in the previous frame.
@@ -364,9 +375,9 @@ fn note_mover(instance: u32) {
     if (DENOISING && motion[instance].moved != 0u) { met_mover = true; }
 }
 
-// Fraction of light that gets through. Glass tints instead of blocking: true
-// caustics from point lights cannot be found by this integrator, and fully
-// black glass shadows look wrong.
+// Fraction of light that gets through. Glass tints instead of blocking, because
+// paths don't find the light it bends, and fully black shadows look wrong. The
+// exception is glass whose light photons carry.
 fn visibility(origin: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f32> {
     var transmitted = vec3<f32>(1.0);
     var query: ray_query;
@@ -376,7 +387,9 @@ fn visibility(origin: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f3
         if (candidate.kind != KIND_TRIANGLE) { continue; }
         let instance = instances[candidate.instance_custom_data];
         note_mover(candidate.instance_custom_data);
-        if ((instance.flags & FLAG_GLASS) != 0u) {
+        if (CAUSTICS && (instance.flags & FLAG_CAUSTIC) != 0u) {
+            transmitted = vec3<f32>(0.0);
+        } else if ((instance.flags & FLAG_GLASS) != 0u) {
             // Two interfaces per solid object, one per thin pane.
             let tint = clamp(instance.base_color, vec3<f32>(0.0), vec3<f32>(1.0));
             transmitted *= 0.96 * select(sqrt(tint), tint, (instance.flags & FLAG_THIN) != 0u);
@@ -730,17 +743,41 @@ fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
     return Direct(chosen_value * visible * scale * subset_scale, chosen_diffuse * visible * scale * subset_scale);
 }
 
-fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
-    let count = globals.emissive_count;
-    if (count == 0u) { return Direct(); }
-    let pick = random();
-    var low = 0u;
-    var high = count - 1u;
+// The first of some emissive triangles whose cumulative probability is above `pick`.
+fn pick_emitter(first: u32, last: u32, pick: f32) -> u32 {
+    var low = first;
+    var high = last;
     while (low < high) {
         let middle = (low + high) / 2u;
         if (emissive_triangles[middle].cdf <= pick) { low = middle + 1u; } else { high = middle; }
     }
-    let light = emissive_triangles[low];
+    return low;
+}
+
+// Light that an emissive triangle sends from the point `e1 * u.x + e2 * u.y`.
+fn emission_at(light: EmissiveTriangle, u: vec2<f32>) -> vec3<f32> {
+    let instance = instances[light.instance];
+    var emitted = instance.emissive;
+    let tri = triangle_indices(instance, light.primitive);
+    if ((instance.flags & FLAG_TINTED_GLOW) != 0u) {
+        // One color per sprite.
+        emitted *= unpack4x8unorm(vertices[tri.x].color).rgb;
+    }
+    if (instance.emissive_texture >= 0) {
+        let uv = vertices[tri.x].uv * (1.0 - u.x - u.y) + vertices[tri.y].uv * u.x + vertices[tri.z].uv * u.y;
+        emitted *= sample_material_texture(instance.emissive_texture, uv * instance.uv_scale, 0.0).rgb;
+    }
+    // A path that heads for the light passes through where it is see-through.
+    if ((instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND)) != 0u) {
+        emitted *= candidate_opacity(instance, light.primitive, u);
+    }
+    return emitted;
+}
+
+fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
+    let count = globals.emissive_count;
+    if (count == 0u) { return Direct(); }
+    let light = emissive_triangles[pick_emitter(0u, count - 1u, random())];
     let instance = instances[light.instance];
     note_mover(light.instance);
     var u = random2();
@@ -758,20 +795,7 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let bsdf = evaluate_bsdf(surface, v, l);
     if (max_component(bsdf.value) <= 0.0) { return Direct(); }
 
-    var emitted = instance.emissive;
-    let tri = triangle_indices(instance, light.primitive);
-    if ((instance.flags & FLAG_TINTED_GLOW) != 0u) {
-        // One color per sprite.
-        emitted *= unpack4x8unorm(vertices[tri.x].color).rgb;
-    }
-    if (instance.emissive_texture >= 0) {
-        let uv = vertices[tri.x].uv * (1.0 - u.x - u.y) + vertices[tri.y].uv * u.x + vertices[tri.z].uv * u.y;
-        emitted *= sample_material_texture(instance.emissive_texture, uv * instance.uv_scale, 0.0).rgb;
-    }
-    // A path that heads for the light passes through where it is see-through.
-    if ((instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND)) != 0u) {
-        emitted *= candidate_opacity(instance, light.primitive, u);
-    }
+    let emitted = emission_at(light, u);
     let pdf = instance.light_pdf * distance2 / max(abs(cos_light), 1.0e-6);
     let visible = visibility(origin, l, distance * 0.9995);
     let weight = power_heuristic(pdf, bsdf.pdf) / pdf;
@@ -932,6 +956,12 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
                 mover = select(0.0, 1.0, met_mover);
             } else if (SPLIT_SIGNALS) {
                 diffuse += direct * diffuse_share;
+            }
+            if (CAUSTICS && surface.metallic < 1.0) {
+                let shade = surface.base_color * (1.0 - surface.metallic) * 0.96 / PI;
+                let focused = clamp_radiance(throughput * shade * caustic_light(surface, bounce == 0u), bounce);
+                radiance += focused;
+                if (SPLIT_SIGNALS) { diffuse += focused * select(diffuse_share, vec3<f32>(1.0), bounce == 0u); }
             }
 
             let l = sample_bsdf(surface, v);

@@ -110,6 +110,7 @@ pub struct RayTracingView {
     pub mode: Option<RaytracingMode>,
     pub supported: bool,
     pub dlss: DlssSupport,
+    pub caustics: bool,
 }
 
 #[derive(Clone, Debug, Default)]

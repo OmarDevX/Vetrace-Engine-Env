@@ -105,6 +105,8 @@ pub struct RenderingSettings {
     pub shadow_cache_geometry: bool,
     pub gi_mode: GiMode,
     pub ray_tracing: RayTracing,
+    /// Experimental: light that glass and polished metal focus, when ray traced.
+    pub caustics: bool,
 }
 
 impl Default for RenderingSettings {
@@ -131,6 +133,7 @@ impl Default for RenderingSettings {
             shadow_cache_geometry: true,
             gi_mode: GiMode::None,
             ray_tracing: RayTracing::Off,
+            caustics: false,
         }
     }
 }

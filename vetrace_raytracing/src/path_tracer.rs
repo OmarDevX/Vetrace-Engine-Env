@@ -3,8 +3,9 @@ use glam::{Mat4, Vec3};
 use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
+use crate::caustics::{CausticView, Caustics};
 use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
-use crate::pipelines::{Pipelines, SceneBindings};
+use crate::pipelines::{Pipelines, SceneBindings, TraceKind};
 use crate::scene::*;
 use crate::timing::GpuTimer;
 use crate::upscale::{GpuInputs, InputSources, UpscaleFrame, UpscalePipelines, UpscaleTargets};
@@ -107,6 +108,7 @@ pub struct PathTracer {
     previous_camera: (Vec3, Vec3),
     frame_number: u32,
     lighting: Lighting,
+    caustics: Caustics,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -190,18 +192,18 @@ fn triangle_area(object: &SceneObject) -> f32 {
 }
 
 /// Storage buffer that only grows.
-struct TableBuffer {
-    buffer: wgpu::Buffer,
+pub(crate) struct TableBuffer {
+    pub buffer: wgpu::Buffer,
     label: &'static str,
 }
 
 impl TableBuffer {
-    fn new(device: &wgpu::Device, label: &'static str, size: u64) -> Self {
+    pub fn new(device: &wgpu::Device, label: &'static str, size: u64) -> Self {
         Self { buffer: storage_buffer(device, label, size), label }
     }
 
     /// Returns whether the buffer was replaced.
-    fn write<T: bytemuck::Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) -> bool {
+    pub fn write<T: bytemuck::Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) -> bool {
         let bytes: &[u8] = bytemuck::cast_slice(items);
         let grow = bytes.len() as u64 > self.buffer.size();
         if grow {
@@ -212,7 +214,7 @@ impl TableBuffer {
     }
 }
 
-fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+pub(crate) fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size,
@@ -295,6 +297,7 @@ impl PathTracer {
             previous_camera: (Vec3::ZERO, Vec3::ZERO),
             frame_number: 0,
             lighting: Lighting::default(),
+            caustics: Caustics::new(device),
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -379,6 +382,7 @@ impl PathTracer {
             self.bound_textures = self.textures.views().to_vec();
             self.bindings = None;
         }
+        self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
         if self.bindings.is_none() {
             profile_scope!("raytracing.bind_scene");
             self.bindings = Some(self.pipelines.bind_scene(&self.device, SceneBindingSources {
@@ -394,13 +398,14 @@ impl PathTracer {
                 motion: &self.motion.buffer,
                 gbuffer: &self.image.gbuffer,
                 signals: &self.image.signals,
+                caustic_cells: self.caustics.cells(),
+                beams: self.caustics.beams(),
                 environment: self.environment.views(),
                 environment_sampler: &self.environment.sampler,
                 textures: &self.bound_textures,
                 resolve: &self.resolve_uniform,
             }));
         }
-        self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
     }
 
     /// Uploads instances, lights, and meshes. Returns whether anything visible
@@ -430,6 +435,7 @@ impl PathTracer {
             object.instance.first_index = mesh.first_index;
             true
         });
+        self.caustics.find_casters(objects, settings.caustics);
         // Before the early return: an object that stops must stop reporting motion.
         {
             profile_scope!("raytracing.motion");
@@ -467,6 +473,8 @@ impl PathTracer {
         {
             profile_scope!("raytracing.write_tables");
             self.write_tables(objects, &lights, &emissive);
+            self.stats.lights = lights.len() as u32;
+            self.caustics.set_lights(lights, &emissive);
         }
         {
             profile_scope!("raytracing.write_instances");
@@ -480,7 +488,6 @@ impl PathTracer {
         self.stats.instances = objects.len() as u32;
         self.stats.triangles = objects.iter().map(|object| triangle_count(&object.geometry) as u64).sum();
         self.stats.emissive_triangles = emissive.triangles.len() as u32;
-        self.stats.lights = lights.len() as u32;
         true
     }
 
@@ -559,8 +566,13 @@ impl PathTracer {
             previous_view_proj: [[0.0; 4]; 4],
             jitter: [0.0; 2],
             fixed_jitter: 0,
-            _pad: 0,
+            beam_count: 0,
+            caustic_cell_angle: 0.0,
+            caustic_cell_size: 0.0,
+            caustic_kept: 0.0,
+            caustic_scale: 0.0,
         };
+        self.plan_caustics(settings, view_projection, &mut globals);
         // Everything else in the uniform changes the image, so it doubles as
         // the "did the view change" check.
         let mut signature = Signature::new();
@@ -604,6 +616,23 @@ impl PathTracer {
         if self.samples_this_frame > 0 {
             self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         }
+    }
+
+    /// Decides where to send photons, if they are wanted and anything focuses light.
+    fn plan_caustics(&mut self, settings: &RaytracingSettings, view_projection: Mat4, globals: &mut GpuGlobals) {
+        if !settings.caustics {
+            if self.caustics.stop() { self.bindings = None; }
+            return;
+        }
+        let camera = Vec3::from_slice(&globals.camera_position);
+        let [_, _, up] = screen_rays(view_projection, camera);
+        let view = CausticView {
+            camera,
+            pixel_angle: 2.0 * up.length() / globals.size[1].max(1) as f32,
+            refines: settings.mode == RaytracingMode::Reference,
+            photons: settings.photons.clamp(1024, 1 << 22),
+        };
+        if self.caustics.plan(&self.device, &self.queue, &view, globals) { self.bindings = None; }
     }
 
     fn prepare_denoiser(&mut self, globals: &mut GpuGlobals, view_projection: Mat4) {
@@ -678,6 +707,10 @@ impl PathTracer {
 
     /// Adds this frame's samples to the image.
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        // DLSS reads the same guides as the denoiser.
+        let guided = self.split_signals && (self.denoising || self.upscaling.is_some());
+        let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active() };
+        self.pipelines.build(&self.device, kind);
         let Some(bindings) = self.bindings.as_ref() else { return; };
         // The pass runs even when converged, so that its timestamps are written.
         {
@@ -685,17 +718,19 @@ impl PathTracer {
                 label: Some("vetrace_raytracing path trace"),
                 timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(0)),
             });
-            // DLSS reads the same guides as the denoiser.
-            let guided = self.denoising || self.upscaling.is_some();
-            pass.set_pipeline(match (self.split_signals, guided) {
-                (false, _) => &self.pipelines.trace,
-                (true, false) => &self.pipelines.trace_split,
-                (true, true) => &self.pipelines.trace_denoised,
-            });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
             if self.samples_this_frame > 0 {
-                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+                if let Some(photons) = self.pipelines.photons().filter(|_| kind.caustics) {
+                    pass.set_pipeline(&photons.fade);
+                    pass.dispatch_workgroups(self.caustics.cell_groups(), 1, 1);
+                    pass.set_pipeline(&photons.trace);
+                    pass.dispatch_workgroups(self.caustics.photon_groups(), 1, 1);
+                }
+                if let Some(trace) = self.pipelines.trace(kind) {
+                    pass.set_pipeline(trace);
+                    pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+                }
             }
         }
         self.denoise(encoder);
@@ -705,6 +740,7 @@ impl PathTracer {
         self.samples_this_frame = 0;
         self.stats.accumulated_samples = self.sample_index;
         self.stats.textures = self.bound_textures.len() as u32;
+        self.stats.photons = self.caustics.photons();
         self.stats.status = RaytracingStatus::Active;
     }
 
@@ -842,6 +878,8 @@ pub(crate) struct SceneBindingSources<'a> {
     pub motion: &'a wgpu::Buffer,
     pub gbuffer: &'a wgpu::Buffer,
     pub signals: &'a wgpu::Buffer,
+    pub caustic_cells: &'a wgpu::Buffer,
+    pub beams: &'a wgpu::Buffer,
     pub environment: [&'a wgpu::TextureView; 2],
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],

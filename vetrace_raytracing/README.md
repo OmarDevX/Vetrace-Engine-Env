@@ -69,11 +69,33 @@ Change the `RaytracingSettings` resource at any time.
 | `sun_angular_radius` | 0.005 | Softness of directional light shadows, in radians |
 | `light_radius` | 0.05 | Softness of point and spot light shadows, in world units |
 | `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
+| `caustics` | `false` | Experimental: follow light [through glass and off polished metal](#caustics) |
+| `photons` | 262144 | Rays of light for that each frame |
 
 `RaytracingStats` reports the traced size and, on GPUs with timestamp queries,
 the GPU time of the trace, resolve, denoiser and DLSS passes. With the `profiler`
 feature the plugin also reports its CPU work and those passes to
 `vetrace_profiler`.
+
+## Caustics
+
+Paths start at the camera and practically never find a small lamp through curved glass.
+With `caustics`, light is also followed the other way (photon mapping): from the lights
+at each object that focuses it, which is solid glass, or metal with a roughness below
+0.2, and through or off that to the first other surface. There a hash grid in world
+space collects it, in cells about two pixels wide. Diffuse surfaces look their light up
+in it, also when seen in mirrors and through glass, and that glass then stops ordinary
+shadow rays.
+
+- In motion, the grid keeps three quarters of the previous frame's light, to have less
+  noise. `Reference` averages separate frames instead, and shows finer detail.
+- `caustics.rs` shares `photons` among the lights and objects, up to 256 pairs of
+  them. Light through glass that is left out is missing.
+- Photons stop at the first surface that is not glass or polished metal. From there,
+  paths take over.
+- Only diffuse surfaces show caustics, not highlights on glossy ones.
+
+`path_traced_room` shows them with the C key or `--caustics`.
 
 ## Data for denoising
 
@@ -250,8 +272,8 @@ sky cubemaps, fog, exposure, and tone mapping.
   `sky_light` or add lights.
 - Skies are only sampled by bounced rays, so a small bright sun painted into an HDR
   cubemap is noisy. Use a `DirectionalLight` for the sun.
-- Focused light (caustics) from point and directional lights through glass is
-  approximated by tinted shadows.
+- Without `caustics`, light through glass is approximated by tinted shadows. Paths do
+  find the light that glowing objects send off metal.
 
 - glTF transmission textures are not read, and a material is either glass or not:
   from a `transmissionFactor` of 0.5 it is. Clearcoat, sheen, iridescence and the
@@ -267,6 +289,7 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `extension.rs` | Connects to `vetrace_render::RenderExtension` |
 | `path_tracer.rs` | Frame logic, usable without a window |
 | `pipelines.rs` | Pipelines and bind groups |
+| `caustics.rs`, `shaders/caustics.wgsl` | Which photons to send, and following them |
 | `denoise.rs`, `shaders/denoise.wgsl` | Denoiser buffers and passes |
 | `timing.rs` | GPU timestamps of every pass |
 | `upscale.rs`, `shaders/dlss_inputs.wgsl` | The textures DLSS reads |

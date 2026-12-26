@@ -119,6 +119,9 @@ impl StudioEguiTool {
                 enum_combo(ui, "Ray tracing", "ray_tracing", &mut manifest.rendering.ray_tracing, &[
                     (RayTracing::Off, "Off"), (RayTracing::Denoised, "On"), (RayTracing::Dlss, "On, with DLSS"),
                 ]);
+                if manifest.rendering.ray_tracing != RayTracing::Off {
+                    ui.checkbox(&mut manifest.rendering.caustics, "Caustics (experimental): light focused by glass and polished metal");
+                }
                 match manifest.rendering.ray_tracing {
                     RayTracing::Off => {}
                     RayTracing::Denoised => {

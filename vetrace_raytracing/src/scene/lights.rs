@@ -71,6 +71,8 @@ fn luminance(color: [f32; 3]) -> f32 { Vec3::from(color).dot(Vec3::new(0.2126, 0
 #[derive(Default)]
 pub(crate) struct EmissiveList {
     pub triangles: Vec<GpuEmissiveTriangle>,
+    /// Sum of emitted light times area.
+    pub power: f32,
 }
 
 impl EmissiveList {
@@ -103,7 +105,7 @@ impl EmissiveList {
             let instance = &mut objects[index].instance;
             instance.light_pdf = (luminance(instance.emissive) as f64 / total) as f32;
         }
-        Self { triangles }
+        Self { triangles, power: total as f32 }
     }
 }
 
