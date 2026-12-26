@@ -88,7 +88,9 @@ impl StudioPlugin {
         let signature = authored_transform_signature(engine);
         if let Some(previous) = self.transform_signature {
             if previous != signature {
-                self.mark_scene_changed("Transform edit");
+                // Adding and removing objects changes it as well.
+                let named = std::mem::take(&mut self.history_label);
+                self.mark_scene_changed(if named.is_empty() { "Transform edit".to_owned() } else { named });
             }
         }
         self.transform_signature = Some(signature);

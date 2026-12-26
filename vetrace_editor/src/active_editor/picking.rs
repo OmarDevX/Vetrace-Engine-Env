@@ -33,7 +33,23 @@ pub(crate) fn pick_entity_from_mouse(engine: &Engine, mouse: (f32, f32)) -> Opti
             }
         }
     }
-    best
+    // A click on any part of a model means the model.
+    best.map(|(entity, distance)| (engine.raw_world().get::<ModelPart>(entity).map_or(entity, |part| part.0), distance))
+}
+
+/// The point of the scene below a pixel, to place things at: on an object or the ground,
+/// or else in front of the camera.
+pub fn viewport_point(engine: &Engine, pixel: (f32, f32)) -> Vec3 {
+    let camera = engine.get_resource::<Camera>().cloned().unwrap_or_default();
+    let settings = engine.get_resource::<RenderSettings>().cloned().unwrap_or_default();
+    let Some((origin, dir)) = mouse_ray(&camera, &settings, Vec2::new(pixel.0, pixel.1)) else { return camera.target; };
+    let ground = -origin.y / dir.y;
+    let distance = match pick_entity_from_mouse(engine, pixel) {
+        Some((_, distance)) => distance,
+        None if ground > 0.0 && ground < 50.0 => ground,
+        None => 5.0,
+    };
+    origin + dir * distance
 }
 
 fn entity_intersection(
@@ -62,6 +78,9 @@ fn entity_intersection(
         let quad = sprite.quad_transform(transform, camera)?;
         return primitive_intersection(origin, dir, &quad, &Shape { primitive: PrimitiveShape::Quad, size: Vec3::ONE });
     }
+
+    // Its parts are hit instead.
+    if engine.raw_world().has::<Model>(entity) { return None; }
 
     // Unknown/custom renderables can still participate in selection, but the
     // broad fallback is deliberately last so a large ground primitive cannot
@@ -392,5 +411,25 @@ mod tests {
         };
         let distance = mesh_intersection(Vec3::ZERO, Vec3::NEG_Z, &transform, &mesh).unwrap();
         assert!((distance - 5.0).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn a_model_is_one_object() {
+        let mut engine = Engine::new();
+        engine.insert_resource(Camera { position: Vec3::Z * 5.0, target: Vec3::ZERO, ..Camera::default() });
+        engine.insert_resource(RenderSettings { width: 100, height: 100, ..RenderSettings::default() });
+        engine.insert_resource(EditorState::default());
+        let model = engine.spawn_actor("model").with(Transform::default()).with(Model::default()).build();
+        let shape = Shape { primitive: PrimitiveShape::Cube, size: Vec3::splat(2.0) };
+        let part = engine.spawn_actor("part").with(Transform::default()).with(shape).with(ModelPart(model.entity())).build();
+        part.set_parent(&mut engine, model).unwrap();
+
+        assert_eq!(pick_entity_from_mouse(&engine, (50.0, 50.0)).map(|(entity, _)| entity), Some(model.entity()));
+        assert!((viewport_point(&engine, (50.0, 50.0)) - Vec3::Z).length() < 1.0e-3);
+
+        set_selected(&mut engine, Some(model.entity()), &EditorConfig::default());
+        assert!(engine.raw_world().has::<Outline>(part.entity()));
+        delete_selected(&mut engine);
+        assert!(!part.is_alive(&engine));
     }
 }

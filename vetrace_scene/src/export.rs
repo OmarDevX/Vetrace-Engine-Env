@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use uuid::Uuid;
 use vetrace_core::{ActorId, Engine, Entity, Metadata, Parent};
+use vetrace_render::ModelPart;
 
 use crate::SceneNode;
 
@@ -57,7 +58,10 @@ pub(crate) fn export_tags(engine: &Engine, entity: Entity) -> Vec<String> {
         .collect()
 }
 
+/// Whether an entity is no part of the authored scene.
 pub(crate) fn is_helper(engine: &Engine, entity: Entity) -> bool {
+    // Its file brings it back.
+    if engine.raw_world().has::<ModelPart>(entity) { return true; }
     engine.raw_world().get::<Metadata>(entity)
         .map(|metadata| metadata.tags.iter().any(|tag| tag == vetrace_primitives::tags::MAP_BUILDER_HELPER))
         .unwrap_or(false)

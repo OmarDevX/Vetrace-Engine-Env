@@ -223,3 +223,51 @@ fn invalid_shader_isolated_as_failed_asset() {
     assert!(record.last_error.as_deref().is_some_and(|error| error.contains("WGSL")));
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn models_bring_the_files_they_name() {
+    let (root, project) = temporary_project("companions");
+    let outside = root.with_extension("outside");
+    fs::create_dir_all(outside.join("my maps")).unwrap();
+    fs::write(outside.join("my maps/wood 1.png"), "picture").unwrap();
+    fs::write(outside.join("chair.bin"), "data").unwrap();
+    fs::write(outside.join("bumps.png"), "picture").unwrap();
+    let gltf = outside.join("chair.gltf");
+    fs::write(&gltf, r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"chair.bin","byteLength":4},{"uri":"data:,x","byteLength":1}],"images":[{"uri":"my%20maps/wood%201.png"},{"uri":"../secret.png"}]}"#).unwrap();
+    fs::write(outside.join("table.mtl"), "newmtl wood\nmap_Kd my maps\\wood 1.png\nmap_Bump -bm 1.0 bumps.png\n").unwrap();
+    let obj = outside.join("table.obj");
+    fs::write(&obj, "mtllib table.mtl\nv 0 0 0\n").unwrap();
+
+    let mut assets = AssetManager::open(&project).unwrap();
+    let imported = assets.import_external_files(&[gltf.clone(), obj, gltf], None).unwrap();
+    let paths: Vec<_> = imported.iter().map(|file| file.destination.as_str()).collect();
+    assert_eq!(paths, ["assets/models/chair/chair.gltf", "assets/models/table/table.obj", "assets/models/chair-1/chair.gltf"]);
+    for file in ["chair/chair.bin", "chair/my maps/wood 1.png", "table/table.mtl", "table/bumps.png", "table/my maps/wood 1.png", "chair-1/chair.bin"] {
+        assert!(project.paths().assets().join("models").join(file).is_file(), "{file} is missing");
+    }
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(outside);
+}
+
+#[test]
+fn the_watcher_reports_changes_but_not_reading() {
+    let (root, project) = temporary_project("watching");
+    let script = project.paths().scripts().join("door.lua");
+    fs::write(&script, "return {}").unwrap();
+    let playing = project.paths().assets().join(".vetrace/play");
+    fs::create_dir_all(&playing).unwrap();
+    let watcher = vetrace_asset::AssetWatcher::new(project.paths().assets()).unwrap();
+    let changes = || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        watcher.drain().paths
+    };
+    changes();
+
+    fs::read(&script).unwrap();
+    fs::read_dir(project.paths().scripts()).unwrap().count();
+    fs::write(playing.join("session.vscene"), "{}").unwrap();
+    assert!(changes().is_empty());
+    fs::write(&script, "return { open = true }").unwrap();
+    assert_eq!(changes(), [script]);
+    let _ = fs::remove_dir_all(root);
+}

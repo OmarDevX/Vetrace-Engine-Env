@@ -74,9 +74,7 @@ impl RecoveryManager {
         };
         let bytes = serde_json::to_vec_pretty(&bundle)
             .map_err(|error| format!("failed to serialize recovery data: {error}"))?;
-        write_atomic(&self.path, &bytes)?;
-        self.available = Some(bundle);
-        Ok(())
+        write_atomic(&self.path, &bytes)
     }
 
     pub fn clear(&mut self) -> Result<(), String> {
@@ -153,7 +151,8 @@ mod tests {
                 text: "return {}".to_owned(),
             }],
         ).unwrap();
-        assert!(manager.is_available());
+        // It is for the session after a crash, not for this one.
+        assert!(!manager.is_available());
 
         let loaded = RecoveryManager::new(&project);
         let bundle = loaded.bundle().expect("persisted recovery");

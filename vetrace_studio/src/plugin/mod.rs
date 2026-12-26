@@ -1,10 +1,12 @@
 use std::any::Any;
 use std::error::Error;
+use std::path::Path;
+use std::time::Instant;
 
 use glam::Vec3;
 #[cfg(feature = "render_2d")]
 use glam::{Vec2, Vec4};
-use vetrace_core::{Actor, Bundle, DynamicValue, Engine, FieldPath, InputState, Plugin, Transform};
+use vetrace_core::{Actor, Bundle, DynamicValue, Engine, FieldPath, GlobalTransform, InputState, Plugin, Transform};
 use vetrace_editor::{
     EditorKeyboardCapture, EditorOnly, EditorPointerCapture, EditorState, EditorViewportBounds,
     UndoHistory,
@@ -14,9 +16,11 @@ use vetrace_primitives::{spawn_primitive_actor, PrimitiveColliderOptions, Primit
 #[cfg(feature = "render_2d")]
 use vetrace_primitives::{spawn_sprite_2d_actor, Sprite2DSpawnOptions};
 use vetrace_project::VetraceProject;
-use vetrace_render::{Camera, EguiToolRegistry, EmissiveLightEmitter, RenderSettings};
+use vetrace_render::{
+    Camera, EguiToolRegistry, EmissiveLightEmitter, MeshVertex, Model, ModelPart, RenderAssets, RenderSettings, Renderable,
+};
 #[cfg(feature = "render_2d")]
-use vetrace_render::{Camera2D, RenderAssets, Sprite2D, TextureAsset};
+use vetrace_render::{Camera2D, Sprite2D, TextureAsset};
 
 use crate::assets::StudioAssets;
 use crate::builds::StudioBuilds;
@@ -93,6 +97,7 @@ pub struct StudioPlugin {
     project_revision: u64,
     recovery: RecoveryManager,
     debugger: StudioDebugger,
+    last_update: Instant,
 }
 
 impl StudioPlugin {
@@ -122,6 +127,7 @@ impl StudioPlugin {
             project_revision: 0,
             recovery,
             debugger,
+            last_update: Instant::now(),
         }
     }
 

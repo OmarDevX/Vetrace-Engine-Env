@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vetrace_asset::{AssetId, AssetManager, AssetWatcher};
-use vetrace_project::VetraceProject;
+use vetrace_project::{ProjectPath, VetraceProject};
 
 use crate::protocol::{AssetCacheSnapshot, AssetDiagnosticRow, AssetRow};
 
@@ -74,6 +74,13 @@ impl StudioAssets {
             format!("Imported {} as {}", file.source.display(), file.destination)
         }).collect();
         Ok((format!("Imported {} asset files", imported.len()), logs))
+    }
+
+    /// Copies one file into the project, unless it is there already. Returns its path in it.
+    pub fn import_file(&mut self, path: &Path) -> Result<ProjectPath, String> {
+        let manager = self.manager.as_mut().ok_or_else(|| "Asset database is unavailable".to_string())?;
+        let imported = manager.import_external_files(&[path.to_path_buf()], None).map_err(|error| error.to_string())?;
+        imported.into_iter().next().map(|file| file.destination).ok_or_else(|| format!("{} is not a file", path.display()))
     }
 
     pub fn reimport(&mut self, id: AssetId) -> Result<String, String> {

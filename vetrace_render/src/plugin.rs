@@ -232,6 +232,7 @@ impl Plugin for RenderPlugin {
             cm.register_named::<ObjMesh>("vetrace.render.obj_mesh", "OBJ Mesh");
             cm.register_reflected_named::<Material>("vetrace.render.material", "Material", "Rendering");
             cm.register_reflected_transient_named::<Shape>("vetrace.render.shape", "Shape", "Rendering");
+            cm.register_reflected_named::<Model>("vetrace.render.model", "Model", "Rendering");
             cm.register_reflected_named::<Sprite3D>("vetrace.render.sprite_3d", "Sprite 3D", "Rendering");
             cm.register_reflected_named::<ScreenSpaceRect>("vetrace.render.screen_space_rect", "Screen Space Rect", "Rendering");
             cm.register_reflected_named::<CustomShaderMaterial>("vetrace.render.custom_shader_material", "Custom Shader Material", "Rendering");
@@ -280,6 +281,7 @@ impl Plugin for RenderPlugin {
     fn update_stage(&self) -> Stage { Stage::PostUpdate }
 
     fn update(&mut self, engine: &mut Engine, _dt: f32) -> Result<(), Box<dyn Error>> {
+        crate::load_models(engine);
         apply_reflection_probe_capture_requests(engine);
         Ok(())
     }

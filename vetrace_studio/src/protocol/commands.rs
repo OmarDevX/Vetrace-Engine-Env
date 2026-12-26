@@ -24,6 +24,9 @@ pub enum StudioCommand {
     Rename { entity: Entity, name: String },
     SpawnEmpty,
     SpawnPrimitive(PrimitiveKind),
+    /// Places a model file, which is imported first if it is not in the project. At a
+    /// pixel of the window, or in the middle of the view.
+    SpawnModel { path: PathBuf, screen_position: Option<[f32; 2]> },
     /// Shows the scene ray traced, or with the normal renderer for `None`.
     #[cfg(feature = "raytracing")]
     SetRayTracedView(Option<vetrace_raytracing::RaytracingMode>),

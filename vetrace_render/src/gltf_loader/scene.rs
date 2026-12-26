@@ -29,84 +29,109 @@ pub fn load_gltf_scene_with_options(
     options: GltfLoadOptions,
 ) -> Result<GltfLoadReport> {
     let path = path.as_ref();
-    let abs = path.to_path_buf();
-    let (document, buffers, images) = gltf::import(path).with_context(|| format!("import glTF `{}`", path.display()))?;
-    let scene = select_scene(&document, options.scene_index)?;
-
-    ensure_render_assets(engine);
-    let default_material = {
-        let assets = render_assets_mut(engine);
-        assets.insert_material(Material { double_sided: false, ..Material::default() })
-    };
-    let texture_handles = if options.import_textures {
-        import_textures(engine, &document, &images)
-    } else {
-        Vec::new()
-    };
-    let material_handles = if options.import_materials {
-        import_materials(engine, &document, &buffers, &texture_handles)
-    } else {
-        Vec::new()
-    };
-
+    let mut file = GltfFile::read(engine, path, &options)?;
     let root_name = options
         .root_name
         .clone()
-        .or_else(|| scene.name().map(ToOwned::to_owned))
+        .or_else(|| select_scene(&file.document, options.scene_index).ok()?.name().map(ToOwned::to_owned))
         .or_else(|| path.file_stem().and_then(|stem| stem.to_str()).map(ToOwned::to_owned))
         .unwrap_or_else(|| "gltf_scene".to_string());
-
-    let root_actor = engine
+    let root = engine
         .spawn_actor(root_name)
         .with(Transform::default())
         .tag("gltf")
         .source(path.display().to_string())
         .build();
-    let root = root_actor.entity();
+    file.spawn(engine, root.entity(), &options)
+}
 
-    let mut report = GltfLoadReport {
-        root,
-        path: abs,
-        nodes_spawned: 1,
-        mesh_primitives_loaded: 0,
-        materials_loaded: material_handles.len() + 1,
-        textures_loaded: texture_handles.iter().filter(|handle| handle.is_some()).count(),
-        lights_loaded: 0,
-        collision_nodes_loaded: 0,
-        auto_colliders_loaded: 0,
-        skipped_primitives: 0,
-        #[cfg(feature = "gltf_animation")]
-        animations_loaded: 0,
-        #[cfg(feature = "gltf_animation")]
-        animation_channels_loaded: 0,
-    };
+/// A glTF file that was read, and what it added to `RenderAssets`. Every scene that is
+/// spawned from it shares that.
+pub(crate) struct GltfFile {
+    path: PathBuf,
+    document: gltf::Document,
+    assets: GltfAssets,
+    textures_loaded: usize,
+}
 
-    #[cfg(feature = "gltf_animation")]
-    let mut node_entities = HashMap::new();
+pub(crate) struct GltfAssets {
+    pub buffers: Vec<gltf::buffer::Data>,
+    pub materials: Vec<MaterialHandle>,
+    pub default_material: MaterialHandle,
+    /// By glTF mesh and primitive, once something shows them.
+    pub meshes: HashMap<(usize, usize), MeshHandle>,
+}
 
-    for node in scene.nodes() {
-        spawn_node(
-            engine,
-            node,
+impl GltfFile {
+    pub fn read(engine: &mut Engine, path: &Path, options: &GltfLoadOptions) -> Result<Self> {
+        let (document, buffers, images) = gltf::import(path).with_context(|| format!("import glTF `{}`", path.display()))?;
+        select_scene(&document, options.scene_index)?;
+
+        let default_material = render_assets_mut(engine).insert_material(Material { double_sided: false, ..Material::default() });
+        let textures = if options.import_textures {
+            import_textures(engine, &document, &images)
+        } else {
+            Vec::new()
+        };
+        let materials = if options.import_materials {
+            import_materials(engine, &document, &buffers, &textures)
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            path: path.to_path_buf(),
+            document,
+            assets: GltfAssets { buffers, materials, default_material, meshes: HashMap::new() },
+            textures_loaded: textures.iter().flatten().count(),
+        })
+    }
+
+    /// Adds the scene below `root`.
+    pub fn spawn(&mut self, engine: &mut Engine, root: Entity, options: &GltfLoadOptions) -> Result<GltfLoadReport> {
+        let Self { path, document, assets, textures_loaded } = self;
+        let scene = select_scene(document, options.scene_index)?;
+        let mut report = GltfLoadReport {
             root,
-            &buffers,
-            &material_handles,
-            default_material,
-            &options,
-            &mut report,
+            path: path.clone(),
+            nodes_spawned: 1,
+            mesh_primitives_loaded: 0,
+            materials_loaded: assets.materials.len() + 1,
+            textures_loaded: *textures_loaded,
+            lights_loaded: 0,
+            collision_nodes_loaded: 0,
+            auto_colliders_loaded: 0,
+            skipped_primitives: 0,
             #[cfg(feature = "gltf_animation")]
-            &mut node_entities,
-        )?;
-    }
+            animations_loaded: 0,
+            #[cfg(feature = "gltf_animation")]
+            animation_channels_loaded: 0,
+        };
 
-    #[cfg(feature = "gltf_animation")]
-    if options.import_animations {
-        import_skins(engine, &document, &buffers, &node_entities);
-        import_animations(engine, &document, &buffers, root, &node_entities, &mut report)?;
-    }
+        #[cfg(feature = "gltf_animation")]
+        let mut node_entities = HashMap::new();
 
-    // Make imported hierarchy immediately renderable even in apps that do not run
-    // the optional hierarchy plugin before the first frame.
-    propagate_global_transforms(engine);
-    Ok(report)
+        for node in scene.nodes() {
+            spawn_node(
+                engine,
+                node,
+                root,
+                assets,
+                options,
+                &mut report,
+                #[cfg(feature = "gltf_animation")]
+                &mut node_entities,
+            )?;
+        }
+
+        #[cfg(feature = "gltf_animation")]
+        if options.import_animations {
+            import_skins(engine, document, &assets.buffers, &node_entities);
+            import_animations(engine, document, &assets.buffers, root, &node_entities, &mut report)?;
+        }
+
+        // Make imported hierarchy immediately renderable even in apps that do not run
+        // the optional hierarchy plugin before the first frame.
+        propagate_global_transforms(engine);
+        Ok(report)
+    }
 }

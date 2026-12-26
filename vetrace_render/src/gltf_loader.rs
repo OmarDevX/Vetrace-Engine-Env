@@ -15,7 +15,7 @@ use vetrace_core::{propagate_global_transforms, Actor, Engine, Entity, Transform
 
 use crate::components::{
     AlphaMode, DirectionalLight, GltfCollisionBodyKind, GltfCollisionShapeKind, GltfImportedCollider,
-    Material, MaterialHandle, ObjMesh, PointLight, Renderable, SpotLight, TextureHandle,
+    Material, MaterialHandle, MeshHandle, ObjMesh, PointLight, Renderable, SpotLight, TextureHandle,
 };
 use crate::resources::{MeshAsset, MeshVertex, RenderAssets, TextureAsset};
 
@@ -32,13 +32,16 @@ mod options;
 mod scene;
 mod textures;
 
+pub(crate) use assets::render_assets_mut;
 use assets::*;
 #[cfg(feature = "gltf_animation")]
 use animations::*;
 use materials::*;
+pub(crate) use meshes::{generate_normals, generate_tangents};
 use meshes::*;
 use nodes::*;
 use collisions::*;
 pub use options::{GltfCollisionPolicy, GltfLoadOptions, GltfLoadReport};
+pub(crate) use scene::{GltfAssets, GltfFile};
 pub use scene::{load_gltf_actor, load_gltf_scene, load_gltf_scene_with_options, load_gltf_static_map, load_gltf_static_map_actor};
 use textures::*;

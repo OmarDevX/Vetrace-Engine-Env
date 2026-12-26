@@ -42,13 +42,18 @@ impl Plugin for StudioPlugin {
         Ok(())
     }
 
-    fn update(&mut self, engine: &mut Engine, dt: f32) -> Result<(), Box<dyn Error>> {
+    fn update(&mut self, engine: &mut Engine, _dt: f32) -> Result<(), Box<dyn Error>> {
+        // The engine is paused while a scene is edited, and its time step 0.
+        let dt = self.last_update.elapsed().as_secs_f32();
+        self.last_update = Instant::now();
         self.initialize_history(engine);
         self.collect_player_output();
-        for message in self.assets.update(dt) {
-            self.status = message.clone();
-            self.log(message);
+        let messages = self.assets.update(dt);
+        if !messages.is_empty() {
+            vetrace_render::reload_changed_models(engine);
+            vetrace_editor::restore_editor_selection_visuals(engine);
         }
+        for message in messages { self.log(message); }
         if let Some(result) = self.builds.update() {
             match result {
                 Ok(report) => {
@@ -148,6 +153,9 @@ impl Plugin for StudioPlugin {
                     }
                     Err(error) => self.log(format!("Autosave failed: {error}")),
                 }
+            } else if !self.recovery.is_available() {
+                // Nothing is left to recover, once the changes are undone.
+                let _ = self.recovery.clear();
             }
         }
 

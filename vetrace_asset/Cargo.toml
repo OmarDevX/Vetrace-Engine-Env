@@ -15,4 +15,5 @@ uuid = { workspace = true }
 image = "0.25.6"
 # The same extensions as vetrace_render, so that importing accepts what it can load.
 gltf = { version = "1.4", features = ["import", "KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_transmission", "KHR_materials_volume", "KHR_texture_transform"] }
+urlencoding = "2"
 naga = { version = "30", features = ["wgsl-in"] }

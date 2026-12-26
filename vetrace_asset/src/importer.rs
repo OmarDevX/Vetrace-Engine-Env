@@ -233,23 +233,59 @@ fn scan_gltf_dependencies(context: &ImportContext<'_>) -> AssetResult<Vec<Projec
     let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
         AssetError::Importer(format!("failed to parse glTF '{}': {error}", context.source))
     })?;
-    let mut uris = BTreeSet::new();
-    for collection in ["buffers", "images"] {
-        if let Some(values) = value.get(collection).and_then(Value::as_array) {
-            for value in values {
-                let Some(uri) = value.get("uri").and_then(Value::as_str) else { continue; };
-                if uri.starts_with("data:") || uri.contains("://") || Path::new(uri).is_absolute() {
-                    continue;
-                }
-                let parent = context.source.as_path().parent().unwrap_or(Path::new("assets"));
-                let joined = normalize_relative_path(parent.join(uri));
-                if let Ok(path) = ProjectPath::new(joined.to_string_lossy().replace('\\', "/")) {
-                    uris.insert(path);
-                }
+    let parent = context.source.as_path().parent().unwrap_or(Path::new("assets"));
+    let paths: BTreeSet<_> = gltf_files(&value)
+        .iter()
+        .filter_map(|file| ProjectPath::new(normalize_relative_path(parent.join(file)).to_string_lossy().replace('\\', "/")).ok())
+        .collect();
+    Ok(paths.into_iter().collect())
+}
+
+/// The buffers and pictures next to a glTF file.
+fn gltf_files(gltf: &Value) -> Vec<String> {
+    ["buffers", "images"]
+        .iter()
+        .filter_map(|collection| gltf.get(collection)?.as_array())
+        .flatten()
+        .filter_map(|value| value.get("uri")?.as_str())
+        .filter(|uri| !uri.starts_with("data:") && !uri.contains("://") && !Path::new(uri).is_absolute())
+        .map(|uri| urlencoding::decode(uri).map_or_else(|_| uri.to_owned(), |uri| uri.into_owned()))
+        .collect()
+}
+
+/// The files that a model needs next to it, as it names them.
+pub(crate) fn companion_files(model: &Path) -> Vec<String> {
+    let extension = model.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+    match extension.as_deref() {
+        Some("gltf") => fs::read(model)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .map(|gltf| gltf_files(&gltf))
+            .unwrap_or_default(),
+        Some("obj") => {
+            let values = |file: &Path, wanted: fn(&str) -> bool| -> Vec<String> {
+                let text = fs::read(file).unwrap_or_default();
+                String::from_utf8_lossy(&text)
+                    .lines()
+                    .filter_map(|line| line.trim().split_once(char::is_whitespace))
+                    .filter(|(key, _)| wanted(key))
+                    .map(|(_, value)| value.trim().replace('\\', "/"))
+                    // As in `-bm 1.0 bricks.png`.
+                    .map(|value| if value.starts_with('-') { value.rsplit(' ').next().unwrap_or_default().to_owned() } else { value })
+                    .collect()
+            };
+            let folder = model.parent().unwrap_or(Path::new(""));
+            let mut files = values(model, |key| key == "mtllib");
+            for material in files.clone() {
+                files.extend(values(&folder.join(material), |key| {
+                    let key = key.to_ascii_lowercase();
+                    key.starts_with("map_") || key == "bump" || key == "norm"
+                }));
             }
+            files
         }
+        _ => Vec::new(),
     }
-    Ok(uris.into_iter().collect())
 }
 
 fn normalize_relative_path(path: PathBuf) -> PathBuf {

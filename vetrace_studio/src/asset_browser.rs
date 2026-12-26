@@ -75,7 +75,7 @@ impl AssetBrowserState {
                 }
             });
             ui.separator();
-            ui.label("Drag assets from the list onto compatible Inspector fields");
+            ui.label("Drag models into the 3D view, other assets onto Inspector fields");
             ui.separator();
             ui.label(format!(
                 "{} assets · {} imported files · {} · {} orphan caches",
@@ -109,16 +109,13 @@ impl AssetBrowserState {
                                     egui::RichText::new(&asset.path)
                                 };
                                 let response = ui.add(
-                                    egui::Label::new(label).sense(egui::Sense::click_and_drag()),
+                                    egui::Label::new(label).selectable(false).sense(egui::Sense::click_and_drag()),
                                 );
                                 if response.clicked() {
                                     self.selected = Some(asset.id);
                                 }
-                                if response.double_clicked() && asset.kind == AssetKind::Script {
-                                    commands.push(StudioCommand::OpenScript(asset.path.clone().into()));
-                                }
+                                if response.double_clicked() { commands.extend(open_command(asset)); }
                                 if response.drag_started() {
-                                    self.selected = Some(asset.id);
                                     *dragged_asset = Some(DraggedAsset {
                                         path: asset.path.clone().into(),
                                         file_name: asset.file_name.clone(),
@@ -139,40 +136,44 @@ impl AssetBrowserState {
             ui.separator();
             ui.vertical(|ui| {
                 ui.set_min_width(300.0);
-                if let Some(asset) = self.selected.and_then(|id| snapshot.assets.iter().find(|asset| asset.id == id)) {
-                    ui.horizontal(|ui| {
-                        ui.heading(&asset.file_name);
-                        if asset.kind == AssetKind::Script && ui.button("Open Script").clicked() {
-                            commands.push(StudioCommand::OpenScript(asset.path.clone().into()));
+                // Without it, the panel would grow over the view.
+                egui::ScrollArea::vertical().id_salt("vetrace_asset_details_scroll").show(ui, |ui| {
+                    if let Some(asset) = self.selected.and_then(|id| snapshot.assets.iter().find(|asset| asset.id == id)) {
+                        ui.horizontal(|ui| {
+                            ui.heading(&asset.file_name);
+                            if let Some(command) = open_command(asset) {
+                                let label = if asset.kind == AssetKind::Model { "Add to Scene" } else { "Open Script" };
+                                if ui.button(label).clicked() { commands.push(command); }
+                            }
+                            if ui.button("Reimport").clicked() { commands.push(StudioCommand::ReimportAsset(asset.id)); }
+                        });
+                        ui.monospace(&asset.path);
+                        if let Some(thumbnail) = self.thumbnail(ui.ctx(), asset) {
+                            ui.add_space(4.0);
+                            ui.image((thumbnail.id(), egui::vec2(192.0, 192.0)));
                         }
-                        if ui.button("Reimport").clicked() { commands.push(StudioCommand::ReimportAsset(asset.id)); }
-                    });
-                    ui.monospace(&asset.path);
-                    if let Some(thumbnail) = self.thumbnail(ui.ctx(), asset) {
-                        ui.add_space(4.0);
-                        ui.image((thumbnail.id(), egui::vec2(192.0, 192.0)));
-                    }
-                    egui::Grid::new("vetrace_asset_details").show(ui, |ui| {
-                        ui.strong("ID"); ui.monospace(asset.id.to_string()); ui.end_row();
-                        ui.strong("Type"); ui.label(asset.kind.label()); ui.end_row();
-                        ui.strong("State"); ui.label(asset_status_label(asset.status)); ui.end_row();
-                        ui.strong("Importer"); ui.label(asset.importer.as_deref().unwrap_or("None")); ui.end_row();
-                        ui.strong("Hash"); ui.monospace(asset.hash.chars().take(16).collect::<String>()); ui.end_row();
-                    });
-                    if let Some(error) = &asset.error { ui.label(egui::RichText::new(error).strong()); }
-                    if !asset.dependencies.is_empty() {
-                        ui.separator(); ui.strong("Dependencies");
-                        for (dependency, missing) in &asset.dependencies {
-                            ui.label(if *missing { format!("Missing: {dependency}") } else { dependency.clone() });
+                        egui::Grid::new("vetrace_asset_details").show(ui, |ui| {
+                            ui.strong("ID"); ui.monospace(asset.id.to_string()); ui.end_row();
+                            ui.strong("Type"); ui.label(asset.kind.label()); ui.end_row();
+                            ui.strong("State"); ui.label(asset_status_label(asset.status)); ui.end_row();
+                            ui.strong("Importer"); ui.label(asset.importer.as_deref().unwrap_or("None")); ui.end_row();
+                            ui.strong("Hash"); ui.monospace(asset.hash.chars().take(16).collect::<String>()); ui.end_row();
+                        });
+                        if let Some(error) = &asset.error { ui.label(egui::RichText::new(error).strong()); }
+                        if !asset.dependencies.is_empty() {
+                            ui.separator(); ui.strong("Dependencies");
+                            for (dependency, missing) in &asset.dependencies {
+                                ui.label(if *missing { format!("Missing: {dependency}") } else { dependency.clone() });
+                            }
                         }
+                        if !asset.outputs.is_empty() {
+                            ui.separator(); ui.strong("Imported outputs");
+                            for output in &asset.outputs { ui.monospace(output); }
+                        }
+                    } else {
+                        ui.label("Select an asset to inspect its stable ID, importer, dependencies, and outputs.");
                     }
-                    if !asset.outputs.is_empty() {
-                        ui.separator(); ui.strong("Imported outputs");
-                        for output in &asset.outputs { ui.monospace(output); }
-                    }
-                } else {
-                    ui.label("Select an asset to inspect its stable ID, importer, dependencies, and outputs.");
-                }
+                });
             });
         });
 
@@ -208,6 +209,16 @@ impl AssetBrowserState {
         );
         self.thumbnails.insert(asset.id, (asset.hash.clone(), texture.clone()));
         Some(texture)
+    }
+}
+
+/// What a double click on an asset does.
+fn open_command(asset: &AssetRow) -> Option<StudioCommand> {
+    let path = asset.path.clone().into();
+    match asset.kind {
+        AssetKind::Script => Some(StudioCommand::OpenScript(path)),
+        AssetKind::Model => Some(StudioCommand::SpawnModel { path, screen_position: None }),
+        _ => None,
     }
 }
 

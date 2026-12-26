@@ -28,7 +28,10 @@ impl StudioPlugin {
                     self.open_project_manager(engine);
                 }
             }
-            StudioCommand::OpenProjectManagerDiscard => self.open_project_manager(engine),
+            StudioCommand::OpenProjectManagerDiscard => {
+                let _ = self.recovery.clear();
+                self.open_project_manager(engine);
+            }
             StudioCommand::SaveAndOpenProjectManager => {
                 if self.save_scene(engine) && self.save_all_scripts() {
                     self.open_project_manager(engine);
@@ -42,7 +45,10 @@ impl StudioPlugin {
                     engine.stop();
                 }
             }
-            StudioCommand::QuitDiscard => engine.stop(),
+            StudioCommand::QuitDiscard => {
+                let _ = self.recovery.clear();
+                engine.stop();
+            }
             StudioCommand::SaveAndQuit => {
                 if self.save_scene(engine) && self.save_all_scripts() {
                     engine.stop();

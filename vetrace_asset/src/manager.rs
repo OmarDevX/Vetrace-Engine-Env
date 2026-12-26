@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use vetrace_project::{ProjectPath, ProjectPaths, VetraceProject};
 
-use crate::filesystem::{clear_directory, directory_size, now_unix_ms, unique_destination, write_json_atomic};
+use crate::filesystem::{clear_directory, copy_file, directory_size, now_unix_ms, unique_destination, write_json_atomic};
+use crate::importer::companion_files;
 use crate::scan::{discover_files, DiscoveredFile};
 
 use crate::{
@@ -163,9 +164,21 @@ impl AssetManager {
             fs::create_dir_all(&destination_absolute)
                 .map_err(|error| AssetError::io("create asset import directory", &destination_absolute, error))?;
             let Some(file_name) = source.file_name() else { continue; };
-            let target = unique_destination(&destination_absolute, file_name);
-            fs::copy(source, &target)
-                .map_err(|error| AssetError::io("copy external asset", &target, error))?;
+            let companions = companion_files(source);
+            let target = if companions.is_empty() {
+                unique_destination(&destination_absolute, file_name)
+            } else {
+                // In a folder of its own, where they keep their names.
+                unique_destination(&destination_absolute, source.file_stem().unwrap_or(file_name)).join(file_name)
+            };
+            copy_file(source, &target)?;
+            for companion in companions {
+                let path = Path::new(&companion);
+                let inside = path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+                let from = source.with_file_name(path);
+                // The model says so itself when it is loaded without one.
+                if inside && from.is_file() { copy_file(&from, &target.with_file_name(path))?; }
+            }
             let project_path = self.paths.to_project_path(&target)
                 .map_err(|error| AssetError::InvalidPath(error.to_string()))?;
             imported.push(ImportedExternalFile { source: source.clone(), destination: project_path });

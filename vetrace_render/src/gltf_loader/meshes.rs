@@ -226,7 +226,7 @@ mod tests {
     }
 }
 
-fn generate_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
+pub(crate) fn generate_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
     let mut normals = vec![Vec3::ZERO; positions.len()];
     for tri in indices.chunks_exact(3) {
         let Some(a) = positions.get(tri[0] as usize).copied() else { continue; };
@@ -247,7 +247,7 @@ fn generate_normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
     normals
 }
 
-fn generate_tangents(positions: &[Vec3], normals: &[Vec3], texcoords: &[Vec2], indices: &[u32]) -> Vec<Vec4> {
+pub(crate) fn generate_tangents(positions: &[Vec3], normals: &[Vec3], texcoords: &[Vec2], indices: &[u32]) -> Vec<Vec4> {
     if positions.is_empty() || texcoords.len() != positions.len() || normals.len() != positions.len() {
         return vec![Vec4::new(1.0, 0.0, 0.0, 1.0); positions.len()];
     }

@@ -96,6 +96,7 @@ impl StudioPlugin {
                 self.status = status.clone();
                 self.mark_scene_changed(status);
             }
+            StudioCommand::SpawnModel { path, screen_position } => self.spawn_model(engine, &path, screen_position),
             #[cfg(feature = "raytracing")]
             StudioCommand::SetRayTracedView(mode) => {
                 if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
@@ -162,6 +163,34 @@ impl StudioPlugin {
         }
     }
 
+    fn spawn_model(&mut self, engine: &mut Engine, file: &Path, screen_position: Option<[f32; 2]>) {
+        let path = match self.assets.import_file(&self.project.root().join(file)) {
+            Ok(path) => path.to_string(),
+            Err(error) => return self.log(error),
+        };
+        let pixel = screen_position.map(|[x, y]| (x, y)).unwrap_or_else(|| {
+            let view = engine.get_resource::<EditorViewportBounds>().and_then(|bounds| bounds.0);
+            view.map_or((0.0, 0.0), |view| ((view.min_x + view.max_x) * 0.5, (view.min_y + view.max_y) * 0.5))
+        });
+        let translation = vetrace_editor::viewport_point(engine, pixel);
+        let name = file.file_stem().map_or_else(|| "Model".into(), |name| name.to_string_lossy());
+        let actor = engine
+            .spawn_actor(name.clone())
+            .with(Transform { translation, ..Transform::default() })
+            .with(Model { path })
+            .build();
+        vetrace_render::load_models(engine);
+        // Many have their origin in the middle, and would sink into the floor.
+        if let Some(lowest) = lowest_point(engine, actor) {
+            let lifted = translation + Vec3::Y * (translation.y - lowest);
+            let _ = actor.insert(engine, Transform { translation: lifted, ..Transform::default() });
+            vetrace_core::propagate_global_transforms(engine);
+        }
+        vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
+        self.status = format!("Added {name}");
+        self.mark_scene_changed(self.status.clone());
+    }
+
     fn apply_particle_preset(&mut self, engine: &mut Engine, actor: Actor, preset: &str) {
         let Some((name, bundle)) = ParticleBundle::PRESETS.into_iter().find(|(name, _)| *name == preset) else { return; };
         // Not every effect glows.
@@ -175,6 +204,22 @@ impl StudioPlugin {
             Err(error) => self.log(error.to_string()),
         }
     }
+}
+
+/// The height of a model's lowest corner. Not for animated characters, whose bones
+/// decide it.
+fn lowest_point(engine: &Engine, model: Actor) -> Option<f32> {
+    let world = engine.raw_world();
+    let assets = engine.get_resource::<RenderAssets>()?;
+    let mut lowest = f32::INFINITY;
+    for (entity, _) in world.query::<ModelPart>().into_iter().filter(|(_, part)| part.0 == model.entity()) {
+        let Some(mesh) = world.get::<Renderable>(entity).and_then(|part| assets.meshes.get(&part.mesh?.0)) else { continue; };
+        if mesh.vertices.iter().any(|vertex| vertex.weights != [0.0; 4]) { return None; }
+        let place = world.get::<GlobalTransform>(entity)?;
+        let height = |vertex: &MeshVertex| (place.translation + place.rotation * (place.scale * vertex.position)).y;
+        lowest = mesh.vertices.iter().map(height).fold(lowest, f32::min);
+    }
+    lowest.is_finite().then_some(lowest)
 }
 
 #[cfg(feature = "render_2d")]

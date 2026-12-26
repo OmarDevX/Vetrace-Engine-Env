@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::scan::TEMPORARY_FOLDER;
 use crate::{AssetError, AssetResult};
 
 #[derive(Clone, Debug, Default)]
@@ -46,10 +47,13 @@ impl AssetWatcher {
         let mut rescan_required = false;
         while let Ok(result) = self.receiver.try_recv() {
             match result {
+                // Looking for changes opens files as well.
+                Ok(event) if event.kind.is_access() => {}
                 Ok(event) => {
                     if event.paths.is_empty() { rescan_required = true; }
                     for path in event.paths {
-                        if path.starts_with(&self.root) { paths.insert(path); }
+                        let Ok(inside) = path.strip_prefix(&self.root) else { continue; };
+                        if !inside.starts_with(TEMPORARY_FOLDER) { paths.insert(path); }
                     }
                 }
                 Err(error) => {
