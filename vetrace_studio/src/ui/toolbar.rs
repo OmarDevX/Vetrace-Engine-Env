@@ -119,13 +119,13 @@ impl StudioEguiTool {
 
     fn draw_player_controls(&mut self, ui: &mut egui::Ui, snapshot: &StudioSnapshot) {
         if !snapshot.player_running {
-            if ui.button("▶ Play").clicked() {
+            if ui.button("▶ Play").on_hover_text("Save and run the game (F6)").clicked() {
                 self.bottom_tab = BottomTab::Console;
                 self.command(StudioCommand::PlayProject);
             }
             if ui
                 .button("◆ Debug")
-                .on_hover_text("Run with Lua debugger")
+                .on_hover_text("Save and run with the Lua debugger")
                 .clicked()
             {
                 self.bottom_tab = BottomTab::Scripts;

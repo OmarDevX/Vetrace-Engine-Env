@@ -40,12 +40,7 @@ impl StudioPlugin {
                 }
             }
             StudioCommand::BuildProject { preset, player_template } => {
-                if self.dirty && !self.save_scene(engine) {
-                    return;
-                }
-                if self.scripts.has_dirty_documents() && !self.save_all_scripts() {
-                    return;
-                }
+                if !self.save_changes(engine) { return; }
                 match self.assets.refresh() {
                     Ok(status) => self.log(status),
                     Err(error) => {
