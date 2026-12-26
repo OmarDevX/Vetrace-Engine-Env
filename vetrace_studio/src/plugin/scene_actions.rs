@@ -58,6 +58,12 @@ impl StudioPlugin {
         }
     }
 
+    /// Saves the scene and the open scripts if they have changes. Returns whether
+    /// everything is on disk.
+    pub(super) fn save_changes(&mut self, engine: &mut Engine) -> bool {
+        (!self.dirty || self.save_scene(engine)) && (!self.scripts.has_dirty_documents() || self.save_all_scripts())
+    }
+
     pub(super) fn reload_scene(&mut self, engine: &mut Engine) {
         match reload_active_scene(engine, &self.project) {
             Ok(()) => match capture_authored_scene(engine) {

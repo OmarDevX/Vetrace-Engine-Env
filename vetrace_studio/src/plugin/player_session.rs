@@ -42,7 +42,7 @@ impl StudioPlugin {
     }
 
     pub(super) fn play_project(&mut self, engine: &mut Engine, debug: bool) {
-        if self.scripts.has_dirty_documents() && !self.save_all_scripts() { return; }
+        if !self.save_changes(engine) { return; }
         let (play_scene, cleanup_file) = match save_temporary_play_scene(engine, &self.project) {
             Ok(value) => value,
             Err(error) => { self.log(error); return; }
