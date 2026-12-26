@@ -10,8 +10,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                     .map(|name| name.map_or(Value::Nil, Value::String));
             }
             if POST_KEYS.contains(&key.as_str()) {
-                let post = engine.get_resource::<PostProcessing>().cloned().unwrap_or_default();
-                return post_setting_to_lua(lua, &post, &key);
+                return post_setting_to_lua(lua, &PostProcessing::current(engine), &key);
             }
             if SSR_KEYS.contains(&key.as_str()) {
                 let ssr = engine.get_resource::<ScreenSpaceReflections>().cloned().unwrap_or_default();
@@ -33,12 +32,9 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                 return Ok(());
             }
             if POST_KEYS.contains(&key.as_str()) {
-                if engine.get_resource::<PostProcessing>().is_none() {
-                    engine.insert_resource(PostProcessing::default());
-                }
-                let post = engine.get_resource_mut::<PostProcessing>()
-                    .ok_or_else(|| mlua::Error::external("post-processing settings are unavailable"))?;
-                return set_post_setting(post, &key, value);
+                let mut done = Ok(());
+                PostProcessing::change(engine, |post| done = set_post_setting(post, &key, value));
+                return done;
             }
             if SSR_KEYS.contains(&key.as_str()) {
                 if engine.get_resource::<ScreenSpaceReflections>().is_none() {
@@ -129,9 +125,10 @@ fn set_ray_tracing(_: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()>
     }
 }
 
-/// Keys that live on the `PostProcessing` resource rather than `RenderSettings`.
+/// Keys that live on `PostProcessing` rather than `RenderSettings`.
 pub(super) const POST_KEYS: &[&str] = &[
-    "bloom", "bloom_threshold", "bloom_intensity", "bloom_radius", "exposure", "tone_mapper",
+    "bloom", "bloom_threshold", "bloom_intensity", "bloom_radius", "exposure", "auto_exposure",
+    "min_exposure", "max_exposure", "tone_mapper",
 ];
 
 pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -> mlua::Result<Value> {
@@ -141,6 +138,9 @@ pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -
         "bloom_intensity" => Value::Number(post.bloom.intensity.into()),
         "bloom_radius" => Value::Number(post.bloom.radius.into()),
         "exposure" => Value::Number(post.exposure.into()),
+        "auto_exposure" => Value::Boolean(post.auto_exposure),
+        "min_exposure" => Value::Number(post.min_exposure.into()),
+        "max_exposure" => Value::Number(post.max_exposure.into()),
         "tone_mapper" => Value::String(lua.create_string(match post.tone_mapper {
             ToneMapper::Off => "off",
             ToneMapper::Aces => "aces",
@@ -157,7 +157,10 @@ pub(super) fn set_post_setting(post: &mut PostProcessing, key: &str, value: Valu
         "bloom_threshold" => post.bloom.threshold = expect_number(value, key)?.clamp(0.0, 4.0),
         "bloom_intensity" => post.bloom.intensity = expect_number(value, key)?.clamp(0.0, 4.0),
         "bloom_radius" => post.bloom.radius = expect_number(value, key)?.clamp(0.5, 32.0),
-        "exposure" => post.exposure = expect_number(value, key)?.clamp(0.05, 8.0),
+        "exposure" => post.exposure = expect_number(value, key)?.clamp(0.01, 100.0),
+        "auto_exposure" => post.auto_exposure = expect_bool(value, key)?,
+        "min_exposure" => post.min_exposure = expect_number(value, key)?.clamp(0.001, 1000.0),
+        "max_exposure" => post.max_exposure = expect_number(value, key)?.clamp(0.001, 1000.0),
         "tone_mapper" => {
             post.tone_mapper = match expect_string(value, key)?.as_str() {
                 "off" => ToneMapper::Off,

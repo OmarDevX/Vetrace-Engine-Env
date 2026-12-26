@@ -1,3 +1,4 @@
+use vetrace_core::Engine;
 use vetrace_render::{
     AdapterPreference, PresentModePreference, RenderAssets, RenderFrame, WgpuRenderer,
 };
@@ -48,6 +49,9 @@ impl WebRenderer {
         self.sync_surface_size();
         Ok(self.renderer.render_frame(frame, assets))
     }
+
+    /// Call before building a frame.
+    pub fn update_auto_exposure(&mut self, engine: &mut Engine) { self.renderer.update_auto_exposure(engine); }
 
     pub fn dimensions(&self) -> (u32, u32) {
         self.renderer.dimensions()

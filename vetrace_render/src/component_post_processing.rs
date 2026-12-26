@@ -1,3 +1,5 @@
+use vetrace_core::{Engine, Entity};
+
 use super::*;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, vetrace_core::VetraceEnum)]
@@ -43,24 +45,109 @@ impl Default for ToneMapper {
     fn default() -> Self { Self::Aces }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// How the finished picture looks. The one on an object in the scene comes before the
+/// engine's resource, which is for games without any.
+#[derive(Clone, Debug, Serialize, Deserialize, vetrace_core::VetraceComponent)]
+#[serde(default)]
+#[vetrace_component(id = "vetrace.render.post_processing", display_name = "Post Processing", category = "Rendering")]
 pub struct PostProcessing {
-    pub bloom: Bloom,
+    /// Brightens or darkens the picture, on top of auto exposure.
+    #[vetrace(group = "Exposure", min = 0.0, step = 0.01)]
     pub exposure: f32,
-    pub gamma: f32,
-    #[serde(default)]
+    /// Get used to how bright the scene is, as eyes and cameras do.
+    pub auto_exposure: bool,
+    /// The most that auto exposure darkens bright scenes.
+    #[vetrace(min = 0.0, step = 0.01)]
+    pub min_exposure: f32,
+    /// The most that auto exposure brightens dark scenes. Lower keeps nights dark.
+    #[vetrace(min = 0.0, step = 0.05)]
+    pub max_exposure: f32,
+    /// How quickly auto exposure adapts.
+    #[vetrace(min = 0.0, step = 0.05)]
+    pub adaptation_speed: f32,
+
+    /// How bright light becomes colours that a screen can show.
+    #[vetrace(group = "Color", enum_options)]
     pub tone_mapper: ToneMapper,
+    /// 2.2 leaves the picture as it is.
+    #[vetrace(min = 1.0, max = 3.0, step = 0.01)]
+    pub gamma: f32,
+
+    /// Glow around bright things.
+    pub bloom: Bloom,
+
+    /// Set by the project, so only the resource has it.
+    #[serde(skip)]
+    #[vetrace(skip)]
     pub gi_mode: GlobalIlluminationMode,
 }
 
 impl Default for PostProcessing {
     fn default() -> Self {
         Self {
-            bloom: Bloom::default(),
             exposure: 1.0,
-            gamma: 2.2,
+            auto_exposure: false,
+            min_exposure: 0.1,
+            max_exposure: 16.0,
+            adaptation_speed: 2.0,
             tone_mapper: ToneMapper::default(),
+            gamma: 2.2,
+            bloom: Bloom::default(),
             gi_mode: GlobalIlluminationMode::default(),
         }
+    }
+}
+
+impl PostProcessing {
+    fn in_scene(engine: &Engine) -> Option<Entity> {
+        engine.raw_world().query::<Self>().into_iter().map(|(entity, _)| entity).min_by_key(|entity| entity.0)
+    }
+
+    /// What the picture is made with.
+    pub fn current(engine: &Engine) -> Self {
+        let resource = engine.get_resource::<Self>().cloned().unwrap_or_default();
+        match Self::in_scene(engine).and_then(|entity| engine.raw_world().get::<Self>(entity)) {
+            Some(component) => Self { gi_mode: resource.gi_mode, ..component.clone() },
+            None => resource,
+        }
+    }
+
+    /// Changes [`Self::current`].
+    pub fn change(engine: &mut Engine, change: impl FnOnce(&mut Self)) {
+        if let Some(component) = Self::in_scene(engine).and_then(|entity| engine.raw_world_mut().get_mut::<Self>(entity)) {
+            return change(component);
+        }
+        if !engine.contains_resource::<Self>() { engine.insert_resource(Self::default()); }
+        if let Some(resource) = engine.get_resource_mut::<Self>() { change(resource); }
+    }
+}
+
+/// What auto exposure multiplies the brightness of the picture with now. A resource,
+/// while it is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoExposure(pub f32);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scene_decides_before_the_game_and_the_project_about_gi() {
+        let mut engine = Engine::new();
+        PostProcessing::change(&mut engine, |post| {
+            post.exposure = 2.0;
+            post.gi_mode = GlobalIlluminationMode::Off;
+        });
+        assert_eq!(crate::build_render_frame(&engine).post_processing.exposure, 2.0);
+
+        let camera = engine.spawn_actor("camera").with(PostProcessing { exposure: 3.0, ..PostProcessing::default() }).build();
+        let frame = crate::build_render_frame(&engine);
+        assert_eq!(frame.post_processing.exposure, 3.0);
+        assert!(matches!(frame.post_processing.gi_mode, GlobalIlluminationMode::Off));
+
+        PostProcessing::change(&mut engine, |post| post.exposure = 4.0);
+        assert_eq!(camera.get_component::<PostProcessing>(&engine).unwrap().exposure, 4.0);
+        engine.insert_resource(AutoExposure(0.5));
+        assert_eq!(crate::build_render_frame(&engine).post_processing.exposure, 2.0);
     }
 }

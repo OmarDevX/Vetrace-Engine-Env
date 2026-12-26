@@ -18,6 +18,7 @@ fn active_external_wgsl_modules_validate() {
     for file in [
         "fxaa.wgsl",
         "bloom.wgsl",
+        "exposure_meter.wgsl",
         "screen_space_reflections.wgsl",
         "environment_prefilter.wgsl",
         "canvas_2d/sprite_2d.wgsl",

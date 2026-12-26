@@ -209,6 +209,11 @@ impl StudioEguiTool {
                     }
                 }
             });
+            let hover = "Exposure, colours and glow for the whole scene";
+            if ui.button(crate::lights::POST_PROCESSING).on_hover_text(hover).clicked() {
+                self.command(StudioCommand::SpawnPostProcessing);
+                ui.close();
+            }
             ui.menu_button("Particles", |ui| {
                 if let Some(preset) = inspector::particle_preset_menu(ui) { self.command(StudioCommand::SpawnParticles(preset)); }
             });

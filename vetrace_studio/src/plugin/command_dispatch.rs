@@ -23,6 +23,7 @@ impl StudioCommand {
             | StudioCommand::SpawnPrimitive(..)
             | StudioCommand::SpawnModel { .. }
             | StudioCommand::SpawnLight(..)
+            | StudioCommand::SpawnPostProcessing
             | StudioCommand::SpawnParticles(..)
             | StudioCommand::ApplyParticlePreset { .. }
             | StudioCommand::DeleteSelected => CommandDomain::Entity,

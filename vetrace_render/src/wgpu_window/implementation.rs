@@ -114,6 +114,8 @@ use custom_post_process_runtime::*;
 mod custom_post_process_pipeline;
 #[allow(unused_imports)]
 use custom_post_process_pipeline::*;
+#[path = "exposure_meter.rs"]
+pub(super) mod exposure_meter;
 #[path = "pipeline_reload.rs"]
 mod pipeline_reload;
 #[allow(unused_imports)]

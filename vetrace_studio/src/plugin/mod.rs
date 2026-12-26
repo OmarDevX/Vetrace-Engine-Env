@@ -17,7 +17,7 @@ use vetrace_primitives::{spawn_primitive_actor, PrimitiveColliderOptions, Primit
 use vetrace_primitives::{spawn_sprite_2d_actor, Sprite2DSpawnOptions};
 use vetrace_project::VetraceProject;
 use vetrace_render::{
-    Camera, EguiToolRegistry, EmissiveLightEmitter, MeshVertex, Model, ModelCollision, ModelPart, RenderAssets, RenderSettings, Renderable,
+    Camera, EguiToolRegistry, EmissiveLightEmitter, MeshVertex, Model, ModelCollision, ModelPart, PostProcessing, RenderAssets, RenderSettings, Renderable,
 };
 #[cfg(feature = "render_2d")]
 use vetrace_render::{Camera2D, Sprite2D, TextureAsset};

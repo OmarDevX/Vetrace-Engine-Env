@@ -106,7 +106,7 @@ pub fn create_scene(
         .is_none_or(|state| state.viewport_mode == vetrace_editor::EditorViewportMode::ThreeD);
     #[cfg(not(feature = "render_2d"))]
     let is_3d = true;
-    if is_3d { document.roots.push(crate::lights::sky_node()); }
+    if is_3d { document.roots.extend(crate::lights::light_nodes()); }
     save_scene_file(&absolute, &document)
         .map_err(|error| format!("failed to create scene '{}': {error}", absolute.display()))?;
     replace_authored_scene(engine, project, path, document, None)

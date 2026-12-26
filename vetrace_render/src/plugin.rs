@@ -239,7 +239,6 @@ impl Plugin for RenderPlugin {
             cm.register_reflected_named::<RenderLayers>("vetrace.render.render_layers", "Render Layers", "Rendering");
             cm.register_reflected_named::<RenderTextureCamera>("vetrace.render.render_texture_camera", "Render Texture Camera", "Rendering");
             cm.register_reflected_named::<Outline>("vetrace.render.outline", "Outline", "Rendering");
-            cm.register_reflected_named::<Bloom>("vetrace.render.bloom", "Bloom", "Rendering");
             cm.register_reflected_named::<VolumetricFog>("vetrace.render.volumetric_fog", "Volumetric Fog", "Rendering");
             cm.register_reflected_named::<BakedLightmapReceiver>("vetrace.render.baked_lightmap_receiver", "Baked Lightmap Receiver", "Lighting");
             cm.register_reflected_named::<BakedLightProbeReceiver>("vetrace.render.baked_light_probe_receiver", "Baked Light Probe Receiver", "Lighting");
@@ -249,7 +248,7 @@ impl Plugin for RenderPlugin {
             cm.register_reflected_named::<EmissiveLightEmitter>("vetrace.render.emissive_light_emitter", "Emissive Light Emitter", "Lighting");
             cm.register_reflected_named::<BakedRectAreaLight>("vetrace.render.baked_rect_area_light", "Baked Rect Area Light", "Lighting");
             cm.register_reflected_named::<SpotLight>("vetrace.render.spot_light", "Spot Light", "Lighting");
-            cm.register_reflected_named::<PostProcessing>("vetrace.render.post_processing", "Post Processing", "Rendering");
+            cm.register_reflected::<PostProcessing>();
             cm.register_reflected_named::<ReflectionProbe>("vetrace.render.reflection_probe", "Reflection Probe", "Environment");
 
             // Enum metadata is owned by the rendering plugin. Studio and Lua
@@ -265,8 +264,6 @@ impl Plugin for RenderPlugin {
             publish_enum_field::<ShadowMode>(cm, "vetrace.render.directional_light", "shadow_mode")?;
             publish_enum_field::<ShadowMode>(cm, "vetrace.render.point_light", "shadow_mode")?;
             publish_enum_field::<ShadowMode>(cm, "vetrace.render.spot_light", "shadow_mode")?;
-            publish_enum_field::<ToneMapper>(cm, "vetrace.render.post_processing", "tone_mapper")?;
-            publish_enum_field::<GlobalIlluminationMode>(cm, "vetrace.render.post_processing", "gi_mode")?;
             publish_enum_field::<ReflectionProbeParallaxMode>(cm, "vetrace.render.reflection_probe", "parallax_mode")?;
             publish_enum_field::<ReflectionProbeCaptureMode>(cm, "vetrace.render.reflection_probe", "capture_mode")?;
             publish_enum_field::<ReflectionProbeInvalidationMode>(cm, "vetrace.render.reflection_probe", "invalidation_mode")?;

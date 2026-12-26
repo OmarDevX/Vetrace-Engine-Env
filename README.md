@@ -95,6 +95,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 - [Web runtime and examples](docs/WEB.md)
 - [Models in Studio](docs/models.md)
 - [Sun and sky](docs/atmosphere.md)
+- [Exposure, colours and glow](docs/post-processing.md)
 - [Ray tracing in projects](docs/ray-tracing.md)
 - [Path tracing plugin](vetrace_raytracing/README.md)
 

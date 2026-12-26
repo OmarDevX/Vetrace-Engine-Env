@@ -158,8 +158,10 @@ computer has; see
 [ray-tracing.md](ray-tracing.md#lua).
 
 `Rendering.get`/`set` take the post-processing keys `bloom`,
-`bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure` and
-`tone_mapper` (`off`, `aces`, `neutral`, `reinhard`), and the render keys
+`bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure`,
+`auto_exposure`, `min_exposure`, `max_exposure` and `tone_mapper` (`off`,
+`aces`, `neutral`, `reinhard`), see [post-processing.md](post-processing.md),
+and the render keys
 `ssao_intensity`, `ssao_radius`, `ssao_samples`, `shadow_pcf_quality`,
 `shadow_max_vertices` (the shadow pass's caster budget: animated characters
 and primitives go first, then the nearest meshes, and a mesh that doesn't fit

@@ -33,6 +33,8 @@ pub enum StudioCommand {
     #[cfg(feature = "raytracing")]
     SetCausticsView(bool),
     SpawnLight(LightKind),
+    /// Or selects the one that the scene has.
+    SpawnPostProcessing,
     /// Adds an entity with one of `ParticleBundle::PRESETS`.
     SpawnParticles(&'static str),
     /// Replaces an entity's emitter, material and glow with those of a preset.

@@ -115,6 +115,17 @@ impl StudioPlugin {
                 self.status = format!("Added {}", kind.label());
                 self.mark_scene_changed(self.status.clone());
             }
+            StudioCommand::SpawnPostProcessing => {
+                if let Some(&(entity, _)) = engine.raw_world().query::<PostProcessing>().first() {
+                    vetrace_editor::select_editor_entity(engine, Some(entity));
+                    self.status = "The scene has Post Processing already".to_string();
+                    return;
+                }
+                let actor = engine.spawn_actor(crate::lights::POST_PROCESSING).with(crate::lights::post_processing()).build();
+                vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
+                self.status = format!("Added {}", crate::lights::POST_PROCESSING);
+                self.mark_scene_changed(self.status.clone());
+            }
             StudioCommand::SpawnParticles(preset) => {
                 let actor = engine.spawn_actor(preset).with(Transform::default()).build();
                 vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
@@ -185,7 +196,7 @@ impl StudioPlugin {
         if let Some(lowest) = lowest_point(engine, actor) {
             let lifted = translation + Vec3::Y * (translation.y - lowest);
             let _ = actor.insert(engine, Transform { translation: lifted, ..Transform::default() });
-            if let Some(mut model) = actor.get_component_mut::<Model>(engine) { model.collision = ModelCollision::Exact; }
+            if let Some(model) = actor.get_component_mut::<Model>(engine) { model.collision = ModelCollision::Exact; }
             vetrace_core::propagate_global_transforms(engine);
         }
         vetrace_editor::select_editor_entity(engine, Some(actor.entity()));

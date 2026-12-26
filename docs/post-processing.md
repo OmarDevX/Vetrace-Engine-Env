@@ -1,0 +1,53 @@
+# Exposure, colours and glow
+
+A **Post Processing** component says how the finished picture of a scene looks, in the
+normal renderer and with [ray tracing](ray-tracing.md). In Studio, choose **Add → Post
+Processing**. New projects and new 3D scenes have one already. Where it is doesn't
+matter, and one is enough.
+
+## Exposure
+
+Sunlight is a hundred times brighter than the shade of a hall, more than a screen can
+show. Cameras and eyes adapt to where they look, and **Auto Exposure** does that here.
+So rather than making the sun stronger until a dark hall can be seen, leave it at
+around 4 and turn this on.
+
+| | |
+| --- | --- |
+| `auto_exposure` | Adapt to how bright the scene is. Sunny scenes stay about as they are |
+| `exposure` | Brightens or darkens the picture. With auto exposure, on top of it |
+| `max_exposure` | The most that dark scenes are brightened. Lower it for nights and horror |
+| `min_exposure` | The most that bright scenes are darkened |
+| `adaptation_speed` | How quickly it adapts. The first look at a scene is right at once |
+
+Interfaces and 2D sprites keep their colours.
+
+Auto exposure can't add light. Shade that is black without it needs some: from the sky
+(**Add → Light → Sun and Sky**), lamps, or ray tracing, where light bounces.
+
+## Colours and glow
+
+| | |
+| --- | --- |
+| `tone_mapper` | How bright light becomes screen colours: `Aces` has contrast like film, `Neutral` and `Reinhard` are softer, `Off` cuts off what is too bright |
+| `gamma` | 2.2 leaves the picture as it is |
+| `bloom` | Glow around bright things: `enabled`, how bright they must be (`threshold`), how strong (`intensity`) and how wide (`radius`) |
+
+## Lua
+
+`Rendering.set` changes the component of the scene, if it has one:
+
+```lua
+Rendering.set("auto_exposure", true)
+Rendering.set("max_exposure", 4)   -- it is night
+Rendering.set("exposure", 1.5)
+```
+
+## Rust
+
+`vetrace_render::PostProcessing` is a component and also a resource, for games without
+one in their scene. `PostProcessing::change` changes the one in use:
+
+```rust
+PostProcessing::change(engine, |post| post.auto_exposure = true);
+```
