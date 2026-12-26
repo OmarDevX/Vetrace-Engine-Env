@@ -12,9 +12,12 @@ pub(super) fn upload_texture_asset(
     device: &wgpu::Device, queue: &wgpu::Queue, label: &str, texture: &TextureAsset,
     srgb: bool, material_mips: bool,
 ) -> GpuTextureResource {
+    if !texture.bc7.is_empty() && device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+        return GpuTextureResource::from_bc7(device, queue, label, texture, srgb);
+    }
     let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
     GpuTextureResource::from_rgba8_with_format(
-        device, queue, label, texture.width, texture.height, &texture.rgba8, format, material_mips,
+        device, queue, label, texture.width, texture.height, &texture.pixels(), format, material_mips,
     )
 }
 

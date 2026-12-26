@@ -143,7 +143,7 @@ fn load_texture_asset_from_path(path: &Path) -> anyhow::Result<(TextureAsset, u3
         anyhow::bail!("image has zero size");
     }
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("scene_texture").to_string();
-    Ok((TextureAsset { name, width, height, rgba8: rgba.into_raw(), revision: 0 }, width, height))
+    Ok((TextureAsset { name, width, height, rgba8: rgba.into_raw(), ..TextureAsset::default() }, width, height))
 }
 
 fn aspect_correct_uv_scale(tile_scale: f32, width: u32, height: u32) -> Vec2 {

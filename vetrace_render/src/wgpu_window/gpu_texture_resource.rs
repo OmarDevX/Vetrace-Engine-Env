@@ -1,4 +1,5 @@
 use super::*;
+use crate::resources::downsample_rgba8;
 
 // Uploaded material texture resource and sampler.
 
@@ -9,6 +10,13 @@ pub(super) struct GpuTextureResource {
     pub(super) height: u32,
     pub(super) format: wgpu::TextureFormat,
 }
+
+#[cfg(feature = "wgpu_window")]
+fn ran_out_of_memory(scope: wgpu::ErrorScopeGuard) -> bool { pollster::block_on(scope.pop()).is_some() }
+
+/// Browsers only tell later.
+#[cfg(not(feature = "wgpu_window"))]
+fn ran_out_of_memory(_: wgpu::ErrorScopeGuard) -> bool { false }
 
 impl GpuTextureResource {
     pub(super) fn new_render_target(
@@ -47,45 +55,75 @@ impl GpuTextureResource {
     ) -> Self {
         let width = width.max(1);
         let height = height.max(1);
-        let expected_len = width as usize * height as usize * 4;
-        let mut pixels = vec![255_u8; expected_len];
-        let copy_len = rgba8.len().min(expected_len);
-        pixels[..copy_len].copy_from_slice(&rgba8[..copy_len]);
-        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-        let mip_level_count = if material_mips { width.max(height).ilog2() + 1 } else { 1 };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size,
-            mip_level_count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let srgb = format == wgpu::TextureFormat::Rgba8UnormSrgb;
-        let srgb_decode = (srgb && mip_level_count > 1).then(|| std::array::from_fn(decode_srgb));
-        let (mut mip_width, mut mip_height) = (width, height);
-        for level in 0..mip_level_count {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture, mip_level: level,
-                    origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All,
-                },
-                &pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0, bytes_per_row: Some(4 * mip_width),
-                    rows_per_image: Some(mip_height),
-                },
-                wgpu::Extent3d { width: mip_width, height: mip_height, depth_or_array_layers: 1 },
-            );
-            if level + 1 < mip_level_count {
-                (pixels, mip_width, mip_height) =
-                    downsample_rgba8(&pixels, mip_width, mip_height, srgb_decode.as_ref());
+        let mut pixels = rgba8.to_vec();
+        pixels.resize(width as usize * height as usize * 4, 255);
+        let mut levels = vec![(pixels, width, height)];
+        if material_mips {
+            while let Some((pixels, width, height)) = levels.last().filter(|(_, width, height)| width.max(height) > &1) {
+                levels.push(downsample_rgba8(pixels, *width, *height, format.is_srgb()));
             }
         }
+        let levels: Vec<_> = levels.iter().map(|(pixels, width, height)| (&pixels[..], *width, *height)).collect();
+        Self::from_levels(device, queue, label, format, &levels)
+    }
+
+    /// From `TextureAsset::bc7`, which has all mip levels.
+    pub(super) fn from_bc7(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, texture: &TextureAsset, srgb: bool) -> Self {
+        let (mut rest, mut width, mut height) = (&texture.bc7[..], texture.width, texture.height);
+        let mut levels = Vec::new();
+        while !rest.is_empty() {
+            let (level, smaller) = rest.split_at(TextureAsset::bc7_len(width, height).min(rest.len()));
+            levels.push((level, width, height));
+            (rest, width, height) = (smaller, (width / 2).max(1), (height / 2).max(1));
+        }
+        let format = if srgb { wgpu::TextureFormat::Bc7RgbaUnormSrgb } else { wgpu::TextureFormat::Bc7RgbaUnorm };
+        Self::from_levels(device, queue, label, format, &levels)
+    }
+
+    /// Creates a texture with these mip levels, largest first. Without memory for the
+    /// largest, it starts with a smaller one.
+    fn from_levels(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        format: wgpu::TextureFormat,
+        mut levels: &[(&[u8], u32, u32)],
+    ) -> Self {
+        let (block_width, block_height) = format.block_dimensions();
+        let block_bytes = format.block_copy_size(None).unwrap_or(4);
+        let texture = loop {
+            let (_, width, height) = levels[0];
+            let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: levels.len() as u32,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            if !ran_out_of_memory(scope) { break texture; }
+            // The first level needs whole blocks.
+            let whole = |(_, width, height): &(&[u8], u32, u32)| width % block_width == 0 && height % block_height == 0;
+            match levels[1..].iter().position(whole) {
+                Some(skipped) => levels = &levels[1 + skipped..],
+                None => break texture,
+            }
+            eprintln!("vetrace_render: the graphics card is out of memory, so `{label}` has {}x{} pixels only", levels[0].1, levels[0].2);
+        };
+        for (level, (bytes, width, height)) in levels.iter().enumerate() {
+            let (columns, rows) = (width.div_ceil(block_width), height.div_ceil(block_height));
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { mip_level: level as u32, ..texture.as_image_copy() },
+                bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(columns * block_bytes), rows_per_image: Some(rows) },
+                wgpu::Extent3d { width: columns * block_width, height: rows * block_height, depth_or_array_layers: 1 },
+            );
+        }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { _texture: texture, view, width, height, format }
+        Self { _texture: texture, view, width: levels[0].1, height: levels[0].2, format }
     }
 
     pub(super) fn from_rgba16_float(
@@ -142,77 +180,5 @@ impl GpuTextureResource {
 
     pub(super) fn from_rgba8_linear(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, width: u32, height: u32, rgba8: &[u8]) -> Self {
         Self::from_rgba8_with_format(device, queue, label, width, height, rgba8, wgpu::TextureFormat::Rgba8Unorm, false)
-    }
-}
-
-fn decode_srgb(index: usize) -> f32 {
-    let value = index as f32 / 255.0;
-    if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
-}
-
-fn encode_srgb(value: f32) -> u8 {
-    let encoded = if value <= 0.0031308 { value * 12.92 } else {
-        1.055 * value.powf(1.0 / 2.4) - 0.055
-    };
-    (encoded * 255.0).round() as u8
-}
-
-/// Area box filter. Rational texel footprints preserve the last row/column
-/// for odd dimensions and match the GPU's floor-halved mip extents.
-fn downsample_rgba8(src: &[u8], width: u32, height: u32, srgb: Option<&[f32; 256]>) -> (Vec<u8>, u32, u32) {
-    let (dw, dh) = ((width / 2).max(1), (height / 2).max(1));
-    let (w, h, tw, th) = (width as usize, height as usize, dw as usize, dh as usize);
-    let mut dst = Vec::with_capacity(tw * th * 4);
-    let total = (w * h) as f32;
-    for y in 0..th {
-        let (y0, y1) = (y * h, (y + 1) * h);
-        for x in 0..tw {
-            let (x0, x1) = (x * w, (x + 1) * w);
-            let mut sum = [0.0_f32; 4];
-            for sy in y0 / th..y1.div_ceil(th) {
-                let wy = y1.min((sy + 1) * th) - y0.max(sy * th);
-                for sx in x0 / tw..x1.div_ceil(tw) {
-                    let wx = x1.min((sx + 1) * tw) - x0.max(sx * tw);
-                    let weight = (wx * wy) as f32;
-                    let base = (sy * w + sx) * 4;
-                    for c in 0..4 {
-                        let value = src[base + c] as usize;
-                        sum[c] += weight * match srgb {
-                            Some(table) if c < 3 => table[value],
-                            _ => value as f32,
-                        };
-                    }
-                }
-            }
-            for (c, value) in sum.into_iter().enumerate() {
-                let average = value / total;
-                dst.push(if srgb.is_some() && c < 3 { encode_srgb(average) } else { average.round() as u8 });
-            }
-        }
-    }
-    (dst, dw, dh)
-}
-
-#[cfg(test)]
-mod mip_tests {
-    use super::*;
-
-    #[test]
-    fn srgb_rgb_averages_in_linear_light_but_alpha_stays_linear() {
-        let srgb = std::array::from_fn(decode_srgb);
-        let src = [0, 0, 0, 64, 255, 255, 255, 192];
-        assert_eq!(downsample_rgba8(&src, 2, 1, Some(&srgb)), (vec![188, 188, 188, 128], 1, 1));
-        assert_eq!(downsample_rgba8(&src, 2, 1, None), (vec![128, 128, 128, 128], 1, 1));
-    }
-
-    #[test]
-    fn non_power_of_two_does_not_drop_edge_texels() {
-        let mut src = [0; 5 * 3 * 4];
-        src[14 * 4] = 255;
-        let (first, w, h) = downsample_rgba8(&src, 5, 3, None);
-        assert_eq!((w, h), (2, 1));
-        assert_eq!(first[0], 0);
-        assert_eq!(first[4], 34);
-        assert_eq!(downsample_rgba8(&first, w, h, None), (vec![17, 0, 0, 0], 1, 1));
     }
 }

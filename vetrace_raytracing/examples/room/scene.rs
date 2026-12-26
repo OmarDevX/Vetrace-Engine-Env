@@ -50,7 +50,7 @@ fn checker_texture(engine: &mut Engine) -> Option<vetrace_render::TextureHandle>
         .flat_map(|i| if (i % size < size / 2) ^ (i / size < size / 2) { [205, 196, 182, 255] } else { [112, 100, 90, 255] })
         .collect();
     let assets = engine.get_resource_mut::<RenderAssets>()?;
-    Some(assets.insert_texture(TextureAsset { name: "checker".into(), width: size, height: size, rgba8, revision: 0 }))
+    Some(assets.insert_texture(TextureAsset { name: "checker".into(), width: size, height: size, rgba8, ..TextureAsset::default() }))
 }
 
 /// The objects that can move.

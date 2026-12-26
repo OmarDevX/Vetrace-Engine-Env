@@ -841,7 +841,7 @@ fn insert_texture(engine: &mut Engine, name: &str, width: u32, height: u32, rgba
             width,
             height,
             rgba8,
-            revision: 0,
+            ..TextureAsset::default()
         })
 }
 

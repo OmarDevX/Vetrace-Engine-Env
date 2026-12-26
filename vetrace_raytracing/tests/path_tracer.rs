@@ -560,7 +560,7 @@ fn textures_are_sampled_in_the_right_colour_space() {
         width: 1,
         height: 1,
         rgba8: vec![188, 188, 188, 255],
-        revision: 0,
+        ..TextureAsset::default()
     });
     let material = Material { emissive: Vec3::ONE, emissive_texture: Some(texture), base_color: Vec3::ZERO, ..Material::default() };
     scene.add(PrimitiveShape::Plane, Vec3::splat(4.0), Vec3::ZERO, Quat::from_rotation_x(PI / 2.0), material);
@@ -956,7 +956,7 @@ fn picture(scene: &mut Scene, quarters: [[u8; 4]; 4]) -> TextureHandle {
         width: 64,
         height: 64,
         rgba8: (0..64 * 64).flat_map(texel).collect(),
-        revision: 0,
+        ..TextureAsset::default()
     })
 }
 

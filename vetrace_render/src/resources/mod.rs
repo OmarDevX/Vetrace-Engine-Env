@@ -13,9 +13,12 @@ mod post_process;
 mod reflection_control;
 mod settings;
 mod stats;
+mod texture_compression;
 
 pub use assets::{MeshAsset, MeshVertex, RenderAssets, TextureAsset};
 pub use camera::Camera;
+#[cfg(feature = "wgpu_render")]
+pub(crate) use texture_compression::downsample_rgba8;
 #[cfg(feature = "render_2d")]
 pub use camera_2d::Camera2D;
 pub use cubemap::CubemapAsset;

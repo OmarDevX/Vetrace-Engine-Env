@@ -59,16 +59,9 @@ pub(super) async fn request_initial_device(
         .map_err(|err| format!("no suitable WGPU adapter found: {err}"))?;
     eprintln!("vetrace_render: WGPU adapter preference {:?}, selected adapter: {:?}", adapter_preference, adapter.get_info());
 
-    #[cfg(feature = "profiler")]
-    let mut required_features = wgpu::Features::empty();
-    #[cfg(feature = "profiler")]
-    {
-        if adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
-            required_features |= wgpu::Features::TIMESTAMP_QUERY;
-        }
-    }
-    #[cfg(not(feature = "profiler"))]
-    let required_features = wgpu::Features::empty();
+    let mut wanted_features = wgpu::Features::TEXTURE_COMPRESSION_BC;
+    if cfg!(feature = "profiler") { wanted_features |= wgpu::Features::TIMESTAMP_QUERY; }
+    let required_features = wanted_features & adapter.features();
     let mut request = crate::extension::DeviceRequest {
         features: required_features,
         limits: wgpu::Limits::default(),
@@ -106,6 +99,13 @@ pub(super) async fn request_initial_device(
         }
         Err(err) => return Err(err),
     };
+
+    device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| match error {
+        wgpu::Error::OutOfMemory { .. } => panic!(
+            "the graphics card is out of memory. Close other programs that use it, or give the models smaller textures"
+        ),
+        error => panic!("wgpu error: {error}"),
+    }));
 
     #[cfg(feature = "profiler")]
     let gpu_timestamp_profiler = if required_features.contains(wgpu::Features::TIMESTAMP_QUERY) {

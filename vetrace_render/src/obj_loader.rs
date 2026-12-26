@@ -62,10 +62,10 @@ fn import_mesh(name: &str, mesh: &tobj::Mesh) -> MeshAsset {
 }
 
 fn import_material(engine: &mut Engine, folder: &Path, source: &tobj::Material) -> MaterialHandle {
-    let base_color_texture = import_texture(engine, folder, &source.diffuse_texture, |_| true);
+    let base_color_texture = import_texture(engine, folder, &source.diffuse_texture, true, |_| true);
     // Older files have heights there, which are gray.
     let is_normal_map = |picture: &image::RgbaImage| picture.pixels().any(|pixel| pixel[0] != pixel[2]);
-    let normal_texture = import_texture(engine, folder, &source.normal_texture, is_normal_map);
+    let normal_texture = import_texture(engine, folder, &source.normal_texture, false, is_normal_map);
     let number = |name: &str| source.unknown_param.get(name)?.parse::<f32>().ok();
     let alpha = source.dissolve.unwrap_or(1.0).clamp(0.0, 1.0);
     let material = Material {
@@ -88,7 +88,7 @@ fn import_material(engine: &mut Engine, folder: &Path, source: &tobj::Material) 
     render_assets_mut(engine).insert_material(material)
 }
 
-fn import_texture(engine: &mut Engine, folder: &Path, name: &Option<String>, wanted: impl Fn(&image::RgbaImage) -> bool) -> Option<TextureHandle> {
+fn import_texture(engine: &mut Engine, folder: &Path, name: &Option<String>, srgb: bool, wanted: impl Fn(&image::RgbaImage) -> bool) -> Option<TextureHandle> {
     let name = name.as_ref()?.replace('\\', "/");
     // As in `-bm 1.0 bricks.png`.
     let file = if name.starts_with('-') { name.rsplit(' ').next()? } else { &name };
@@ -102,6 +102,6 @@ fn import_texture(engine: &mut Engine, folder: &Path, name: &Option<String>, wan
     };
     if !wanted(&picture) { return None; }
     let (width, height) = picture.dimensions();
-    let texture = TextureAsset { name: file.to_owned(), width, height, rgba8: picture.into_raw(), revision: 0 };
+    let texture = TextureAsset { name: file.to_owned(), width, height, rgba8: picture.into_raw(), ..TextureAsset::default() }.compressed(srgb);
     Some(render_assets_mut(engine).insert_texture(texture))
 }

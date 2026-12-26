@@ -212,7 +212,8 @@ pub(super) fn mipmapped_texture_bytes(
 #[cfg(feature = "profiler")]
 pub(super) fn bytes_per_texel(format: wgpu::TextureFormat) -> u32 {
     match format {
-        wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::R8Snorm | wgpu::TextureFormat::R8Uint | wgpu::TextureFormat::R8Sint => 1,
+        wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::R8Snorm | wgpu::TextureFormat::R8Uint | wgpu::TextureFormat::R8Sint
+        | wgpu::TextureFormat::Bc7RgbaUnorm | wgpu::TextureFormat::Bc7RgbaUnormSrgb => 1,
         wgpu::TextureFormat::R16Uint
         | wgpu::TextureFormat::R16Sint
         | wgpu::TextureFormat::R16Float

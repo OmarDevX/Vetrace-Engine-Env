@@ -11,6 +11,9 @@ const VERTEX_SIZE: u64 = size_of::<GpuVertex>() as u64;
 const INDEX_SIZE: u64 = 4;
 /// Frames an unused mesh keeps its place before it may be dropped.
 const KEEP_FRAMES: u64 = 600;
+/// Triangles that are added in one frame, or a few more. Adding them takes extra memory
+/// until the frame is done, so large scenes appear over several.
+const TRIANGLES_PER_FRAME: usize = 2_000_000;
 
 /// The same mesh needs separate acceleration structures when it is used with
 /// both opaque and alpha-tested materials, because opacity is baked in.
@@ -151,13 +154,17 @@ impl GeometryStore {
         self.frame += 1;
         self.pending.clear();
         let mut changed: Vec<&GeometryRequest<'_>> = Vec::new();
+        let mut added = 0;
         for request in requests {
             let key = request.key();
             match self.entries.get_mut(&key) {
                 Some(entry) if entry.last_used == self.frame => continue,
                 Some(entry) if entry.revision == request.geometry.revision => entry.last_used = self.frame,
-                _ => {
-                    if !changed.iter().any(|other| other.key() == key) { changed.push(request); }
+                known => {
+                    let new = known.is_none();
+                    if new && added >= TRIANGLES_PER_FRAME || changed.iter().any(|other| other.key() == key) { continue; }
+                    if new { added += triangle_count(request.geometry); }
+                    changed.push(request);
                 }
             }
         }

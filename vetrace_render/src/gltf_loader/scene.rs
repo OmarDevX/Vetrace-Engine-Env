@@ -64,12 +64,15 @@ pub(crate) struct GltfAssets {
 
 impl GltfFile {
     pub fn read(engine: &mut Engine, path: &Path, options: &GltfLoadOptions) -> Result<Self> {
-        let (document, buffers, images) = gltf::import(path).with_context(|| format!("import glTF `{}`", path.display()))?;
+        let context = || format!("import glTF `{}`", path.display());
+        let folder = path.parent();
+        let gltf::Gltf { document, blob } = gltf::Gltf::open(path).with_context(context)?;
+        let buffers = gltf::import_buffers(&document, folder, blob).with_context(context)?;
         select_scene(&document, options.scene_index)?;
 
         let default_material = render_assets_mut(engine).insert_material(Material { double_sided: false, ..Material::default() });
         let textures = if options.import_textures {
-            import_textures(engine, &document, &images)
+            import_textures(engine, &document, folder, &buffers)
         } else {
             Vec::new()
         };
