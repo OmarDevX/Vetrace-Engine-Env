@@ -51,6 +51,7 @@ impl WgpuRenderer {
         let PreparedSceneDraws { opaque_draws, mut transparent_draws, .. } = self.prepare_scene_draws_for_frame(
             &capture_frame,
             assets,
+            camera_matrix(&camera, target.resolution, target.resolution),
             pending_draws,
             &capture_shadow_info,
             scene_frame,

@@ -84,7 +84,7 @@ impl AssetManager {
     }
 
     pub fn refresh(&mut self) -> AssetResult<AssetRefreshReport> {
-        let discovered = discover_files(&self.paths)?;
+        let discovered = discover_files(&self.paths, self.database.records.values())?;
         let mut report = self.reconcile(discovered)?;
         let ids: Vec<_> = self.database.records.values()
             .filter(|record| record.status == AssetStatus::NeedsImport)

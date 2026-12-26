@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 // Geometry, shadow, and EVSM cache maintenance.
 
-const CPU_GEOMETRY_AGE: u64 = 120;
-const CPU_GEOMETRY_MAX_BYTES: usize = 48 * 1024 * 1024;
-const CPU_GEOMETRY_MAX_ENTRIES: usize = 4096;
+/// Frames that unused geometry is kept, few because a shape that changes its size leaves
+/// a copy with every frame. There is no limit on the bytes: what is in use but not kept
+/// would be converted again each frame, which is far too slow for large scenes.
+const CPU_GEOMETRY_AGE: u64 = 8;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 struct CpuGeometryKey {
@@ -26,7 +27,6 @@ pub(super) struct PreparedCpuGeometry {
 
 struct CachedCpuGeometry {
     prepared: PreparedCpuGeometry,
-    bytes: usize,
     last_used_frame: u64,
 }
 
@@ -40,7 +40,6 @@ fn pose_key(object: &RenderObject) -> PoseKey {
 #[derive(Default)]
 pub(in crate::wgpu_window) struct CpuGeometryCache {
     entries: HashMap<CpuGeometryKey, CachedCpuGeometry>,
-    bytes: usize,
     /// The latest frame's posed meshes. They are not frozen: a new pose has a
     /// new key, and what the latest frame did not ask for is dropped.
     posed: HashMap<PoseKey, PreparedCpuGeometry>,
@@ -58,28 +57,14 @@ impl CpuGeometryCache {
             return Some(saved.prepared.clone());
         }
         let prepared = build()?;
-        let geometry = &prepared.geometry;
-        let bytes = geometry.vertices.len() * std::mem::size_of::<GpuVertex>()
-            + geometry.indices.as_ref().map_or(0, |indices| indices.len() * std::mem::size_of::<u32>());
         if let Some(key) = cache_key {
-            if self.entries.len() < CPU_GEOMETRY_MAX_ENTRIES
-                && bytes <= CPU_GEOMETRY_MAX_BYTES.saturating_sub(self.bytes)
-            {
-                self.entries.insert(key, CachedCpuGeometry {
-                    prepared: prepared.clone(), bytes, last_used_frame: frame,
-                });
-                self.bytes += bytes;
-            }
+            self.entries.insert(key, CachedCpuGeometry { prepared: prepared.clone(), last_used_frame: frame });
         }
         Some(prepared)
     }
 
     fn evict(&mut self, frame: u64) {
-        self.entries.retain(|_, entry| {
-            let keep = frame.wrapping_sub(entry.last_used_frame) <= CPU_GEOMETRY_AGE;
-            if !keep { self.bytes -= entry.bytes; }
-            keep
-        });
+        self.entries.retain(|_, entry| frame.wrapping_sub(entry.last_used_frame) <= CPU_GEOMETRY_AGE);
     }
 }
 
@@ -304,9 +289,8 @@ mod cpu_geometry_cache_tests {
         cache.prepare(None, 1, || Some(geometry(1))).unwrap();
         assert!(cache.entries.is_empty());
         cache.prepare(Some(identity(1)), 2, || Some(geometry(1))).unwrap();
-        assert_eq!(cache.bytes, 12);
+        assert_eq!(cache.entries.len(), 1);
         cache.evict(2 + CPU_GEOMETRY_AGE + 1);
         assert!(cache.entries.is_empty());
-        assert_eq!(cache.bytes, 0);
     }
 }

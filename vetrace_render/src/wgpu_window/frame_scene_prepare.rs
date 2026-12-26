@@ -1,3 +1,5 @@
+use glam::BVec3;
+
 use super::*;
 
 // Scene draw preparation for the WGPU frame path.
@@ -9,11 +11,39 @@ pub(super) struct PreparedSceneDraws {
     pub(super) outline_draws: Vec<PreparedOutlineDraw>,
 }
 
+/// Whether a box is on the far side of one of the edges of the screen.
+fn out_of_view(view_proj: Mat4, min: Vec3, max: Vec3) -> bool {
+    let corner = |i: usize| Vec3::select(BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0), min, max);
+    let corners: [Vec4; 8] = std::array::from_fn(|i| view_proj * corner(i).extend(1.0));
+    let outside = |edge: fn(&Vec4) -> bool| corners.iter().all(edge);
+    outside(|c| c.x < -c.w) || outside(|c| c.x > c.w) || outside(|c| c.y < -c.w) || outside(|c| c.y > c.w)
+        || outside(|c| c.z < 0.0) || outside(|c| c.z > c.w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_boxes_beside_or_behind_the_camera_are_out_of_view() {
+        let view = Mat4::perspective_rh(1.0, 1.5, 0.1, 100.0) * Mat4::look_at_rh(Vec3::Z * 5.0, Vec3::ZERO, Vec3::Y);
+        let hidden = |center: Vec3, size: f32| out_of_view(view, center - size, center + size);
+        assert!(!hidden(Vec3::ZERO, 1.0));
+        // Around the camera, or with all corners off the screen.
+        assert!(!hidden(Vec3::Z * 5.0, 1.0));
+        assert!(!hidden(Vec3::ZERO, 50.0));
+        for center in [Vec3::X * 20.0, Vec3::X * -20.0, Vec3::Y * 20.0, Vec3::Y * -20.0, Vec3::Z * 8.0, Vec3::Z * -200.0] {
+            assert!(hidden(center, 1.0), "{center}");
+        }
+    }
+}
+
 impl WgpuRenderer {
     pub(super) fn prepare_scene_draws_for_frame(
         &mut self,
         frame: &RenderFrame,
         assets: Option<&RenderAssets>,
+        view_proj: Mat4,
         pending_draws: Vec<PendingDraw<'_>>,
         shadow_info: &ShadowInfo,
         scene_frame: u64,
@@ -24,6 +54,14 @@ impl WgpuRenderer {
         let mut overlay_draws = Vec::new();
         let mut outline_draws = Vec::new();
         for pending in pending_draws {
+            // Custom shaders may draw outside of the bounds.
+            if !pending.use_custom_material && out_of_view(view_proj, pending.bounds_min, pending.bounds_max) {
+                // Turning the camera must not upload it again.
+                if let Some(buffers) = self.scene.geometry_buffer_cache.get_mut(&pending.geometry_key) {
+                    buffers.last_used_frame = scene_frame;
+                }
+                continue;
+            }
             // Already drawn by a scene extension; only its outline is left.
             let drawn_by_extension = self.drawn_by_extension(scene_extension, pending.object);
             if drawn_by_extension && !pending.object.outline.as_ref().is_some_and(|outline| outline.enabled) {

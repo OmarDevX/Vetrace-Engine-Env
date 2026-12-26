@@ -44,6 +44,25 @@ fn discovers_imports_and_persists_stable_ids() {
 }
 
 #[test]
+fn files_are_read_again_only_after_a_change() {
+    let (root, project) = temporary_project("unchanged");
+    let source = project.paths().scripts().join("player.lua");
+    fs::write(&source, "return 1\n").unwrap();
+    let modified = fs::metadata(&source).unwrap().modified().unwrap();
+    let mut assets = AssetManager::open(&project).unwrap();
+    assets.refresh().unwrap();
+
+    // Same size and time: taken as the same file without a look inside.
+    fs::write(&source, "return 2\n").unwrap();
+    let file = fs::File::options().write(true).open(&source).unwrap();
+    file.set_modified(modified).unwrap();
+    assert_eq!(assets.refresh().unwrap().changed, 0);
+    file.set_modified(modified + std::time::Duration::from_secs(1)).unwrap();
+    assert_eq!(assets.refresh().unwrap().changed, 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn reports_missing_scene_dependencies() {
     let (root, project) = temporary_project("dependencies");
     let scene = project.paths().scenes().join("main.vscene");
