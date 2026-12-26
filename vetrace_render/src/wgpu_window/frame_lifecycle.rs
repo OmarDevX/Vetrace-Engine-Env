@@ -26,6 +26,9 @@ impl WgpuRenderer {
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => None,
         };
+        // A hidden window doesn't wait for the screen, so its frames would keep a core busy.
+        #[cfg(not(target_arch = "wasm32"))]
+        if texture.is_none() { std::thread::sleep(std::time::Duration::from_millis(5)); }
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.acquire_surface", started.elapsed());
         texture

@@ -1,15 +1,18 @@
+use std::time::Instant;
+
 use super::*;
 
 /// Main editor plugin.
 pub struct EditorPlugin {
     config: EditorConfig,
     initialized: bool,
+    last_paused_update: Option<Instant>,
 }
 
 impl EditorPlugin {
-    pub fn new() -> Self { Self { config: EditorConfig::default(), initialized: false } }
+    pub fn new() -> Self { Self::with_config(EditorConfig::default()) }
 
-    pub fn with_config(config: EditorConfig) -> Self { Self { config, initialized: false } }
+    pub fn with_config(config: EditorConfig) -> Self { Self { config, initialized: false, last_paused_update: None } }
 
     pub fn config(&self) -> &EditorConfig { &self.config }
     pub fn config_mut(&mut self) -> &mut EditorConfig { &mut self.config }
@@ -72,6 +75,12 @@ impl Plugin for EditorPlugin {
     }
 
     fn update(&mut self, engine: &mut Engine, dt: f32) -> Result<(), Box<dyn Error>> {
+        // Studio pauses the engine while a scene is edited, and its time step is 0 then.
+        let now = (dt <= 0.0).then(Instant::now);
+        let editor_dt = now.zip(self.last_paused_update)
+            .map_or(dt, |(now, last)| now.duration_since(last).as_secs_f32().min(0.1));
+        self.last_paused_update = now;
+
         if !self.initialized { return Ok(()); }
         let config = engine.get_resource::<EditorConfig>().cloned().unwrap_or_else(|| self.config.clone());
         if !config.enabled {
@@ -193,7 +202,6 @@ impl Plugin for EditorPlugin {
         }
 
         if !keyboard_captured && !pointer_blocked && !input.is_mouse_button_down("Right") {
-            let editor_dt = if dt > 0.0 { dt } else { 1.0 / 60.0 };
             #[cfg(not(feature = "render_2d"))]
             apply_keyboard_transform(engine, &input, &config, editor_dt);
             #[cfg(feature = "render_2d")]

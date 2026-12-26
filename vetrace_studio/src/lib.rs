@@ -98,6 +98,6 @@ pub fn run_editor(project_path: &Path, max_frames: Option<usize>) -> Result<(), 
         .build()?;
 
     runtime.start()?;
-    runtime.run_until_stopped(max_frames, 1.0 / 60.0)?;
+    runtime.run_realtime_until_stopped(max_frames, 1.0 / 60.0)?;
     Ok(())
 }
