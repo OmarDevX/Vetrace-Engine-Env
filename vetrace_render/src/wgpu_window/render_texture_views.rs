@@ -88,6 +88,7 @@ impl WgpuRenderer {
             } = self.prepare_scene_draws_for_frame(
                 frame,
                 assets,
+                camera_matrix(&view.camera, target.color.width, target.color.height),
                 pending_draws,
                 shadow_info,
                 scene_frame,

@@ -76,8 +76,9 @@ impl WgpuRenderer {
 
         #[cfg(feature = "profiler")]
         let started = Instant::now();
+        let view_proj = camera_matrix_for_surface(frame, self.core.config.width, self.core.config.height);
         let PreparedSceneDraws { opaque_draws, mut transparent_draws, mut overlay_draws, outline_draws } =
-            self.prepare_scene_draws_for_frame(frame, assets, pending_draws, &shadow_info, scene_frame, scene_extension);
+            self.prepare_scene_draws_for_frame(frame, assets, view_proj, pending_draws, &shadow_info, scene_frame, scene_extension);
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.prepare_scene_draws", started.elapsed());
 
