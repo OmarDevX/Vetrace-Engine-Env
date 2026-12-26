@@ -89,7 +89,9 @@ impl Gizmo {
                     // an interactive widget, which would steal input from
                     // editor panels layered over the 3D view.
                     let interaction_rect = Rect::from_center_size(pointer_ray.screen_pos, Vec2::splat(16.0));
-                    let interaction = ui.interact(interaction_rect, id, Sense::click_and_drag());
+                    // Sensing clicks too would delay the drag until the pointer
+                    // has moved, and by then it may have left the handle.
+                    let interaction = ui.interact(interaction_rect, id, Sense::drag());
                     let dragging = interaction.dragged_by(PointerButton::Primary);
                     if interaction.drag_started() && dragging {
                         state.active_subgizmo_id = Some(subgizmo.id());
