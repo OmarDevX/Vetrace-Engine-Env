@@ -50,6 +50,10 @@ pub(crate) struct GpuGlobals {
     pub caustic_cell_size: f32,
     pub caustic_kept: f32,
     pub caustic_scale: f32,
+    pub first_pixel: [u32; 2],
+    pub end_pixel: [u32; 2],
+    pub pixel_angle: f32,
+    pub _pad: [f32; 3],
 }
 
 #[repr(C)]
@@ -204,7 +208,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes_match_wgsl() {
-        assert_eq!(size_of::<GpuGlobals>(), 400);
+        assert_eq!(size_of::<GpuGlobals>(), 432);
         assert_eq!(size_of::<GpuBeam>(), 48);
         assert_eq!(size_of::<GpuMotion>(), 64);
         assert_eq!(size_of::<GpuInstance>(), 96);

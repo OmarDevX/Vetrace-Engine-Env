@@ -101,7 +101,7 @@ impl WgpuRenderer {
         if let Some(mut meter) = self.post_process.exposure_meter.take() {
             let has_sky = scene_replaced || self.environment.environment_sky_enabled;
             if let Some(picture) = self.scene_output_view(scene_output).filter(|_| post_process_enabled) {
-                meter.measure(&self.core.device, &mut encoder, picture, (!has_sky).then_some(clear), &frame.post_processing);
+                meter.measure(&self.core.device, &mut encoder, picture, frame.settings.visible_area, (!has_sky).then_some(clear), &frame.post_processing);
             }
             self.post_process.exposure_meter = Some(meter);
         }

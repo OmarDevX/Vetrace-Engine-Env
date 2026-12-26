@@ -93,6 +93,8 @@ pub struct PathTracer {
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
     denoising: bool,
+    /// First pixel to trace, and the end.
+    traced_area: ([u32; 2], [u32; 2]),
     /// The render resolution, when the output is larger and DLSS's to make.
     render_size: Option<(u32, u32)>,
     upscale_pipelines: UpscalePipelines,
@@ -281,6 +283,7 @@ impl PathTracer {
             image_signature: 0,
             sample_index: 0,
             samples_this_frame: 0,
+            traced_area: Default::default(),
             raw_frame: 0,
             split_signals: false,
             denoise_pipelines: DenoisePipelines::new(device),
@@ -382,6 +385,7 @@ impl PathTracer {
             self.bound_textures = self.textures.views().to_vec();
             self.bindings = None;
         }
+        self.traced_area = traced_area(frame.settings.visible_area, size);
         self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
         if self.bindings.is_none() {
             profile_scope!("raytracing.bind_scene");
@@ -571,8 +575,14 @@ impl PathTracer {
             caustic_cell_size: 0.0,
             caustic_kept: 0.0,
             caustic_scale: 0.0,
+            first_pixel: self.traced_area.0,
+            end_pixel: self.traced_area.1,
+            pixel_angle: 0.0,
+            _pad: [0.0; 3],
         };
-        self.plan_caustics(settings, view_projection, &mut globals);
+        let [_, _, up] = screen_rays(view_projection, frame.camera.position);
+        let screen_angle = 2.0 * up.length();
+        self.plan_caustics(settings, screen_angle / size.1.max(1) as f32, &mut globals);
         // Everything else in the uniform changes the image, so it doubles as
         // the "did the view change" check.
         let mut signature = Signature::new();
@@ -592,6 +602,8 @@ impl PathTracer {
             self.sample_index = 0;
             if settings.mode == RaytracingMode::Raw { globals.samples_per_frame = 1; }
             globals.seed = self.raw_frame;
+            // Of the picture that DLSS makes, for its details.
+            globals.pixel_angle = screen_angle / if self.upscaling.is_some() { self.output_size.1 } else { size.1 }.max(1) as f32;
             // Returning to reference mode must not average onto this frame.
             self.image_signature = !signature;
         }
@@ -619,16 +631,14 @@ impl PathTracer {
     }
 
     /// Decides where to send photons, if they are wanted and anything focuses light.
-    fn plan_caustics(&mut self, settings: &RaytracingSettings, view_projection: Mat4, globals: &mut GpuGlobals) {
+    fn plan_caustics(&mut self, settings: &RaytracingSettings, pixel_angle: f32, globals: &mut GpuGlobals) {
         if !settings.caustics {
             if self.caustics.stop() { self.bindings = None; }
             return;
         }
-        let camera = Vec3::from_slice(&globals.camera_position);
-        let [_, _, up] = screen_rays(view_projection, camera);
         let view = CausticView {
-            camera,
-            pixel_angle: 2.0 * up.length() / globals.size[1].max(1) as f32,
+            camera: Vec3::from_slice(&globals.camera_position),
+            pixel_angle,
             refines: settings.mode == RaytracingMode::Reference,
             photons: settings.photons.clamp(1024, 1 << 22),
         };
@@ -729,7 +739,8 @@ impl PathTracer {
                 }
                 if let Some(trace) = self.pipelines.trace(kind) {
                     pass.set_pipeline(trace);
-                    pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+                    let (first, end) = self.traced_area;
+                    pass.dispatch_workgroups((end[0] - first[0]).div_ceil(8), (end[1] - first[1]).div_ceil(8), 1);
                 }
             }
         }
@@ -884,6 +895,16 @@ pub(crate) struct SceneBindingSources<'a> {
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],
     pub resolve: &'a wgpu::Buffer,
+}
+
+/// First pixel and end of what to trace for an area given in parts of the picture. A
+/// little more, for filters that read beyond the edge.
+fn traced_area(area: [f32; 4], size: (u32, u32)) -> ([u32; 2], [u32; 2]) {
+    const MARGIN: f32 = 16.0;
+    let pixel = |part: f32, size: u32, margin: f32| (part * size as f32 + margin).clamp(0.0, size as f32) as u32;
+    let first = [pixel(area[0], size.0, -MARGIN), pixel(area[1], size.1, -MARGIN)];
+    let end = [pixel(area[2], size.0, MARGIN), pixel(area[3], size.1, MARGIN)];
+    (first, [end[0].max(first[0]), end[1].max(first[1])])
 }
 
 /// Low-discrepancy sequence in [0, 1).
