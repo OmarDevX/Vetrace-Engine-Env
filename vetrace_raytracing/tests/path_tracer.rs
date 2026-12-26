@@ -640,6 +640,27 @@ fn lights_without_shadows_shine_through_their_lamp() {
 }
 
 #[test]
+fn only_the_visible_part_of_the_window_is_traced() {
+    let Some(mut harness) = Harness::new() else { return; };
+    let mut scene = Scene::new(1.0, Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO, 60.0);
+    scene.add(PrimitiveShape::Sphere, Vec3::splat(2.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+    let size = 96;
+    let whole = harness.render(&scene, &raw(2), size, 1);
+    let mut harness = Harness::new().unwrap();
+    scene.engine.get_resource_mut::<RenderSettings>().unwrap().visible_area = [0.5, 0.0, 1.0, 0.5];
+    harness.render(&scene, &raw(2), size, 1);
+    let sums = harness.read::<[f32; 4]>(harness.tracer.accumulation_buffer(), size);
+    for (i, (sum, whole)) in sums.iter().zip(&whole).enumerate() {
+        let (x, y) = (i as u32 % size, i as u32 / size);
+        if x >= size / 2 && y < size / 2 {
+            assert_eq!(Vec3::new(sum[0], sum[1], sum[2]) / sum[3], *whole, "pixel {x},{y}");
+        } else if x < size / 4 || y > size * 3 / 4 {
+            assert_eq!(*sum, [0.0; 4], "pixel {x},{y}");
+        }
+    }
+}
+
+#[test]
 fn raw_mode_keeps_no_history() {
     let Some(mut harness) = Harness::new() else { return };
     let mut scene = Scene::new(0.5, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 40.0);
