@@ -602,8 +602,9 @@ impl PathTracer {
             self.sample_index = 0;
             if settings.mode == RaytracingMode::Raw { globals.samples_per_frame = 1; }
             globals.seed = self.raw_frame;
-            // Of the picture that DLSS makes, for its details.
-            globals.pixel_angle = screen_angle / if self.upscaling.is_some() { self.output_size.1 } else { size.1 }.max(1) as f32;
+            // Of the picture that DLSS makes, for its details. Half, since averaging the
+            // frames, whose rays are jittered, blurs over the other half.
+            globals.pixel_angle = 0.5 * screen_angle / if self.upscaling.is_some() { self.output_size.1 } else { size.1 }.max(1) as f32;
             // Returning to reference mode must not average onto this frame.
             self.image_signature = !signature;
         }
