@@ -17,8 +17,7 @@ OPTIONS:
     -p, --project <PATH>            Project directory or manifest path
         --package <PATH>            Run a packaged .vpak project
         --headless                  Run without creating a game window
-        --fixed-dt <SECONDS>        Override the project fixed timestep
-        --realtime                  Drive frame updates by elapsed wall time
+        --fixed-dt <SECONDS>        Update by this much each frame instead of by the time that passed
         --main-scene <PROJECT_PATH> Override the configured main scene (project-relative)
         --max-frames <COUNT>        Stop after this many frames
         --debug-stdio               Enable Studio debugger protocol over stdin/stdout
@@ -45,7 +44,6 @@ pub struct PlayerArgs {
     pub package: Option<PathBuf>,
     pub headless: bool,
     pub fixed_dt: Option<f32>,
-    pub realtime: bool,
     pub main_scene: Option<String>,
     pub max_frames: Option<usize>,
     pub debug_stdio: bool,
@@ -117,10 +115,6 @@ where
             }
             if is_arg(&argument, "--runtime-info") {
                 return Ok(ParseOutcome::RuntimeInfo);
-            }
-            if is_arg(&argument, "--realtime") {
-                parsed.realtime = true;
-                continue;
             }
             if is_arg(&argument, "--headless") {
                 parsed.headless = true;
@@ -341,14 +335,12 @@ mod tests {
         let ParseOutcome::Run(args) = parse_from([
             "--project=game",
             "--headless",
-            "--realtime",
             "--fixed-dt=0.02",
             "--max-frames",
             "5",
         ])
         .unwrap() else { panic!() };
         assert!(args.headless);
-        assert!(args.realtime);
         assert_eq!(args.fixed_dt, Some(0.02));
         assert_eq!(args.max_frames, Some(5));
     }

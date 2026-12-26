@@ -307,6 +307,22 @@ impl StudioEguiTool {
                 }
             }
             ui.label(&snapshot.project_name);
+            draw_frame_rate(ui, snapshot);
         });
     }
+}
+
+fn draw_frame_rate(ui: &mut egui::Ui, snapshot: &StudioSnapshot) {
+    if snapshot.frame_seconds <= 0.0 { return; }
+    ui.weak(format!("{:.0} fps", 1.0 / snapshot.frame_seconds)).on_hover_ui(|ui| {
+        ui.label(format!("{:.1} ms per frame", snapshot.frame_seconds * 1000.0));
+        #[cfg(feature = "raytracing")]
+        {
+            let view = snapshot.ray_tracing;
+            let times = [("Ray tracing", view.trace_us), ("DLSS", view.dlss_us.filter(|_| view.mode == Some(RaytracingMode::Dlss)))];
+            for (name, us) in times.into_iter().filter(|_| view.mode.is_some()) {
+                if let Some(us) = us { ui.label(format!("{name}: {:.1} ms on the graphics card", us as f32 / 1000.0)); }
+            }
+        }
+    });
 }

@@ -230,6 +230,8 @@ struct OptionalRendererState {
     #[cfg(feature = "egui_render")]
     egui_ctx: egui::Context,
     #[cfg(feature = "egui_render")]
+    egui_started: Instant,
+    #[cfg(feature = "egui_render")]
     egui_renderer: egui_wgpu::Renderer,
     #[cfg(all(feature = "egui_render", feature = "profiler"))]
     profiler_sort_mode: u8,
