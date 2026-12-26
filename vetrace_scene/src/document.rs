@@ -90,6 +90,7 @@ impl SceneDocument {
     ) -> Result<(SceneInstance, SceneTextureLoadReport)> {
         let instance = self.instantiate(engine)?;
         let entities = instance.actors.iter().copied().map(Actor::entity).collect::<Vec<_>>();
+        vetrace_render::load_models(engine);
         let texture_report = load_scene_render_textures(engine, &entities, Some(scene_path.as_ref()));
         Ok((instance, texture_report))
     }

@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 mod handles;
 #[path = "component_gltf_collision.rs"]
 mod gltf_collision;
+#[path = "component_model.rs"]
+mod model;
 #[path = "component_material.rs"]
 mod material;
 #[path = "component_primitives.rs"]
@@ -33,6 +35,7 @@ pub use baked_lighting::*;
 pub use custom_shader::*;
 pub use environment::*;
 pub use gltf_collision::*;
+pub use model::*;
 pub use handles::*;
 pub use lighting::*;
 pub use material::*;

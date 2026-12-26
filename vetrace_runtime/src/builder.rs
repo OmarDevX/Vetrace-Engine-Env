@@ -79,6 +79,7 @@ impl VetraceRuntimeBuilder {
         let mut engine = vetrace_core::Engine::new();
         install_project_resources(&mut engine, &self.project, &self.config);
         engine.insert_resource(RuntimeProject(self.project.clone()));
+        engine.insert_resource(vetrace_render::AssetRoot(self.project.root().to_path_buf()));
         let mut lua_context = vetrace_scripting_lua::LuaProjectContext::new(self.project.clone());
         if let Some(dir) = user_data_dir(&self.config) {
             if self.config.user_data_dir.is_none() {

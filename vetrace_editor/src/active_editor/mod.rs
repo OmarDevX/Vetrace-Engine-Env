@@ -11,7 +11,7 @@ use vetrace_core::components::builtins::{GlobalTransform, Name, Parent, Transfor
 use vetrace_core::engine::{ComponentManager, Engine};
 use vetrace_core::{Entity, InputState};
 use vetrace_render::{
-    Camera, EguiOverlayPanel, Material, Outline, PrimitiveShape, ReflectionProbe,
+    Camera, EguiOverlayPanel, Material, Model, ModelPart, Outline, PrimitiveShape, ReflectionProbe,
     ReflectionProbeCaptureRequests, RenderSettings, RenderStats, Renderable, ScreenSpaceRect, Shape, Sprite3D,
 };
 #[cfg(feature = "window")]
@@ -49,6 +49,7 @@ use transform_tools::{apply_keyboard_transform_2d, apply_pointer_transform_2d};
 pub use config::{EditorConfig, EditorGizmoMode, EditorMultiPivot, EditorTool, EditorTransformSpace};
 #[cfg(feature = "render_2d")]
 pub use config::EditorViewportMode;
+pub use picking::viewport_point;
 pub use helpers::{editor_view_matrix, spawn_editor_overlay_marker, spawn_editor_test_cube};
 pub use plugin::{editor, EditorCameraBookmark, EditorOnly, EditorPlugin};
 pub use state::{EditorKeyboardCapture, EditorPointerCapture, EditorState, EditorViewportBounds, EditorViewportRect};

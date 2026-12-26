@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vetrace_core::{Actor, ActorId, ComponentSchema, DynamicValue, Engine, Entity, FieldPath, Name, Parent};
 use vetrace_editor::{EditorOnly, EditorState};
 use vetrace_project::{ProjectPath, VetraceProject};
+use vetrace_render::ModelPart;
 use vetrace_runtime::ActiveRuntimeScene;
 use vetrace_scene::{
     load_scene_file, save_scene_file, SceneDocument, SceneInstance,
@@ -368,7 +369,7 @@ fn scene_rows(engine: &Engine) -> Vec<EntityRow> {
     let entities = engine
         .raw_world()
         .entities()
-        .filter(|entity| !engine.raw_world().has::<EditorOnly>(*entity))
+        .filter(|entity| !engine.raw_world().has::<EditorOnly>(*entity) && !engine.raw_world().has::<ModelPart>(*entity))
         .collect::<Vec<_>>();
     let set = entities.iter().copied().collect::<BTreeSet<_>>();
     let mut children: BTreeMap<Entity, Vec<Entity>> = BTreeMap::new();

@@ -28,6 +28,9 @@ pub mod resources;
 
 #[cfg(feature = "gltf_loader")]
 pub mod gltf_loader;
+#[cfg(feature = "gltf_loader")]
+mod obj_loader;
+mod model;
 
 #[cfg(feature = "sdl_window")]
 pub mod sdl;
@@ -55,6 +58,7 @@ pub use backend::RenderSprite2D;
 #[cfg(feature = "egui_render")]
 pub use backend::{RenderScreenUiElement, RenderScreenUiKind, RenderWorldUiElement, RenderWorldUiPlacement};
 pub use components::*;
+pub use model::{load_models, reload_changed_models};
 pub use plugin::RenderPlugin;
 #[cfg(feature = "render_2d")]
 pub use plugin::Render2dPlugin;

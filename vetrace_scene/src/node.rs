@@ -3,7 +3,7 @@ use glam::Vec3;
 use vetrace_core::{Actor, ActorId, Engine, Entity, Name, Transform};
 use vetrace_physics::{apply_physics_defs, body_def_from_entity, collider_def_from_entity, PhysicsBodyDef, PhysicsColliderDef};
 use vetrace_primitives::{spawn_primitive_actor, PrimitiveColliderOptions, PrimitiveKind, PrimitiveSpawnOptions};
-use vetrace_render::{Material, Shape};
+use vetrace_render::{Material, Model, Shape};
 
 use crate::component::SceneComponent;
 use crate::SceneInstance;
@@ -58,7 +58,10 @@ impl SceneNode {
         // Core identity/transform/name/hierarchy data is already represented by
         // the scene node itself and must not be duplicated in the component list.
         if let Some(actor) = engine.actor(entity) {
+            let is_model = engine.raw_world().has::<Model>(entity);
             for (stable_id, data) in engine.serialize_registered_components(actor) {
+                // A model's clips come from its file.
+                if is_model && stable_id == "vetrace.animation.player" { continue; }
                 if !is_reserved_registry_component(&stable_id) && !is_builtin_scene_component(&stable_id) {
                     components.push(SceneComponent::raw(stable_id, data));
                 }
@@ -324,5 +327,19 @@ mod tests {
         let scene = document.instantiate(&mut engine).unwrap();
         let loaded = scene.roots[0].get_component::<Material>(&engine).unwrap();
         assert_eq!(format!("{loaded:?}"), format!("{authored:?}"));
+    }
+
+    #[test]
+    fn scene_files_keep_a_model_but_not_its_parts() {
+        let mut engine = Engine::new();
+        engine.get_resource_mut::<vetrace_core::ComponentManager>().unwrap().register_reflected_named::<Model>("vetrace.render.model", "Model", "Rendering");
+        let chair = engine.spawn_actor("Chair").with(Transform::default()).with(Model { path: "assets/models/chair.glb".into() }).build();
+        let leg = engine.spawn_actor("Leg").with(Transform::default()).with(Material::default()).with(vetrace_render::ModelPart(chair.entity())).build();
+        leg.set_parent(&mut engine, chair).unwrap();
+
+        let document = crate::SceneDocument::from_engine(&engine, "Scene");
+        assert_eq!(document.object_count(), 1);
+        let component = document.roots[0].components.iter().find(|component| component.type_id == "vetrace.render.model").unwrap();
+        assert_eq!(component.data, serde_json::json!({ "path": "assets/models/chair.glb" }));
     }
 }

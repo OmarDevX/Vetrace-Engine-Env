@@ -4,7 +4,7 @@ pub(super) fn authored_transform_signature(engine: &Engine) -> u64 {
     let mut entities = engine
         .raw_world()
         .entities()
-        .filter(|entity| !engine.raw_world().has::<EditorOnly>(*entity))
+        .filter(|entity| !engine.raw_world().has::<EditorOnly>(*entity) && !engine.raw_world().has::<ModelPart>(*entity))
         .collect::<Vec<_>>();
     entities.sort_unstable();
     let mut hash = 0xcbf29ce484222325_u64;

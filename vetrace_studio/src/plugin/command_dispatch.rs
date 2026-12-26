@@ -21,6 +21,7 @@ impl StudioCommand {
             | StudioCommand::Rename { .. }
             | StudioCommand::SpawnEmpty
             | StudioCommand::SpawnPrimitive(..)
+            | StudioCommand::SpawnModel { .. }
             | StudioCommand::SpawnLight(..)
             | StudioCommand::SpawnParticles(..)
             | StudioCommand::ApplyParticlePreset { .. }

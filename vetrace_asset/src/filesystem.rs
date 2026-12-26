@@ -24,6 +24,15 @@ pub(crate) fn unique_destination(directory: &Path, file_name: &std::ffi::OsStr) 
     directory.join(format!("{}-{}", stem, AssetId::new()))
 }
 
+/// Copies a file into a folder that may not exist yet.
+pub(crate) fn copy_file(source: &Path, target: &Path) -> AssetResult<()> {
+    if let Some(folder) = target.parent() {
+        fs::create_dir_all(folder).map_err(|error| AssetError::io("create asset folder", folder, error))?;
+    }
+    fs::copy(source, target).map_err(|error| AssetError::io("copy external asset", target, error))?;
+    Ok(())
+}
+
 pub(crate) fn write_json_atomic(path: &Path, value: &impl Serialize) -> AssetResult<()> {
     let temporary = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(value)?;

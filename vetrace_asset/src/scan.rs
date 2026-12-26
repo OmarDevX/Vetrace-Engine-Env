@@ -7,6 +7,9 @@ use vetrace_project::{ProjectPath, ProjectPaths};
 
 use crate::{AssetError, AssetResult};
 
+/// Where Studio keeps the scene that it plays, which is no asset.
+pub(crate) const TEMPORARY_FOLDER: &str = ".vetrace";
+
 #[derive(Clone, Debug)]
 pub(crate) struct DiscoveredFile {
     pub source: ProjectPath,
@@ -33,6 +36,7 @@ fn visit_assets(paths: &ProjectPaths, directory: &Path, output: &mut Vec<Discove
             .map_err(|error| AssetError::io("read asset metadata", &path, error))?;
         if metadata.file_type().is_symlink() { continue; }
         if metadata.is_dir() {
+            if path.ends_with(TEMPORARY_FOLDER) { continue; }
             visit_assets(paths, &path, output)?;
         } else if metadata.is_file() {
             let source = paths.to_project_path(&path)

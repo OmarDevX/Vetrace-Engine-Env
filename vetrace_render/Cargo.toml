@@ -23,6 +23,7 @@ serde_json = { workspace = true, optional = true }
 bincode = "1.3"
 half = { version = "2", optional = true }
 image = { version = "0.25.6", optional = true }
+tobj = { version = "4", optional = true, default-features = false }
 rayon = { version = "1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -31,7 +32,7 @@ web-time = "0.2.4"
 [features]
 default = []
 profiler = ["dep:vetrace_profiler"]
-gltf_loader = ["dep:gltf", "dep:anyhow", "dep:serde_json"]
+gltf_loader = ["dep:gltf", "dep:tobj", "dep:image", "dep:anyhow", "dep:serde_json"]
 gltf_animation = ["gltf_loader", "dep:vetrace_animation"]
 sdl_window = ["dep:sdl2"]
 wgpu_render = ["dep:wgpu", "dep:bytemuck", "dep:half", "dep:rayon"]

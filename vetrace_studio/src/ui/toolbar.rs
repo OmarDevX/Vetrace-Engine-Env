@@ -1,5 +1,7 @@
 use super::*;
 
+const MODEL_EXTENSIONS: &[&str] = &["glb", "gltf", "obj"];
+
 impl StudioEguiTool {
     pub(super) fn draw_toolbar(
         &mut self,
@@ -187,6 +189,12 @@ impl StudioEguiTool {
             if ui.button("Empty Entity").clicked() {
                 self.command(StudioCommand::SpawnEmpty);
                 ui.close();
+            }
+            if ui.button("Model…").on_hover_text("Import a .glb, .gltf or .obj file and place it").clicked() {
+                ui.close();
+                if let Some(path) = rfd::FileDialog::new().set_title("Add Model").add_filter("Models", MODEL_EXTENSIONS).pick_file() {
+                    self.command(StudioCommand::SpawnModel { path, screen_position: None });
+                }
             }
             #[cfg(feature = "render_2d")]
             if ui.button("Sprite 2D").clicked() {
