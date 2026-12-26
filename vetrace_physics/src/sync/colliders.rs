@@ -12,15 +12,13 @@ pub(super) fn sync_colliders(
         };
         let effective_collider = scaled_collider(&collider, transform.scale());
         let signature = ColliderSignature::from_collider(&effective_collider);
-        let builder = collider_builder(&effective_collider).translation(
-            rapier3d::na::Vector3::new(
-                effective_collider.offset.x,
-                effective_collider.offset.y,
-                effective_collider.offset.z,
-            ),
-        );
-        let handle = sync_collider_handle(state, entity, body_handle, signature, builder);
-        updates.colliders.push((entity, handle));
+        let builder = || {
+            let offset = effective_collider.offset;
+            Some(collider_builder(&effective_collider).translation(rapier3d::na::Vector3::new(offset.x, offset.y, offset.z)))
+        };
+        if let Some(handle) = sync_collider_handle(state, entity, body_handle, signature, builder) {
+            updates.colliders.push((entity, handle));
+        }
     }
 
     for (entity, collider, transform) in mesh_colliders {
@@ -28,51 +26,34 @@ pub(super) fn sync_colliders(
             continue;
         };
         let signature = ColliderSignature::from_mesh_collider(&collider, transform.scale());
-        let Some(builder) = mesh_collider_builder(&collider, transform.scale()) else {
-            continue;
-        };
-        let handle = sync_collider_handle(state, entity, body_handle, signature, builder);
-        updates.mesh_colliders.push((entity, handle));
+        let builder = || mesh_collider_builder(&collider, transform.scale());
+        if let Some(handle) = sync_collider_handle(state, entity, body_handle, signature, builder) {
+            updates.mesh_colliders.push((entity, handle));
+        }
     }
 }
 
-fn sync_collider_handle(
+/// The collider of an entity, which `builder` makes if it has none like it. Building
+/// one from a mesh takes long.
+pub(crate) fn sync_collider_handle(
     state: &mut PhysicsState,
     entity: Entity,
     body_handle: rapier3d::prelude::RigidBodyHandle,
     signature: ColliderSignature,
-    builder: rapier3d::prelude::ColliderBuilder,
-) -> rapier3d::prelude::ColliderHandle {
-    let cached_signature = state.collider_cache.get(&entity).copied();
-    let cached_handle = state.entity_colliders.get(&entity).copied();
+    builder: impl FnOnce() -> Option<rapier3d::prelude::ColliderBuilder>,
+) -> Option<rapier3d::prelude::ColliderHandle> {
+    let cached = state.entity_colliders.get(&entity).copied();
+    if cached.is_some() && state.collider_cache.get(&entity) == Some(&signature) { return cached; }
 
-    if cached_signature == Some(signature) {
-        return cached_handle.unwrap_or_else(|| {
-            let handle = state.colliders.insert_with_parent(
-                builder.build(),
-                body_handle,
-                &mut state.bodies,
-            );
-            state.entity_colliders.insert(entity, handle);
-            state.collider_entities.insert(handle, entity);
-            state.collider_cache.insert(entity, signature);
-            handle
-        });
-    }
-
-    if let Some(old_handle) = cached_handle {
+    let collider = builder()?.build();
+    if let Some(old) = cached {
         state.entity_colliders.remove(&entity);
-        state.collider_entities.remove(&old_handle);
-        let _ = state
-            .colliders
-            .remove(old_handle, &mut state.islands, &mut state.bodies, true);
+        state.collider_entities.remove(&old);
+        let _ = state.colliders.remove(old, &mut state.islands, &mut state.bodies, true);
     }
-    let handle =
-        state
-            .colliders
-            .insert_with_parent(builder.build(), body_handle, &mut state.bodies);
+    let handle = state.colliders.insert_with_parent(collider, body_handle, &mut state.bodies);
     state.entity_colliders.insert(entity, handle);
     state.collider_entities.insert(handle, entity);
     state.collider_cache.insert(entity, signature);
-    handle
+    Some(handle)
 }

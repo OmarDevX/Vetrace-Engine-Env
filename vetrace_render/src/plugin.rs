@@ -255,6 +255,7 @@ impl Plugin for RenderPlugin {
             // Enum metadata is owned by the rendering plugin. Studio and Lua
             // consume these options through the generic reflection registry.
             publish_enum_field::<AlphaMode>(cm, "vetrace.render.material", "alpha_mode")?;
+            publish_enum_field::<ModelCollision>(cm, "vetrace.render.model", "collision")?;
             publish_enum_field::<PrimitiveShape>(cm, "vetrace.render.shape", "primitive")?;
             publish_enum_field::<CustomShaderVertexInterface>(cm, "vetrace.render.custom_shader_material", "vertex_interface")?;
             publish_enum_field::<CustomShaderCullMode>(cm, "vetrace.render.custom_shader_material", "cull_mode")?;

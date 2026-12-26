@@ -5,8 +5,8 @@ use vetrace_core::backends::{PhysicsBackend, RaycastHit};
 use vetrace_core::engine::Engine;
 
 use crate::character::{
-    apply_character_body_motion, prepare_character_bodies, snap_character_bodies_to_ground,
-    update_character_controller_states,
+    apply_character_body_motion, keep_walking_characters_down, prepare_character_bodies, snap_character_bodies_to_ground,
+    sync_character_bodies, update_character_controller_states,
 };
 use crate::raycast::update_raycast_components;
 use crate::state::PhysicsState;
@@ -30,11 +30,12 @@ impl PhysicsBackend for RapierPhysicsBackend {
         engine.profile_record_timing("physics.prepare_character_bodies", started.elapsed());
 
         let started = std::time::Instant::now();
-        apply_character_body_motion(engine, dt);
+        let walking = apply_character_body_motion(engine, dt);
         engine.profile_record_timing("physics.apply_character_body_motion", started.elapsed());
 
         let started = std::time::Instant::now();
         sync_world_to_rapier(engine);
+        sync_character_bodies(engine, &walking);
         engine.profile_record_timing("physics.sync_world_to_rapier", started.elapsed());
 
         let started = std::time::Instant::now();
@@ -68,7 +69,8 @@ impl PhysicsBackend for RapierPhysicsBackend {
         engine.profile_record_timing("physics.sync_rapier_to_world", started.elapsed());
 
         let started = std::time::Instant::now();
-        update_character_controller_states(engine);
+        keep_walking_characters_down(engine, &walking);
+        update_character_controller_states(engine, &walking);
         engine.profile_record_timing("physics.update_character_controller_states", started.elapsed());
 
         let started = std::time::Instant::now();
