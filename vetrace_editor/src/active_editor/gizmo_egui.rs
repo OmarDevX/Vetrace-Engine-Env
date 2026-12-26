@@ -246,7 +246,8 @@ impl EguiTool for EditorEguiGizmoTool {
             .order(egui::Order::Background)
             .fixed_pos(host_rect.min)
             .movable(false)
-            .interactable(false)
+            // Not `interactable(false)`: egui then keeps the mouse from the handles too.
+            .sense(egui::Sense::hover())
             .show(ctx, |ui| {
                 ui.set_min_size(host_rect.size());
                 ui.set_clip_rect(host_rect);
@@ -430,4 +431,52 @@ fn safe_decompose_mat4(matrix: Mat4) -> (Vec3, Quat, Vec3) {
 #[cfg(feature = "window")]
 fn mat4_to_mint(matrix: Mat4) -> mint::ColumnMatrix4<f32> {
     matrix.into()
+}
+
+#[cfg(all(test, feature = "window"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragging_a_handle_moves_the_selection() {
+        let camera = Camera { position: Vec3::new(0.0, 0.0, 6.0), target: Vec3::ZERO, ..Camera::default() };
+        let frame = EguiToolContext {
+            screen_size_points: Vec2::new(800.0, 600.0),
+            surface_size_pixels: [800, 600],
+            pixels_per_point: 1.0,
+            camera,
+            input: None,
+            keyboard_input: None,
+        };
+        let shared = Arc::new(Mutex::new(EditorEguiGizmoShared {
+            request: Some(EditorEguiGizmoRequest {
+                pivot: Vec3::ZERO,
+                model_matrix: Mat4::IDENTITY,
+                tool: EditorTool::Translate,
+                transform_space: EditorTransformSpace::Global,
+                interaction_rect_px: None,
+            }),
+            ..Default::default()
+        }));
+        let mut tool = EditorEguiGizmoTool::new(shared.clone());
+        let ctx = egui::Context::default();
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let (on_arrow, dragged) = (egui::pos2(450.0, 300.0), egui::pos2(650.0, 300.0));
+        // The pointer leaves the arrow within a single frame.
+        for events in [
+            vec![egui::Event::PointerMoved(on_arrow)],
+            vec![egui::Event::PointerMoved(on_arrow)],
+            vec![button(on_arrow, true)],
+            vec![egui::Event::PointerMoved(dragged)],
+        ] {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0)));
+            let mut output = ctx.run_pass(egui::RawInput { screen_rect, events, ..Default::default() }, |ctx| tool.ui(ctx, &frame));
+            output.textures_delta.clear();
+        }
+
+        let shared = shared.lock().unwrap();
+        assert!(shared.active);
+        let moved = shared.pending_transform.expect("the drag has a result").result_model.w_axis;
+        assert!(moved.x > 1.0 && moved.y.abs() < 1.0e-3 && moved.z.abs() < 1.0e-3, "moved to {moved}");
+    }
 }

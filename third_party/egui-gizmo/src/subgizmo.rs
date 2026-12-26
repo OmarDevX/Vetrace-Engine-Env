@@ -58,7 +58,7 @@ pub(crate) trait SubGizmo: SubGizmoBase {
 impl<T> SubGizmoConfig<T>
 where T: SubGizmoKind {
     pub fn new(id_source: impl Hash + std::fmt::Debug, config: GizmoConfig, params: T::Params) -> Self {
-        Self { id: Id::unique(id_source), config, focused: false, active: false, opacity: 0.0, params }
+        Self { id: Id::unique(id_source), config, focused: false, active: false, opacity: 1.0, params }
     }
     pub fn state(&self, ui: &Ui) -> T::State {
         ui.ctx().memory_mut(|mem| *mem.data.get_temp_mut_or_default::<T::State>(self.id))
