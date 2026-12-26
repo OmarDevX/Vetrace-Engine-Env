@@ -126,7 +126,7 @@ impl StudioEguiTool {
                 self.command(StudioCommand::PlayProject);
             }
             if ui
-                .button("◆ Debug")
+                .button("Debug")
                 .on_hover_text("Save and run with the Lua debugger")
                 .clicked()
             {

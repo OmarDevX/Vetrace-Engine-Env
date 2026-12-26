@@ -24,6 +24,8 @@ mod backend;
 mod plugin;
 #[cfg(feature = "gltf_collisions")]
 mod gltf_collisions;
+#[cfg(feature = "gltf_collisions")]
+mod model_collisions;
 
 pub use actor_ext::{CharacterBodyBundle, PhysicsActorExt, RigidBodyBundle};
 pub use backend::RapierPhysicsBackend;

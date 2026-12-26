@@ -18,7 +18,7 @@ impl PhysicsEntityTransform {
     }
 }
 
-fn combine_global(parent: &GlobalTransform, local: &Transform) -> GlobalTransform {
+pub(crate) fn combine_global(parent: &GlobalTransform, local: &Transform) -> GlobalTransform {
     GlobalTransform {
         translation: parent.translation + parent.rotation * (local.translation * parent.scale),
         rotation: (parent.rotation * local.rotation).normalize(),
@@ -26,7 +26,7 @@ fn combine_global(parent: &GlobalTransform, local: &Transform) -> GlobalTransfor
     }
 }
 
-pub(super) fn current_global_transform(
+pub(crate) fn current_global_transform(
     engine: &Engine,
     entity: Entity,
     stack: &mut Vec<Entity>,

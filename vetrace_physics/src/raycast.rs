@@ -75,7 +75,8 @@ impl PhysicsState {
     }
 }
 
-/// Casts a ray against authored `Collider` components directly from ECS state.
+/// Casts a ray against authored `Collider` components directly from ECS state, and
+/// against the mesh colliders and models of the last physics step.
 ///
 /// This is useful for gameplay queries that must be correct immediately after a
 /// scene/map is spawned and should not depend on Rapier's next sync step.  It
@@ -120,7 +121,24 @@ pub fn raycast_colliders(
             }
         }
     }
-    best
+
+    let Some(state) = engine.get_resource::<PhysicsState>() else { return best; };
+    let predicate = std::cell::RefCell::new(predicate);
+    let wanted = |handle, _: &rapier3d::prelude::Collider| {
+        let entity = state.collider_entities.get(&handle).copied();
+        entity.is_some_and(|entity| !engine.raw_world().has::<Collider>(entity) && predicate.borrow_mut()(entity))
+    };
+    let ray = Ray::new(Point::new(origin.x, origin.y, origin.z), Vector::new(dir.x, dir.y, dir.z));
+    let limit = best.as_ref().map_or(max_distance, |hit| hit.distance);
+    let filter = QueryFilter::default().predicate(&wanted);
+    match state.query_pipeline.cast_ray(&state.bodies, &state.colliders, &ray, limit, true, filter) {
+        Some((collider, distance)) if distance >= RAY_EPSILON => Some(RaycastHit {
+            entity: state.collider_entities.get(&collider).copied(),
+            position: origin + dir * distance,
+            distance,
+        }),
+        _ => best,
+    }
 }
 
 fn collider_world_pose(engine: &Engine, entity: Entity) -> Option<(Vec3, Quat, Vec3)> {

@@ -177,13 +177,15 @@ impl StudioPlugin {
         let actor = engine
             .spawn_actor(name.clone())
             .with(Transform { translation, ..Transform::default() })
-            .with(Model { path })
+            .with(Model { path, ..Model::default() })
             .build();
         vetrace_render::load_models(engine);
-        // Many have their origin in the middle, and would sink into the floor.
+        // Many have their origin in the middle, and would sink into the floor. Characters
+        // don't, and move themselves with a collider of their own.
         if let Some(lowest) = lowest_point(engine, actor) {
             let lifted = translation + Vec3::Y * (translation.y - lowest);
             let _ = actor.insert(engine, Transform { translation: lifted, ..Transform::default() });
+            if let Some(mut model) = actor.get_component_mut::<Model>(engine) { model.collision = ModelCollision::Exact; }
             vetrace_core::propagate_global_transforms(engine);
         }
         vetrace_editor::select_editor_entity(engine, Some(actor.entity()));

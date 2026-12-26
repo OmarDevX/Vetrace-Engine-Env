@@ -225,6 +225,8 @@ pub(crate) enum ColliderSignature {
         restitution: u32,
         hash: u64,
     },
+    #[cfg(feature = "gltf_collisions")]
+    Model(crate::model_collisions::ShapeKey),
 }
 
 impl ColliderSignature {
@@ -254,7 +256,7 @@ impl ColliderSignature {
     }
 }
 
-fn vec3_bits(value: Vec3) -> [u32; 3] {
+pub(crate) fn vec3_bits(value: Vec3) -> [u32; 3] {
     [quantized_bits(value.x), quantized_bits(value.y), quantized_bits(value.z)]
 }
 

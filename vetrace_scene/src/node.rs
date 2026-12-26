@@ -333,13 +333,13 @@ mod tests {
     fn scene_files_keep_a_model_but_not_its_parts() {
         let mut engine = Engine::new();
         engine.get_resource_mut::<vetrace_core::ComponentManager>().unwrap().register_reflected_named::<Model>("vetrace.render.model", "Model", "Rendering");
-        let chair = engine.spawn_actor("Chair").with(Transform::default()).with(Model { path: "assets/models/chair.glb".into() }).build();
+        let chair = engine.spawn_actor("Chair").with(Transform::default()).with(Model { path: "assets/models/chair.glb".into(), ..Model::default() }).build();
         let leg = engine.spawn_actor("Leg").with(Transform::default()).with(Material::default()).with(vetrace_render::ModelPart(chair.entity())).build();
         leg.set_parent(&mut engine, chair).unwrap();
 
         let document = crate::SceneDocument::from_engine(&engine, "Scene");
         assert_eq!(document.object_count(), 1);
         let component = document.roots[0].components.iter().find(|component| component.type_id == "vetrace.render.model").unwrap();
-        assert_eq!(component.data, serde_json::json!({ "path": "assets/models/chair.glb" }));
+        assert_eq!(component.data, serde_json::json!({ "path": "assets/models/chair.glb", "collision": "None" }));
     }
 }

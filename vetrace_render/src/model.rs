@@ -157,7 +157,7 @@ mod tests {
 
         let mut engine = Engine::new();
         engine.insert_resource(AssetRoot(folder.clone()));
-        let mut place = || engine.spawn_actor("table").with(Transform::default()).with(Model { path: "table.obj".into() }).build();
+        let mut place = || engine.spawn_actor("table").with(Transform::default()).with(Model { path: "table.obj".into(), ..Model::default() }).build();
         let (first, second) = (place(), place());
         let authored = engine.spawn_actor("vase").with(Transform::default()).build();
         authored.set_parent(&mut engine, first).unwrap();

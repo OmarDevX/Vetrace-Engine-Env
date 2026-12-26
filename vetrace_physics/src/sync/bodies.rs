@@ -58,7 +58,10 @@ pub(super) fn sync_static_bodies(
                 state.entity_bodies.insert(entity, handle);
                 handle
             });
-        if let Some(rigid_body) = state.bodies.get_mut(handle) {
+        // Moving a body, even to where it is, moves every collider on it.
+        let moved = transform_changed_externally(state.transform_cache.get(&entity).copied(), pose);
+        let fixed = state.bodies.get(handle).is_some_and(|body| body.is_fixed());
+        if (moved || !fixed) && let Some(rigid_body) = state.bodies.get_mut(handle) {
             if !rigid_body.is_fixed() {
                 rigid_body.set_body_type(RigidBodyType::Fixed, true);
             }
