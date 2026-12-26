@@ -49,19 +49,21 @@ fn update_studio_camera_3d(engine: &mut Engine, dt: f32) {
     if !input.is_mouse_button_down("Right") { return; }
     let dt = if dt > 0.0 { dt.min(0.1) } else { 1.0 / 60.0 };
     let (dx, dy) = input.mouse_delta();
+    let Some(camera) = engine.get_resource::<Camera>() else { return; };
+    let looking = (camera.target - camera.position).try_normalize().unwrap_or(Vec3::NEG_Z);
     let mut next = None;
     if let Some(state) = engine.get_resource_mut::<StudioCameraState>() {
-        state.yaw += dx * 0.0022;
-        state.pitch = (state.pitch - dy * 0.0022).clamp(-1.45, 1.45);
+        let yaw = looking.z.atan2(looking.x) + dx * 0.0022;
+        let pitch = (looking.y.clamp(-1.0, 1.0).asin() - dy * 0.0022).clamp(-1.45, 1.45);
         if input.mouse_wheel_delta().1 != 0.0 {
             state.speed = (state.speed
                 * if input.mouse_wheel_delta().1 > 0.0 { 1.15 } else { 1.0 / 1.15 })
                 .clamp(0.5, 100.0);
         }
         let forward = Vec3::new(
-            state.yaw.cos() * state.pitch.cos(),
-            state.pitch.sin(),
-            state.yaw.sin() * state.pitch.cos(),
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
         ).normalize_or_zero();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let mut movement = Vec3::ZERO;

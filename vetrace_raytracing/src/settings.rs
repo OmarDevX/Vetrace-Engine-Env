@@ -91,7 +91,8 @@ pub struct RaytracingSettings {
     /// Bounces after the first hit. 1 is direct light plus one bounce.
     pub max_bounces: u32,
     /// Brightest value one bounced path may add to a pixel, which removes
-    /// fireflies at the cost of slightly darker highlights. 0 turns it off.
+    /// fireflies at the cost of slightly darker highlights. A strong sun raises it. 0
+    /// turns it off.
     pub firefly_clamp: f32,
     /// Scales how much the sky or background colour lights the scene.
     pub sky_light: f32,

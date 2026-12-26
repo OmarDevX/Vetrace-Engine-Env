@@ -157,6 +157,8 @@ struct PostProcessRendererState {
     ssao_composite_pipeline: wgpu::RenderPipeline,
     fxaa_pipeline: wgpu::RenderPipeline,
     post_process_copy_pipeline: wgpu::RenderPipeline,
+    /// While auto exposure is on.
+    exposure_meter: Option<implementation::exposure_meter::ExposureMeter>,
     ssao_layout: wgpu::BindGroupLayout,
     ssao_blur_layout: wgpu::BindGroupLayout,
     ssao_composite_layout: wgpu::BindGroupLayout,

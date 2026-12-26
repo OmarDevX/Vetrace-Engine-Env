@@ -17,6 +17,7 @@ mod script_panel;
 mod script_workspace;
 mod protocol;
 mod ui;
+mod views;
 
 use std::error::Error;
 use std::path::Path;

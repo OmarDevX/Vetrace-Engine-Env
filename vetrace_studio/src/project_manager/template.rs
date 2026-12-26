@@ -130,7 +130,7 @@ pub fn create_project(request: &CreateProjectRequest) -> Result<VetraceProject, 
         }
         fs::write(
             project.root().join(".gitignore"),
-            ".vetrace/cache/\n.vetrace/imported/\nbuilds/\n",
+            ".vetrace/cache/\n.vetrace/editor/\n.vetrace/imported/\nbuilds/\n",
         )
         .map_err(|error| format!("failed to create project .gitignore: {error}"))?;
         project.validate_files().into_result().map_err(|error| error.to_string())?;
@@ -218,7 +218,7 @@ fn template_scene(template: ProjectTemplate, name: &str) -> SceneDocument {
                 None,
             ));
             scene.roots.push(ground_node());
-            scene.roots.push(crate::lights::sky_node());
+            scene.roots.extend(crate::lights::light_nodes());
         }
         ProjectTemplate::LuaStarter => {
             scene.roots.push(primitive_node(
@@ -237,7 +237,7 @@ fn template_scene(template: ProjectTemplate, name: &str) -> SceneDocument {
                 )),
             ));
             scene.roots.push(ground_node());
-            scene.roots.push(crate::lights::sky_node());
+            scene.roots.extend(crate::lights::light_nodes());
         }
     }
     scene

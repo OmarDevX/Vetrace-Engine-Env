@@ -18,20 +18,20 @@ impl WgpuRenderer {
         frame.custom_post_process_passes.iter().any(|pass| pass.enabled && pass.input.needs_surface_buffer())
     }
 
-    pub(super) fn ssr_needs_final_resolve(frame: &RenderFrame) -> bool {
-        !Self::fxaa_enabled_for_frame(frame)
-            && frame
-                .custom_post_process_passes
-                .iter()
-                .filter(|pass| pass.enabled)
-                .last()
-                .is_some_and(|pass| pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID)
+    /// Reflections keep the picture for the next frame and auto exposure measures it,
+    /// so it can't go straight to the screen.
+    pub(super) fn needs_final_copy(frame: &RenderFrame) -> bool {
+        if Self::fxaa_enabled_for_frame(frame) { return false; }
+        match frame.custom_post_process_passes.iter().filter(|pass| pass.enabled).last() {
+            Some(pass) => pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID,
+            None => frame.post_processing.auto_exposure,
+        }
     }
 
     pub(super) fn post_process_pass_count(frame: &RenderFrame) -> usize {
         frame.custom_post_process_passes.iter().filter(|pass| pass.enabled).count()
             + if Self::fxaa_enabled_for_frame(frame) { 1 } else { 0 }
-            + if Self::ssr_needs_final_resolve(frame) { 1 } else { 0 }
+            + if Self::needs_final_copy(frame) { 1 } else { 0 }
     }
 
     pub(super) fn ensure_post_process_targets_size(
@@ -121,10 +121,10 @@ impl WgpuRenderer {
             .filter(|pass| pass.enabled)
             .collect();
         let fxaa_enabled = Self::fxaa_enabled_for_frame(frame);
-        let needs_ssr_resolve = Self::ssr_needs_final_resolve(frame);
+        let needs_final_copy = Self::needs_final_copy(frame);
         let total_passes = custom_passes.len()
             + if fxaa_enabled { 1 } else { 0 }
-            + if needs_ssr_resolve { 1 } else { 0 };
+            + if needs_final_copy { 1 } else { 0 };
         if total_passes == 0
             || self.post_process.post_process_target_a.is_none()
             || (total_passes > 1 && self.post_process.post_process_target_b.is_none())
@@ -253,23 +253,23 @@ impl WgpuRenderer {
                 final_output_view,
                 "wgpu.gpu.fxaa",
             );
-        } else if needs_ssr_resolve {
+        } else if needs_final_copy {
             let Some(input_view) = self.post_process_input_view(input_is_a) else {
                 return;
             };
             let bind_group = self.create_post_process_bind_group(
-                "vetrace SSR final resolve bind group",
+                "vetrace final copy bind group",
                 input_view,
                 &self.scene.black_linear_texture.view,
                 &self.post_process.custom_post_process_uniform_buffer,
             );
             self.encode_post_process_pass(
                 encoder,
-                "vetrace SSR final resolve",
+                "vetrace final copy",
                 &self.post_process.post_process_copy_pipeline,
                 &bind_group,
                 final_output_view,
-                "wgpu.gpu.ssr_resolve",
+                "wgpu.gpu.final_copy",
             );
         }
 

@@ -561,7 +561,7 @@ impl PathTracer {
             seed: 0,
             sun_radius: settings.sun_angular_radius.clamp(0.0, 1.0),
             light_radius: settings.light_radius.max(0.0),
-            clamp_indirect: settings.firefly_clamp.max(0.0),
+            clamp_indirect: firefly_clamp(settings, frame),
             environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
             previous_view_proj: [[0.0; 4]; 4],
             jitter: [0.0; 2],
@@ -895,6 +895,14 @@ fn halton(mut index: u32, base: u32) -> f32 {
         index /= base;
     }
     result
+}
+
+/// `RaytracingSettings::firefly_clamp`, but never less than what a sunlit surface
+/// reflects, or a strong sun would lose light at every bounce.
+fn firefly_clamp(settings: &RaytracingSettings, frame: &RenderFrame) -> f32 {
+    if settings.firefly_clamp <= 0.0 { return 0.0; }
+    let sun = frame.directional_lights.iter().map(|light| light.color.max_element() * light.intensity).fold(0.0, f32::max);
+    settings.firefly_clamp.max(sun * 0.5)
 }
 
 /// Fog inputs matching the raster materials: colour and density, direction to

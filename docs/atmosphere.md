@@ -12,6 +12,7 @@ one already. It is an entity with two components:
 
 - **Directional Light** is the sun. `direction` is where its light goes, so the lower
   `y` is, the higher the sun stands. `intensity` is around 4 for a sunny day.
+  Where it shines into dark places, use [auto exposure](post-processing.md) rather than more.
 - **Atmosphere** is the air. It uses the scene's brightest Directional Light, wherever
   that is, and also colours its light: a setting sun turns red by itself. So leave the
   light white.

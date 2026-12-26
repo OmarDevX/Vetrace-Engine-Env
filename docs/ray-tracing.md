@@ -29,6 +29,10 @@ renderer, so light your scenes in a way that works for both.
 or with the engine's own denoiser, as players without DLSS see it. This is only for the
 editor. The project's setting decides how the game looks, also when you press Play.
 
+Light that only bounces into a room is much dimmer than sunlight. If a scene is dark, add
+**Post Processing** with [auto exposure](post-processing.md#exposure) instead of a
+stronger sun.
+
 ## Glass and caustics
 
 Glass is a material with **Is Glass** ticked. Set its roughness to 0 to make it clear;

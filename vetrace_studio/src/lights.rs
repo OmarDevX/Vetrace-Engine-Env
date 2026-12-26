@@ -1,9 +1,10 @@
 //! The lights that Studio adds, ready to be seen: bright enough, and with shadows.
+//! And the exposure that suits them.
 
 use glam::Vec3;
 use vetrace_atmosphere::Atmosphere;
 use vetrace_core::{Actor, Engine, Transform};
-use vetrace_render::{DirectionalLight, PointLight, ShadowMode, SpotLight};
+use vetrace_render::{DirectionalLight, PointLight, PostProcessing, ShadowMode, SpotLight};
 use vetrace_scene::{SceneComponent, SceneNode, SceneTransform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,16 +62,26 @@ pub(crate) fn spawn_light(engine: &mut Engine, kind: LightKind) -> Actor {
     }
 }
 
-/// The sun and sky that new 3D scenes start with.
-pub(crate) fn sky_node() -> SceneNode {
-    SceneNode {
+pub(crate) const POST_PROCESSING: &str = "Post Processing";
+
+pub(crate) fn post_processing() -> PostProcessing {
+    PostProcessing { auto_exposure: true, ..PostProcessing::default() }
+}
+
+/// What new 3D scenes start with, so that they can be seen.
+pub(crate) fn light_nodes() -> [SceneNode; 2] {
+    let node = |name: &str, components| SceneNode {
         id: uuid::Uuid::new_v4().to_string(),
-        name: LightKind::Sky.label().to_owned(),
+        name: name.to_owned(),
         transform: SceneTransform::default(),
-        components: vec![
+        components,
+        children: Vec::new(),
+    };
+    [
+        node(LightKind::Sky.label(), vec![
             SceneComponent::new("vetrace.render.directional_light", sun()),
             SceneComponent::new("vetrace.atmosphere", Atmosphere::default()),
-        ],
-        children: Vec::new(),
-    }
+        ]),
+        node(POST_PROCESSING, vec![SceneComponent::new("vetrace.render.post_processing", post_processing())]),
+    ]
 }

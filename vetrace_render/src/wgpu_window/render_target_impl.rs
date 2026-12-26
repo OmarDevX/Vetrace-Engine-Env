@@ -8,6 +8,7 @@ impl RenderTarget for WgpuRenderer {
         for extension in &mut self.extensions {
             extension.sync(engine);
         }
+        self.update_auto_exposure(engine);
         let Some(desktop) = self.desktop.as_ref() else { return; };
         desktop.window.request_redraw();
         self.sync_cursor_settings(engine);

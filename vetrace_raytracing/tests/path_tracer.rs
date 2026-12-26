@@ -440,6 +440,22 @@ fn objects_cast_shadows() {
 }
 
 #[test]
+fn a_strong_sun_lights_the_shade_as_much_as_a_weak_one() {
+    let Some(mut harness) = Harness::new() else { return };
+    // The underside of a roof, lit by the sunny floor next to its shadow.
+    let mut shade = |intensity: f32| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.5, 0.0), Vec3::Y * 2.0, 40.0);
+        scene.add(PrimitiveShape::Plane, Vec3::new(10.0, 0.0, 10.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        scene.add(PrimitiveShape::Cube, Vec3::new(3.0, 0.1, 3.0), Vec3::Y * 2.0, Quat::IDENTITY, matte(0.8));
+        scene.sun(Vec3::new(1.0, -1.0, 0.0), intensity);
+        mean(&harness.render(&scene, &RaytracingSettings::default(), 16, 256)) / intensity
+    };
+    let weak = shade(1.0);
+    assert!(weak > 0.01, "{weak}");
+    assert_close(shade(1000.0), weak, 0.01, "shade under a strong sun");
+}
+
+#[test]
 fn area_light_matches_numeric_integration() {
     let Some(mut harness) = Harness::new() else { return };
     let camera = Vec3::new(2.0, 1.5, 0.0);

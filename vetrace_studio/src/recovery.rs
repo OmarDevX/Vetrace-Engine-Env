@@ -99,7 +99,7 @@ fn load_bundle(path: &Path) -> Result<Option<RecoveryBundle>, String> {
         .map_err(|error| format!("failed to parse '{}': {error}", path.display()))
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or_else(|| "recovery path has no parent".to_owned())?;
     fs::create_dir_all(parent)
         .map_err(|error| format!("failed to create '{}': {error}", parent.display()))?;

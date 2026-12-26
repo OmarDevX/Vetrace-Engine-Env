@@ -1,4 +1,6 @@
+use super::exposure_meter::ExposureMeter;
 use super::*;
+use crate::components::{AutoExposure, PostProcessing};
 
 // Main frame orchestration for WgpuRenderTarget.
 
@@ -94,6 +96,14 @@ impl WgpuRenderer {
             let start = if scene_replaced { SceneStart::Continue } else { SceneStart::Clear(clear) };
             self.render_scene_draws(&mut encoder, scene_output, start, &opaque_draws, &mut transparent_draws, &mut overlay_draws);
         }
+        // Before outlines, whose colours say nothing about the scene.
+        if let Some(mut meter) = self.post_process.exposure_meter.take() {
+            let has_sky = scene_replaced || self.environment.environment_sky_enabled;
+            if let Some(picture) = self.scene_output_view(scene_output).filter(|_| post_process_enabled) {
+                meter.measure(&self.core.device, &mut encoder, picture, (!has_sky).then_some(clear), &frame.post_processing);
+            }
+            self.post_process.exposure_meter = Some(meter);
+        }
         self.render_outline_draws(&mut encoder, scene_output, &outline_draws);
         if Self::surface_buffer_needed_for_frame(frame) {
             self.render_surface_buffer(&mut encoder, &opaque_draws);
@@ -167,6 +177,18 @@ impl WgpuRenderer {
         #[cfg(all(feature = "egui_render", feature = "profiler", feature = "wgpu_window"))]
         self.render_detached_profiler_window(frame);
         true
+    }
+
+    /// Call before building a frame, to let auto exposure adapt to the ones before it.
+    pub fn update_auto_exposure(&mut self, engine: &mut Engine) {
+        let post = PostProcessing::current(engine);
+        if !post.auto_exposure {
+            self.post_process.exposure_meter = None;
+            engine.remove_resource::<AutoExposure>();
+            return;
+        }
+        let meter = self.post_process.exposure_meter.get_or_insert_with(|| ExposureMeter::new(&self.core.device));
+        engine.insert_resource(AutoExposure(meter.update(&self.core.device, &post)));
     }
 
     pub(super) fn update_camera_uniform_for_frame(&self, frame: &RenderFrame) {

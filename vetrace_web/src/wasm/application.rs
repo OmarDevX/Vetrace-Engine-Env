@@ -132,6 +132,7 @@ impl<G: WebGame> WebApplication<G> {
         }
         self.engine.run_stage(Stage::PostUpdate, dt);
         self.engine.run_stage(Stage::RenderExtract, dt);
+        self.renderer.update_auto_exposure(&mut self.engine);
         let frame = build_render_frame(&self.engine);
         if frame.objects.is_empty() {
             return Err(JsValue::from_str(
