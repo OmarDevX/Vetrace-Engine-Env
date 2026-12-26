@@ -304,7 +304,7 @@ impl StudioPlugin {
                             width: width.max(1),
                             height: height.max(1),
                             rgba8: rgba.into_raw(),
-                            revision: 0,
+                            ..TextureAsset::default()
                         })
                     });
                 }

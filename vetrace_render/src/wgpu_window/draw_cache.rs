@@ -236,6 +236,14 @@ impl WgpuRenderer {
         let color_space = if srgb { "srgb" } else { "linear" };
         let label = format!("vetrace {color_space} material texture: {}", texture_asset.name);
         let gpu_texture = upload_texture_asset(&self.core.device, &self.core.queue, &label, texture_asset, srgb, material_mips);
+        // What is written stays in memory a second time until it is submitted, which a
+        // large scene has no room for.
+        self.scene.pending_uploads += (texture_asset.rgba8.len() + texture_asset.bc7.len()) as u64;
+        if self.scene.pending_uploads > MAX_PENDING_UPLOADS {
+            self.scene.pending_uploads = 0;
+            self.core.queue.submit([]);
+            let _ = self.core.device.poll(wgpu::PollType::wait_indefinitely());
+        }
         self.scene.texture_cache.insert(key, gpu_texture);
         self.scene.texture_cache_revisions.insert(key, texture_asset.revision);
         // Cached material bind groups hold the old texture view. Rebuild them

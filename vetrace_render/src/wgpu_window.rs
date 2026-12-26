@@ -191,6 +191,8 @@ struct SceneGpuState {
     render_texture_targets: HashMap<String, GpuRenderTextureTarget>,
     texture_cache: HashMap<(u64, bool, bool), GpuTextureResource>,
     texture_cache_revisions: HashMap<(u64, bool, bool), u64>,
+    /// Bytes of textures written since the last submission.
+    pending_uploads: u64,
     baked_lightmap_texture: Option<(u64, GpuTextureResource)>,
     geometry_buffer_cache: HashMap<u64, CachedGeometryBuffers>,
     cpu_geometry_cache: CpuGeometryCache,

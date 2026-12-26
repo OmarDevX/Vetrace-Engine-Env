@@ -212,7 +212,7 @@ fn scraps() -> TextureAsset {
             [255, 255, 255, if inside(x / SIDE, center(x % SIDE), center(y)) { 255 } else { 0 }]
         })
         .collect();
-    TextureAsset { name: "scraps".into(), width: SIDE * 4, height: SIDE, rgba8, revision: 0 }
+    TextureAsset { name: "scraps".into(), width: SIDE * 4, height: SIDE, rgba8, ..TextureAsset::default() }
 }
 
 /// Soap bubbles: `lightmap_uv` holds how much of a particle's life is over, and

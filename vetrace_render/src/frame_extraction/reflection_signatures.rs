@@ -84,7 +84,7 @@ pub(super) fn reflection_object_signature(object: &RenderObject, assets: Option<
             reflection_hash_mix(&mut hash, texture.revision);
             reflection_hash_mix(&mut hash, texture.width as u64);
             reflection_hash_mix(&mut hash, texture.height as u64);
-            reflection_hash_mix(&mut hash, texture.rgba8.len() as u64);
+            reflection_hash_mix(&mut hash, (texture.rgba8.len() + texture.bc7.len()) as u64);
         }
     }
     if let Some(custom) = object.custom_shader.as_ref() {

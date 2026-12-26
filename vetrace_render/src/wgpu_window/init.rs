@@ -166,6 +166,7 @@ impl WgpuRenderer {
                 render_texture_targets: HashMap::new(),
                 texture_cache: HashMap::new(),
                 texture_cache_revisions: HashMap::new(),
+                pending_uploads: 0,
                 baked_lightmap_texture: None,
                 geometry_buffer_cache: HashMap::new(),
                 cpu_geometry_cache: CpuGeometryCache::default(),

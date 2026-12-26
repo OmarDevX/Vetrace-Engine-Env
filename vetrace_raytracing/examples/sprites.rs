@@ -37,7 +37,7 @@ fn paint(engine: &mut Engine, name: &str, color: impl Fn(f32, f32) -> [f32; 4]) 
             color(x, y).map(|value| (value.clamp(0.0, 1.0) * 255.0) as u8)
         })
         .collect();
-    let texture = TextureAsset { name: name.into(), width: SIZE, height: SIZE, rgba8, revision: 0 };
+    let texture = TextureAsset { name: name.into(), width: SIZE, height: SIZE, rgba8, ..TextureAsset::default() };
     Some(engine.get_resource_mut::<RenderAssets>()?.insert_texture(texture))
 }
 

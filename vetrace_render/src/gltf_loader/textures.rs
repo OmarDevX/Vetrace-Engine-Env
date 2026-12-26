@@ -1,72 +1,74 @@
+use std::collections::HashSet;
+
+use rayon::prelude::*;
+
 use super::*;
 
+/// Reads the pictures of a file. Unpacked, those of a large scene don't fit into memory,
+/// so each core has only one at a time.
 pub(crate) fn import_textures(
     engine: &mut Engine,
     document: &gltf::Document,
-    images: &[gltf::image::Data],
+    folder: Option<&Path>,
+    buffers: &[gltf::buffer::Data],
 ) -> Vec<Option<TextureHandle>> {
-    let mut handles = vec![None; document.images().count()];
-    for image in document.images() {
-        let index = image.index();
-        let Some(data) = images.get(index) else { continue; };
-        let Some(texture) = texture_asset_from_gltf_image(image.name(), index, data) else { continue; };
-        let handle = {
-            let assets = render_assets_mut(engine);
-            assets.insert_texture(texture)
-        };
-        if let Some(slot) = handles.get_mut(index) {
-            *slot = Some(handle);
+    let colours: HashSet<usize> = document
+        .materials()
+        .flat_map(|material| [material.pbr_metallic_roughness().base_color_texture(), material.emissive_texture()])
+        .flatten()
+        .map(|info| info.texture().source().index())
+        .collect();
+    let images: Vec<gltf::Image<'_>> = document.images().collect();
+    let read = |image: &gltf::Image<'_>| {
+        let name = image.name().map_or_else(|| format!("gltf_image_{}", image.index()), ToOwned::to_owned);
+        match gltf::image::Data::from_source(image.source(), folder, buffers) {
+            Ok(data) => Some(texture_asset_from_gltf_image(name, data)?.compressed(colours.contains(&image.index()))),
+            Err(error) => {
+                eprintln!("vetrace_render: could not load the texture `{name}`: {error}");
+                None
+            }
         }
-    }
-    handles
+    };
+    let textures: Vec<Option<TextureAsset>> = images.par_iter().with_max_len(1).map(read).collect();
+    let assets = render_assets_mut(engine);
+    textures.into_iter().map(|texture| texture.map(|texture| assets.insert_texture(texture))).collect()
 }
 
-fn texture_asset_from_gltf_image(name: Option<&str>, index: usize, data: &gltf::image::Data) -> Option<TextureAsset> {
+fn texture_asset_from_gltf_image(name: String, data: gltf::image::Data) -> Option<TextureAsset> {
     if data.width == 0 || data.height == 0 { return None; }
-    let rgba8 = rgba8_from_gltf_image(data)?;
-    Some(TextureAsset {
-        name: name.map(ToOwned::to_owned).unwrap_or_else(|| format!("gltf_image_{index}")),
-        width: data.width,
-        height: data.height,
-        rgba8,
-        revision: 0,
-    })
+    let (width, height) = (data.width, data.height);
+    Some(TextureAsset { name, width, height, rgba8: rgba8_from_gltf_image(data)?, ..TextureAsset::default() })
 }
 
-fn rgba8_from_gltf_image(data: &gltf::image::Data) -> Option<Vec<u8>> {
+fn rgba8_from_gltf_image(data: gltf::image::Data) -> Option<Vec<u8>> {
     use gltf::image::Format;
-    let pixel_count = data.width.checked_mul(data.height)? as usize;
-    match data.format {
-        Format::R8 => {
-            if data.pixels.len() < pixel_count { return None; }
-            let mut out = Vec::with_capacity(pixel_count * 4);
-            for r in data.pixels.iter().copied().take(pixel_count) {
-                out.extend_from_slice(&[r, r, r, 255]);
-            }
-            Some(out)
-        }
-        Format::R8G8 => {
-            if data.pixels.len() < pixel_count * 2 { return None; }
-            let mut out = Vec::with_capacity(pixel_count * 4);
-            for px in data.pixels.chunks_exact(2).take(pixel_count) {
-                out.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
-            }
-            Some(out)
-        }
-        Format::R8G8B8 => {
-            if data.pixels.len() < pixel_count * 3 { return None; }
-            let mut out = Vec::with_capacity(pixel_count * 4);
-            for px in data.pixels.chunks_exact(3).take(pixel_count) {
-                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-            Some(out)
-        }
-        Format::R8G8B8A8 => {
-            if data.pixels.len() < pixel_count * 4 { return None; }
-            Some(data.pixels[..pixel_count * 4].to_vec())
-        }
-        // Keep unsupported HDR/16-bit formats non-fatal. The material still renders
-        // through its base-color factor and the renderer binds the white fallback.
-        _ => None,
-    }
+
+    let count = data.width as usize * data.height as usize;
+    let (channels, wide) = match data.format {
+        Format::R8 => (1, false),
+        Format::R8G8 => (2, false),
+        Format::R8G8B8 => (3, false),
+        Format::R8G8B8A8 => (4, false),
+        Format::R16 => (1, true),
+        Format::R16G16 => (2, true),
+        Format::R16G16B16 => (3, true),
+        Format::R16G16B16A16 => (4, true),
+        // HDR pictures. The material still has its plain colour.
+        _ => return None,
+    };
+    let bytes = if wide {
+        let values = data.pixels.chunks_exact(2).map(|value| u16::from_ne_bytes([value[0], value[1]]));
+        values.map(|value| ((value as u32 * 255 + 32767) / 65535) as u8).collect()
+    } else {
+        data.pixels
+    };
+    if bytes.len() < count * channels { return None; }
+    if channels == 4 { return Some(bytes); }
+    let pixels = bytes.chunks_exact(channels).take(count);
+    Some(pixels.flat_map(|pixel| match *pixel {
+        [grey] => [grey, grey, grey, 255],
+        [grey, alpha] => [grey, grey, grey, alpha],
+        [r, g, b, ..] => [r, g, b, 255],
+        [] => [255; 4],
+    }).collect())
 }

@@ -98,6 +98,9 @@ return {
 ## Things to know
 
 - Lights in a model file are left out. Add them in Studio.
+- Pictures from 1024 pixels are compressed (BC7) while loading, to a quarter of the
+  memory. A 4K picture takes about 22 MB of graphics memory, so 100 of them need 2.2 GB.
+  Their sides have to be multiples of 4 for that, which most are.
 - Studio shows a character in its first pose. Animation has to be on under **Project →
   Features** for it to move in the game, where the first clip plays by itself.
 

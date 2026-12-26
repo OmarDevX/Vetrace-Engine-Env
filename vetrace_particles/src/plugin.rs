@@ -223,7 +223,7 @@ fn soft_dot() -> TextureAsset {
             [255, 255, 255, (alpha * 255.0 + 0.5) as u8]
         })
         .collect();
-    TextureAsset { name: "particles: soft dot".into(), width: SIZE, height: SIZE, rgba8, revision: 0 }
+    TextureAsset { name: "particles: soft dot".into(), width: SIZE, height: SIZE, rgba8, ..TextureAsset::default() }
 }
 
 #[cfg(test)]

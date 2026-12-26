@@ -56,6 +56,10 @@ pub struct TextureAsset {
     /// linear sampling per material slot: color/emissive maps use sRGB, while
     /// normal/metallic-roughness/occlusion maps use linear data sampling.
     pub rgba8: Vec<u8>,
+    /// BC7 blocks of all mip levels instead of `rgba8`, largest first, as graphics cards
+    /// read them. See [`TextureAsset::compressed`].
+    #[serde(default)]
+    pub bc7: Vec<u8>,
     /// Incremented when pixels or dimensions are replaced in place.
     #[serde(default)]
     pub revision: u64,
@@ -163,7 +167,7 @@ mod tests {
             width: 1,
             height: 1,
             rgba8: vec![255; 4],
-            revision: 0,
+            ..TextureAsset::default()
         });
         assert!(assets.touch_mesh(mesh));
         assert!(assets.touch_texture(texture));
