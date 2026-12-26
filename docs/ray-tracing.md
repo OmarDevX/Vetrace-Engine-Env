@@ -29,6 +29,25 @@ renderer, so light your scenes in a way that works for both.
 or with the engine's own denoiser, as players without DLSS see it. This is only for the
 editor. The project's setting decides how the game looks, also when you press Play.
 
+## Glass and caustics
+
+Glass is a material with **Is Glass** ticked. Set its roughness to 0 to make it clear;
+`base_color` tints it, `ior` is how strongly it bends light (1.5 for glass, 1.33 for
+water), and **Thin Glass** is for windows that are a single sheet.
+
+Light that glass or polished metal focuses, such as the bright spot under a glass ball,
+is called a caustic. It is experimental, and off unless you ask for it:
+
+- in a project under **Project → Rendering → Caustics**, or as `caustics = true` below
+  `ray_tracing`,
+- for Studio's own view in the **Ray tracing** menu.
+
+Glass shadows are only tinted without it. With it, they are dark where light doesn't
+arrive and bright where it gathers. It works with the sun, point and spot lights that
+cast shadows, and glowing objects. Each frame, 262,144 rays of light are followed from
+them, shared by up to 64 glass and metal objects, so it looks best with a few of them.
+The more there are, and the larger, the blurrier it gets.
+
 ## Lua
 
 ```lua
@@ -38,6 +57,7 @@ Rendering.set("ray_tracing", "denoised")  -- or "off", "dlss"
 | Key | Values |
 | --- | --- |
 | `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode |
+| `caustics` | `true` or `false`, see [above](#glass-and-caustics) |
 | `ray_tracing_support` | The best mode this computer has: `off`, `denoised` or `dlss`. Read-only, and `nil` until the first frame has been drawn |
 
 A settings menu can use the second to offer only what works. A mode the computer

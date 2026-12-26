@@ -245,6 +245,11 @@ impl StudioEguiTool {
                         ui.close();
                     }
                 }
+                ui.separator();
+                let mut caustics = view.caustics;
+                if ui.checkbox(&mut caustics, "Caustics (experimental)").changed() {
+                    self.command(StudioCommand::SetCausticsView(caustics));
+                }
                 let note = match view.dlss {
                     DlssSupport::Supported => return,
                     DlssSupport::NotBuilt => "This Studio was built without DLSS, see docs/ray-tracing.md.",

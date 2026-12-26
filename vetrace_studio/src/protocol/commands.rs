@@ -27,6 +27,8 @@ pub enum StudioCommand {
     /// Shows the scene ray traced, or with the normal renderer for `None`.
     #[cfg(feature = "raytracing")]
     SetRayTracedView(Option<vetrace_raytracing::RaytracingMode>),
+    #[cfg(feature = "raytracing")]
+    SetCausticsView(bool),
     SpawnLight(LightKind),
     /// Adds an entity with one of `ParticleBundle::PRESETS`.
     SpawnParticles(&'static str),

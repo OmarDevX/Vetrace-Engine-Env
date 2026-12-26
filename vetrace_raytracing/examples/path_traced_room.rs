@@ -8,14 +8,15 @@
 //! - Shift: movement boost; wheel: change flight speed
 //! - R: switch between path tracing and the normal renderer
 //! - V: cycle reference (accumulating), denoised, and raw 1 sample
+//! - C: caustics, the light that glass and polished metal focus
 //! - M: start or stop the moving ball and the tumbling box
 //! - Up / Down: more or fewer samples per frame
 //! - Escape: quit
 //!
 //! `--raster` starts with the normal renderer. `--frames N` quits after N frames
 //! and ignores input, leaving the cursor free. For repeatable measurements, `--moving` starts the ball and box moving,
-//! `--pan` sways the camera, `--denoised` or `--raw` starts in that
-//! view mode, and
+//! `--pan` sways the camera, `--denoised`, `--dlss` or `--raw` starts in that
+//! view mode, `--caustics` starts with those, and
 //! `--immediate` asks for uncapped presentation.
 //! The average frame and pass times are printed on exit.
 
@@ -156,6 +157,7 @@ impl PathTracedRoom {
                 format!("GPU path trace: {}", milliseconds(stats.trace_us)),
                 format!("GPU resolve: {}", milliseconds(stats.resolve_us)),
             ];
+            if stats.photons > 0 { panel.lines.push(format!("Caustics: {} photons", stats.photons)); }
             if stats.dlss_us.is_some() {
                 panel.lines.push(format!("GPU DLSS: {}", milliseconds(stats.dlss_us)));
             }
@@ -168,7 +170,7 @@ impl PathTracedRoom {
         panel.controls = vec![
             "WASD + mouse: fly, Shift: boost".into(),
             "R: path tracing, V: view mode, N: DLSS input".into(),
-            "M: moving objects, Up/Down: samples".into(),
+            "C: caustics, M: moving objects, Up/Down: samples".into(),
             "Esc: quit".into(),
         ];
     }
@@ -206,6 +208,7 @@ impl App for PathTracedRoom {
                 let next = DlssView::ALL.iter().position(|view| *view == settings.dlss_view).map_or(0, |i| i + 1);
                 settings.dlss_view = DlssView::ALL[next % DlssView::ALL.len()];
             }
+            if input.was_key_pressed("C") { settings.caustics = !settings.caustics; }
             if input.was_key_pressed("R") { settings.enabled = !settings.enabled; }
             if input.was_key_pressed("V") {
                 settings.mode = match settings.mode {
@@ -266,6 +269,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .add_plugin(RaytracingPlugin::new(RaytracingSettings {
             enabled: !flag("--raster"),
             samples_per_frame: value("--samples").unwrap_or(1),
+            caustics: flag("--caustics"),
             mode: if flag("--raw") {
                 RaytracingMode::Raw
             } else if flag("--dlss") {

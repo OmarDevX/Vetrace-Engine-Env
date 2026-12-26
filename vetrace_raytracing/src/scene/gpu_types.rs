@@ -11,6 +11,8 @@ pub(crate) const FLAG_ALPHA_MASK: u32 = 8;
 pub(crate) const FLAG_ALPHA_BLEND: u32 = 16;
 pub(crate) const FLAG_BILLBOARD: u32 = 32;
 pub(crate) const FLAG_TINTED_GLOW: u32 = 64;
+/// Photons carry the light that it bends or mirrors.
+pub(crate) const FLAG_CAUSTIC: u32 = 128;
 
 pub(crate) const LIGHT_DIRECTIONAL: u32 = 0;
 pub(crate) const LIGHT_POINT: u32 = 1;
@@ -43,7 +45,11 @@ pub(crate) struct GpuGlobals {
     pub previous_view_proj: [[f32; 4]; 4],
     pub jitter: [f32; 2],
     pub fixed_jitter: u32,
-    pub _pad: u32,
+    pub beam_count: u32,
+    pub caustic_cell_angle: f32,
+    pub caustic_cell_size: f32,
+    pub caustic_kept: f32,
+    pub caustic_scale: f32,
 }
 
 #[repr(C)]
@@ -103,6 +109,22 @@ pub(crate) struct GpuLight {
     pub cos_outer: f32,
     pub casts_shadows: u32,
     pub _pad: [f32; 2],
+}
+
+/// `Beam` in `caustics.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct GpuBeam {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub light: u32,
+    pub instance: u32,
+    pub first_photon: u32,
+    pub photons: u32,
+    pub first_triangle: u32,
+    pub last_triangle: u32,
+    pub cdf_from: f32,
+    pub cdf_to: f32,
 }
 
 #[repr(C)]
@@ -182,7 +204,8 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes_match_wgsl() {
-        assert_eq!(size_of::<GpuGlobals>(), 384);
+        assert_eq!(size_of::<GpuGlobals>(), 400);
+        assert_eq!(size_of::<GpuBeam>(), 48);
         assert_eq!(size_of::<GpuMotion>(), 64);
         assert_eq!(size_of::<GpuInstance>(), 96);
         assert_eq!(size_of::<GpuVertex>(), 32);

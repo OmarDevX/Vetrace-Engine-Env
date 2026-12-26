@@ -184,7 +184,7 @@ pub(crate) fn apply_project_render_settings(
     apply_shadow_quality(&mut settings, rendering.shadow_quality);
     engine.insert_resource(settings);
     #[cfg(feature = "raytracing")]
-    apply_ray_tracing(engine, rendering.ray_tracing, mode);
+    apply_ray_tracing(engine, rendering.ray_tracing, rendering.caustics, mode);
 
     let mut post_processing = engine
         .get_resource::<PostProcessing>()
@@ -223,7 +223,7 @@ fn map_gi_mode(mode: GiMode) -> GlobalIlluminationMode {
 
 /// Editors choose their own view, and start with the normal renderer.
 #[cfg(feature = "raytracing")]
-fn apply_ray_tracing(engine: &mut Engine, ray_tracing: RayTracing, mode: RuntimeMode) {
+fn apply_ray_tracing(engine: &mut Engine, ray_tracing: RayTracing, caustics: bool, mode: RuntimeMode) {
     use vetrace_raytracing::{RaytracingMode, RaytracingSettings};
     let existing = engine.get_resource::<RaytracingSettings>().cloned();
     if mode == RuntimeMode::EditorPreview && existing.is_some() { return; }
@@ -234,6 +234,7 @@ fn apply_ray_tracing(engine: &mut Engine, ray_tracing: RayTracing, mode: Runtime
         RayTracing::Denoised => Some(RaytracingMode::Denoised),
         RayTracing::Dlss => Some(RaytracingMode::Dlss),
     });
+    settings.caustics = caustics;
     engine.insert_resource(settings);
 }
 
@@ -310,11 +311,11 @@ mod tests {
     fn editors_choose_their_own_ray_traced_view() {
         use vetrace_raytracing::{RaytracingMode, RaytracingSettings};
         let mut engine = Engine::new();
-        apply_ray_tracing(&mut engine, RayTracing::Denoised, RuntimeMode::EditorPreview);
+        apply_ray_tracing(&mut engine, RayTracing::Denoised, false, RuntimeMode::EditorPreview);
         let view = engine.get_resource_mut::<RaytracingSettings>().unwrap();
         assert_eq!(view.active_mode(), None);
         view.set_active_mode(Some(RaytracingMode::Dlss));
-        apply_ray_tracing(&mut engine, RayTracing::Denoised, RuntimeMode::EditorPreview);
+        apply_ray_tracing(&mut engine, RayTracing::Denoised, false, RuntimeMode::EditorPreview);
         assert_eq!(engine.get_resource::<RaytracingSettings>().unwrap().active_mode(), Some(RaytracingMode::Dlss));
     }
 }

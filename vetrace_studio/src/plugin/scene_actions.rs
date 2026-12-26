@@ -118,8 +118,10 @@ impl StudioPlugin {
         {
             use vetrace_raytracing::{RaytracingSettings, RaytracingStats, RaytracingStatus};
             let stats = engine.get_resource::<RaytracingStats>().copied().unwrap_or_default();
+            let settings = engine.get_resource::<RaytracingSettings>();
             snapshot.ray_tracing = crate::protocol::RayTracingView {
-                mode: engine.get_resource::<RaytracingSettings>().and_then(RaytracingSettings::active_mode),
+                mode: settings.and_then(RaytracingSettings::active_mode),
+                caustics: settings.is_some_and(|settings| settings.caustics),
                 supported: matches!(stats.status, RaytracingStatus::Disabled | RaytracingStatus::Active),
                 dlss: stats.dlss,
             };

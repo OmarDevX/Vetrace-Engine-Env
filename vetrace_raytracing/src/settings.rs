@@ -101,6 +101,13 @@ pub struct RaytracingSettings {
     pub light_radius: f32,
     /// Trace shadows even for lights whose `shadow_mode` is `None`.
     pub force_light_shadows: bool,
+    /// Experimental: also follow light from lamps and the sun through glass and off
+    /// polished metal, for the bright patterns (caustics) that it makes. Costs more
+    /// the more `photons` there are.
+    pub caustics: bool,
+    /// How many rays of light [`Self::caustics`] sends each frame. More are smoother
+    /// and sharper.
+    pub photons: u32,
 }
 
 impl Default for RaytracingSettings {
@@ -117,6 +124,8 @@ impl Default for RaytracingSettings {
             sun_angular_radius: 0.005,
             light_radius: 0.05,
             force_light_shadows: false,
+            caustics: false,
+            photons: 262_144,
         }
     }
 }
@@ -166,6 +175,8 @@ pub struct RaytracingStats {
     pub triangles: u64,
     pub emissive_triangles: u32,
     pub lights: u32,
+    /// Rays of light sent this frame for caustics.
+    pub photons: u32,
     pub textures: u32,
     /// Traced image size in pixels.
     pub size: (u32, u32),

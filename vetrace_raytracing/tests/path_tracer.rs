@@ -276,6 +276,124 @@ fn sunlight_matches_the_reflectance_formula() {
     }
 }
 
+fn solid_glass(color: Vec3) -> Material {
+    Material { base_color: color, is_glass: true, roughness: 0.0, ior: 1.5, ..Material::default() }
+}
+
+/// Light on a white floor seen from above, in units of what falls there without
+/// anything in the way.
+fn light_on_floor(harness: &mut Harness, settings: &RaytracingSettings, light: impl Fn(&mut Scene), object: Option<(PrimitiveShape, Vec3, Vec3, Material)>, look_at: Vec3, fov: f32) -> Vec<Vec3> {
+    let mut render = |object: Option<(PrimitiveShape, Vec3, Vec3, Material)>| {
+        let mut scene = Scene::new(0.0, look_at + Vec3::Y * 5.0, look_at, fov);
+        scene.add(PrimitiveShape::Plane, Vec3::new(40.0, 0.0, 40.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        light(&mut scene);
+        if let Some((shape, size, position, material)) = object { scene.add(shape, size, position, Quat::IDENTITY, material); }
+        harness.render(&scene, settings, 48, 256)
+    };
+    let open = render(None);
+    render(object).iter().zip(&open).map(|(lit, open)| *lit / open.max(Vec3::splat(1.0e-6))).collect()
+}
+
+#[test]
+fn photons_carry_light_through_flat_glass_unchanged() {
+    let Some(mut harness) = Harness::new() else { return };
+    let settings = RaytracingSettings { caustics: true, ..exact(1) };
+    // The camera looks past the slab, which the light crosses at an angle.
+    let slanted = Vec3::new(1.0, -1.0, 0.0).normalize();
+    let slab = |color| Some((PrimitiveShape::Cube, Vec3::new(3.0, 0.4, 3.0), Vec3::new(-3.0, 2.8, 0.0), solid_glass(color)));
+    let seen = Vec3::new(-0.1, 0.0, 0.0);
+    // Both faces reflect 5.0% at this angle, and light goes back and forth inside.
+    let passes = |light: Vec3| light * (1.0 - 0.0502) / (1.0 + 0.0502);
+    for color in [Vec3::ONE, Vec3::new(0.9, 0.4, 0.1)] {
+        let lit = light_on_floor(&mut harness, &settings, |scene| scene.sun(slanted, 3.0), slab(color), seen, 3.0);
+        let average = lit.iter().copied().sum::<Vec3>() / lit.len() as f32;
+        let expected = passes(color);
+        for channel in 0..3 { assert_close(average[channel], expected[channel], 0.06, "light through colored glass"); }
+    }
+}
+
+#[test]
+fn a_glass_ball_gathers_light_into_a_bright_spot() {
+    let Some(mut harness) = Harness::new() else { return };
+    let ball = || Some((PrimitiveShape::Sphere, Vec3::splat(1.0), Vec3::new(-2.0, 0.8, 0.0), solid_glass(Vec3::ONE)));
+    let lamp = Vec3::new(-6.0, 4.8, 0.0);
+    // Straight on from the lamp through the ball to the floor.
+    let spot = Vec3::new(-1.2, 0.0, 0.0);
+    let lights: [(&str, Box<dyn Fn(&mut Scene)>); 3] = [
+        ("sun", Box::new(|scene| scene.sun(Vec3::new(1.0, -1.0, 0.0), 3.0))),
+        ("point light", Box::new(move |scene| {
+            let light = PointLight { intensity: 60.0, shadow_mode: ShadowMode::Soft, ..PointLight::default() };
+            scene.engine.spawn_actor("lamp").with(Transform { translation: lamp, ..Transform::default() }).with(light).build();
+        })),
+        ("spot light", Box::new(move |scene| {
+            let light = SpotLight { direction: Vec3::new(1.0, -1.0, 0.0), intensity: 60.0, inner_cone_angle: 0.3, outer_cone_angle: 0.31, shadow_mode: ShadowMode::Soft, ..SpotLight::default() };
+            scene.engine.spawn_actor("lamp").with(Transform { translation: lamp, ..Transform::default() }).with(light).build();
+        })),
+    ];
+    for (name, light) in lights {
+        let brightest = |lit: Vec<Vec3>| lit.iter().map(|light| light.x).fold(0.0, f32::max);
+        let without = brightest(light_on_floor(&mut harness, &exact(1), &*light, ball(), spot, 14.0));
+        assert!(without < 1.05, "{name} without photons: {without}");
+
+        let settings = RaytracingSettings { caustics: true, ..exact(1) };
+        let lit = light_on_floor(&mut harness, &settings, &*light, ball(), spot, 14.0);
+        // Its light doesn't come from nowhere, but from the shadow around it. Some
+        // leaves the picture.
+        let total = lit.iter().map(|light| light.x).sum::<f32>() / lit.len() as f32;
+        assert!((0.5..1.0).contains(&total), "{name}: the floor has {total} of its light");
+        let (spot, shadow) = (brightest(lit.clone()), lit.iter().map(|light| light.x).fold(f32::MAX, f32::min));
+        assert!(spot > 3.0, "{name}: the brightest point has {spot}");
+        assert!(shadow < 0.3, "{name}: the darkest point has {shadow}");
+    }
+}
+
+#[test]
+fn photons_from_a_glowing_panel_match_brute_force() {
+    let Some(mut harness) = Harness::new() else { return };
+    let render = |harness: &mut Harness, cells: u32, settings: &RaytracingSettings, samples: u32| {
+        // Seen from the side, at the spot below the ball.
+        let mut scene = Scene::new(0.0, Vec3::new(3.0, 1.6, 0.0), Vec3::new(0.15, 0.0, 0.0), 16.0);
+        scene.add(PrimitiveShape::Plane, Vec3::new(10.0, 0.0, 10.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        scene.add(PrimitiveShape::Sphere, Vec3::splat(1.0), Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, solid_glass(Vec3::new(1.0, 0.6, 0.3)));
+        let point = |x: u32, z: u32| Vec3::new(x as f32 / cells as f32 - 0.5, 0.0, z as f32 / cells as f32 - 0.5) * 2.0;
+        let mut corners = Vec::new();
+        for (x, z) in (0..cells).flat_map(|x| (0..cells).map(move |z| (x, z))) {
+            let [a, b, c, d] = [point(x, z), point(x + 1, z), point(x + 1, z + 1), point(x, z + 1)];
+            corners.extend([a, b, c, a, c, d]);
+        }
+        let vertices = corners.iter().map(|corner| MeshVertex { position: *corner, normal: Vec3::NEG_Y, ..MeshVertex::default() }).collect();
+        let panel = MeshAsset { name: "panel".into(), vertices, indices: (0..corners.len() as u32).collect(), ..MeshAsset::default() };
+        let mesh = scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_mesh(panel);
+        scene.engine
+            .spawn_actor("panel")
+            .with(Transform { translation: Vec3::new(0.0, 4.0, 0.0), ..Transform::default() })
+            .bundle(RenderBundle {
+                shape: Shape::default(),
+                material: Material { base_color: Vec3::ZERO, emissive: Vec3::splat(6.0), ..Material::default() },
+                renderable: Renderable { visible: true, mesh: Some(mesh), ..Renderable::default() },
+            })
+            .build();
+        let pixels = harness.render(&scene, settings, 24, samples);
+        // In blocks of 4 by 4, to have less noise.
+        let block = |index: u32| {
+            let (x, y) = (index % 6 * 4, index / 6 * 4);
+            (0..16).map(|i| pixels[((y + i / 4) * 24 + x + i % 4) as usize]).sum::<Vec3>() / 16.0
+        };
+        (0..36).map(block).collect::<Vec<Vec3>>()
+    };
+    // Too many triangles to aim at, so only paths that hit them by chance count.
+    let expected = render(&mut harness, 96, &exact(6), 24_000);
+    let photons = render(&mut harness, 1, &RaytracingSettings { caustics: true, ..exact(6) }, 640);
+    let without = render(&mut harness, 1, &exact(6), 640);
+    let difference = |blocks: &[Vec3]| {
+        let sum: f32 = blocks.iter().zip(&expected).map(|(block, expected)| (*block - *expected).length() / expected.length()).sum();
+        sum / blocks.len() as f32
+    };
+    let (photons, without) = (difference(&photons), difference(&without));
+    assert!(photons < 0.05, "photons are {photons} off");
+    assert!(without > 0.3, "and the picture has nothing to show, as without them it is only {without} off");
+}
+
 #[test]
 fn the_sun_of_a_sky_is_seen_but_lights_nothing_twice() {
     let Some(mut harness) = Harness::new() else { return };

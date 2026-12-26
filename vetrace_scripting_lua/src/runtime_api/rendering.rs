@@ -4,6 +4,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     let rendering = lua.create_table()?;
     rendering.set("get", lua.create_function(|lua, key: String| {
         with_context(|engine, _, _, _, _, _| {
+            if key == "caustics" { return Ok(Value::Boolean(caustics(engine))); }
             if RAY_TRACING_KEYS.contains(&key.as_str()) {
                 return ray_tracing_to_lua(engine, &key).map(|name| lua.create_string(name)).transpose()
                     .map(|name| name.map_or(Value::Nil, Value::String));
@@ -27,6 +28,10 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     rendering.set("set", lua.create_function(|_, (key, value): (String, Value)| {
         with_context(|engine, _, _, _, _, _| {
             if key == "ray_tracing" { return set_ray_tracing(engine, &expect_string(value, &key)?); }
+            if key == "caustics" {
+                set_caustics(engine, expect_bool(value, &key)?);
+                return Ok(());
+            }
             if POST_KEYS.contains(&key.as_str()) {
                 if engine.get_resource::<PostProcessing>().is_none() {
                     engine.insert_resource(PostProcessing::default());
@@ -100,6 +105,16 @@ fn set_ray_tracing(engine: &mut vetrace_core::Engine, mode: &str) -> mlua::Resul
     settings.set_active_mode(mode);
     engine.insert_resource(settings);
     Ok(())
+}
+
+#[cfg(feature = "raytracing")]
+fn caustics(engine: &vetrace_core::Engine) -> bool {
+    engine.get_resource::<vetrace_raytracing::RaytracingSettings>().is_some_and(|settings| settings.caustics)
+}
+
+#[cfg(feature = "raytracing")]
+fn set_caustics(engine: &mut vetrace_core::Engine, on: bool) {
+    if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() { settings.caustics = on; }
 }
 
 /// Builds without ray tracing say so, and leave it off when asked.
@@ -441,3 +456,9 @@ mod tests {
         assert!(OUTLINE_KEYS.iter().all(|key| !matches!(outline_setting_to_lua(&outlines, key), Value::Nil)));
     }
 }
+
+#[cfg(not(feature = "raytracing"))]
+fn caustics(_: &vetrace_core::Engine) -> bool { false }
+
+#[cfg(not(feature = "raytracing"))]
+fn set_caustics(_: &mut vetrace_core::Engine, _: bool) {}
