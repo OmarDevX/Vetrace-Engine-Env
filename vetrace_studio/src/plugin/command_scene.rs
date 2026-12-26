@@ -40,6 +40,8 @@ impl StudioPlugin {
                 ) {
                     Ok(()) => {
                         self.reset_scene_history(engine);
+                        // The scene file still holds the older version.
+                        self.saved_fingerprint.clear();
                         self.mark_scene_changed("Recovered unsaved scene");
                         for message in self.scripts.restore_recovery_scripts(&self.project, &bundle.scripts) {
                             self.log(message);
