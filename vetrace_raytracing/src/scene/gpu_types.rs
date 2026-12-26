@@ -53,7 +53,9 @@ pub(crate) struct GpuGlobals {
     pub first_pixel: [u32; 2],
     pub end_pixel: [u32; 2],
     pub pixel_angle: f32,
-    pub _pad: [f32; 3],
+    pub light_cell_angle: f32,
+    pub light_kept: f32,
+    pub _pad: f32,
 }
 
 #[repr(C)]

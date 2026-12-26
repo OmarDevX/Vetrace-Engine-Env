@@ -9,6 +9,7 @@
 //! - R: switch between path tracing and the normal renderer
 //! - V: cycle reference (accumulating), denoised, and raw 1 sample
 //! - C: caustics, the light that glass and polished metal focus
+//! - L: remember bounced light between frames
 //! - M: start or stop the moving ball and the tumbling box
 //! - Up / Down: more or fewer samples per frame
 //! - Escape: quit
@@ -16,7 +17,7 @@
 //! `--raster` starts with the normal renderer. `--frames N` quits after N frames
 //! and ignores input, leaving the cursor free. For repeatable measurements, `--moving` starts the ball and box moving,
 //! `--pan` sways the camera, `--denoised`, `--dlss` or `--raw` starts in that
-//! view mode, `--caustics` starts with those, and
+//! view mode, `--caustics` and `--light-cache` start with those, and
 //! `--immediate` asks for uncapped presentation.
 //! The average frame and pass times are printed on exit.
 
@@ -170,7 +171,7 @@ impl PathTracedRoom {
         panel.controls = vec![
             "WASD + mouse: fly, Shift: boost".into(),
             "R: path tracing, V: view mode, N: DLSS input".into(),
-            "C: caustics, M: moving objects, Up/Down: samples".into(),
+            "C: caustics, L: light cache, M: moving objects, Up/Down: samples".into(),
             "Esc: quit".into(),
         ];
     }
@@ -209,6 +210,7 @@ impl App for PathTracedRoom {
                 settings.dlss_view = DlssView::ALL[next % DlssView::ALL.len()];
             }
             if input.was_key_pressed("C") { settings.caustics = !settings.caustics; }
+            if input.was_key_pressed("L") { settings.light_cache = !settings.light_cache; }
             if input.was_key_pressed("R") { settings.enabled = !settings.enabled; }
             if input.was_key_pressed("V") {
                 settings.mode = match settings.mode {
@@ -270,6 +272,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             enabled: !flag("--raster"),
             samples_per_frame: value("--samples").unwrap_or(1),
             caustics: flag("--caustics"),
+            light_cache: flag("--light-cache"),
             mode: if flag("--raw") {
                 RaytracingMode::Raw
             } else if flag("--dlss") {

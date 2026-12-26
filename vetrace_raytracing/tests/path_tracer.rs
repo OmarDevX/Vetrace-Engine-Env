@@ -958,6 +958,72 @@ fn a_light_switching_off_fades_quickly() {
     assert_eq!(mean(&harness.render(&scene, &denoised(1), 32, 1)), 0.0);
 }
 
+/// A closed room with a lamp, in which light bounces many times.
+fn closed_room() -> Scene {
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 1.5, 1.9), Vec3::new(0.0, 1.2, 0.0), 80.0);
+    let walls = [
+        (Vec3::new(4.0, 0.2, 4.0), Vec3::new(0.0, -0.1, 0.0)),
+        (Vec3::new(4.0, 0.2, 4.0), Vec3::new(0.0, 3.1, 0.0)),
+        (Vec3::new(4.0, 3.0, 0.2), Vec3::new(0.0, 1.5, -2.1)),
+        (Vec3::new(4.0, 3.0, 0.2), Vec3::new(0.0, 1.5, 2.1)),
+        (Vec3::new(0.2, 3.0, 4.0), Vec3::new(-2.1, 1.5, 0.0)),
+        (Vec3::new(0.2, 3.0, 4.0), Vec3::new(2.1, 1.5, 0.0)),
+    ];
+    for (size, position) in walls { scene.add(PrimitiveShape::Cube, size, position, Quat::IDENTITY, matte(0.7)); }
+    scene.add(PrimitiveShape::Cube, Vec3::splat(0.8), Vec3::new(-0.8, 0.4, -0.8), Quat::IDENTITY, matte(0.7));
+    let lamp = Material { base_color: Vec3::ZERO, emissive: Vec3::splat(5.0), ..Material::default() };
+    scene.add(PrimitiveShape::Cube, Vec3::new(1.0, 0.1, 1.0), Vec3::new(0.0, 2.95, 0.0), Quat::IDENTITY, lamp);
+    scene
+}
+
+#[test]
+fn remembered_light_is_as_bright_as_followed_light() {
+    let Some(mut harness) = Harness::new() else { return };
+    let scene = closed_room();
+    let size = 96;
+    let reference = harness.render(&scene, &exact(16), size, 512);
+    // What DLSS is given has no filter that hides mistakes.
+    harness.tracer.set_upscaling(Some((size, size)));
+    let mut average = |light_cache| {
+        let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache, ..exact(4) };
+        for _ in 0..60 { harness.render(&scene, &settings, size, 1); }
+        let mut sum = vec![Vec3::ZERO; (size * size) as usize];
+        for _ in 0..60 {
+            for (sum, pixel) in sum.iter_mut().zip(harness.render(&scene, &settings, size, 1)) { *sum += pixel / 60.0; }
+        }
+        sum
+    };
+    // Four bounces miss some of the light. Remembered light has kept bouncing.
+    assert!(mean(&average(false)) < 0.9 * mean(&reference));
+    let remembered = average(true);
+    assert_close(mean(&remembered), mean(&reference), 0.03, "the room");
+    let tiles = |pixels: &[Vec3]| -> Vec<f32> {
+        (0..36).map(|tile| {
+            let (left, top) = (tile % 6 * 16, tile / 6 * 16);
+            (0..256).map(|i| pixels[((top + i / 16) * size + left + i % 16) as usize].element_mean()).sum::<f32>() / 256.0
+        }).collect()
+    };
+    for (tile, (shown, truth)) in tiles(&remembered).iter().zip(tiles(&reference)).enumerate() {
+        assert_close(*shown, truth, 0.12, &format!("tile {tile}"));
+    }
+}
+
+#[test]
+fn remembered_light_goes_out_with_its_lamp() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = closed_room();
+    let size = 64;
+    harness.tracer.set_upscaling(Some((size, size)));
+    let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache: true, ..exact(3) };
+    let mut lit = Vec::new();
+    for _ in 0..40 { lit = harness.render(&scene, &settings, size, 1); }
+    let materials = scene.engine.raw_world().query::<Material>().into_iter().map(|(entity, _)| entity).collect::<Vec<_>>();
+    for entity in materials { scene.engine.raw_world_mut().get_mut::<Material>(entity).unwrap().emissive = Vec3::ZERO; }
+    let mut dark = Vec::new();
+    for _ in 0..4 { dark = harness.render(&scene, &settings, size, 1); }
+    assert!(mean(&dark) < 0.02 * mean(&lit), "{} of {} left", mean(&dark), mean(&lit));
+}
+
 #[test]
 fn the_reference_is_unaffected_by_denoising_before_it() {
     let Some(mut harness) = Harness::new() else { return };

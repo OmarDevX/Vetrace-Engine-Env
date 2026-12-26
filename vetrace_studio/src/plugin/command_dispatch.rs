@@ -28,7 +28,8 @@ impl StudioCommand {
             | StudioCommand::ApplyParticlePreset { .. }
             | StudioCommand::DeleteSelected => CommandDomain::Entity,
             #[cfg(feature = "raytracing")]
-            StudioCommand::SetRayTracedView(..) | StudioCommand::SetCausticsView(..) => CommandDomain::Entity,
+            StudioCommand::SetRayTracedView(..) | StudioCommand::SetCausticsView(..)
+            | StudioCommand::SetLightCacheView(..) => CommandDomain::Entity,
             #[cfg(feature = "render_2d")]
             StudioCommand::SpawnSprite2D
             | StudioCommand::SpawnSprite2DFromAsset { .. }

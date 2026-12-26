@@ -102,6 +102,12 @@ pub struct RaytracingSettings {
     pub light_radius: f32,
     /// Trace shadows even for lights whose `shadow_mode` is `None`.
     pub force_light_shadows: bool,
+    /// Remember the light that falls on surfaces from frame to frame, instead of
+    /// following every path to its end. That is faster, and finds light that bounces
+    /// more than `max_bounces` times. In return, bounced light takes a moment to follow
+    /// lights that change. Only for modes that show motion: [`RaytracingMode::Reference`]
+    /// stays exact.
+    pub light_cache: bool,
     /// Experimental: also follow light from lamps and the sun through glass and off
     /// polished metal, for the bright patterns (caustics) that it makes. Costs more
     /// the more `photons` there are.
@@ -125,6 +131,7 @@ impl Default for RaytracingSettings {
             sun_angular_radius: 0.005,
             light_radius: 0.05,
             force_light_shadows: false,
+            light_cache: false,
             caustics: false,
             photons: 262_144,
         }

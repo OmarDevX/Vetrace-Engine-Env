@@ -15,6 +15,8 @@ override SPLIT_SIGNALS: bool = false;
 override DENOISING: bool = false;
 // Set when photons bring the light that glass and mirrors focus.
 override CAUSTICS: bool = false;
+// Set to look bounced light up, and to remember it.
+override LIGHT_CACHE: bool = false;
 
 const PI: f32 = 3.14159265359;
 const T_MAX: f32 = 1.0e9;
@@ -86,6 +88,10 @@ struct Globals {
     // Width of what a pixel shows at a distance of 1. With 0, what the camera sees has
     // its full textures.
     pixel_angle: f32,
+    // Width of the cells that remember light, at a distance of 1.
+    light_cell_angle: f32,
+    // Share of it that they keep each frame.
+    light_kept: f32,
 };
 
 // Where each TLAS instance was in the previous frame.
@@ -954,6 +960,12 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     var emission = vec3<f32>(0.0);
     var specular_distance = 0.0;
     var mover = 0.0;
+    // A cell that this path tells about the light on it, which part of what is found
+    // from there on falls on it, and the sum of that.
+    var teaching = false;
+    var taught_place = vec2<u32>(0u);
+    var taught_share = vec3<f32>(0.0);
+    var taught = vec3<f32>(0.0);
     met_mover = false;
     cone_width = 0.0;
     cone_angle = globals.pixel_angle;
@@ -974,6 +986,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             if (specular_bounce && !sampled_through_glass) { seen += sun_disc(ray.direction); }
             let sky = clamp_radiance(throughput * seen, bounce);
             radiance += sky;
+            taught += taught_share * seen;
             if (SPLIT_SIGNALS) {
                 diffuse += sky * diffuse_share;
                 if (bounce == 0u) { emission += sky; }
@@ -999,9 +1012,36 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             }
             let emitted = clamp_radiance(throughput * surface.emissive * weight, bounce);
             radiance += emitted;
+            taught += taught_share * surface.emissive * weight;
             if (SPLIT_SIGNALS) {
                 diffuse += emitted * diffuse_share;
                 if (bounce == 0u) { emission += emitted; }
+            }
+        }
+        if (LIGHT_CACHE && bounce > 0u && (surface.flags & FLAG_GLASS) == 0u) {
+            let level = light_level(surface.position);
+            // Not where one could make out the cells.
+            if (4.0 * cone_width > exp2(level)) {
+                let place = light_place(surface.position, surface.geometric_normal, level);
+                let known = known_light(surface, level, place);
+                let reflectance = rough_reflectance(surface);
+                if (known.w >= ENOUGH_SAMPLES) {
+                    let found = clamp_radiance(throughput * reflectance * known.rgb, bounce);
+                    radiance += found;
+                    if (SPLIT_SIGNALS) { diffuse += found * diffuse_share; }
+                    taught += taught_share * reflectance * known.rgb;
+                    if (teaching || !cell_wants_more(known.w)) { break; }
+                    throughput = vec3<f32>(0.0);
+                }
+                if (!teaching && bounce < globals.max_bounces) {
+                    teaching = true;
+                    taught_place = place;
+                    taught_share = vec3<f32>(1.0);
+                    throughput *= reflectance;
+                    surface.base_color = vec3<f32>(1.0);
+                    surface.metallic = 0.0;
+                    surface.alpha = 1.0;
+                }
             }
         }
         if (bounce == globals.max_bounces) { break; }
@@ -1015,6 +1055,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             let glass = sample_glass(surface, v, half);
             if (half != SPLIT_NONE) { branch_weight = max(max_component(glass.weight), 1.0e-3); }
             throughput *= glass.weight;
+            taught_share *= glass.weight;
             sampled_through_glass = sampled_through_glass && glass.transmitted;
             specular_bounce = true;
             let side = select(1.0, -1.0, glass.transmitted);
@@ -1024,6 +1065,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             let light = direct_light(surface, v, bounce == 0u);
             let direct = clamp_radiance(throughput * light.value, bounce);
             radiance += direct;
+            taught += taught_share * light.value;
             if (SPLIT_SIGNALS && bounce == 0u) {
                 albedo = surface.base_color * (1.0 - surface.metallic);
                 diffuse += throughput * light.diffuse;
@@ -1034,8 +1076,10 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             }
             if (CAUSTICS && surface.metallic < 1.0) {
                 let shade = surface.base_color * (1.0 - surface.metallic) * 0.96 / PI;
-                let focused = clamp_radiance(throughput * shade * caustic_light(surface, bounce == 0u), bounce);
+                let caustics = shade * caustic_light(surface, bounce == 0u);
+                let focused = clamp_radiance(throughput * caustics, bounce);
                 radiance += focused;
+                taught += taught_share * caustics;
                 if (SPLIT_SIGNALS) { diffuse += focused * select(diffuse_share, vec3<f32>(1.0), bounce == 0u); }
             }
 
@@ -1043,6 +1087,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             let bsdf = evaluate_bsdf(surface, v, l);
             if (bsdf.pdf <= 0.0) { break; }
             throughput *= bsdf.value / bsdf.pdf;
+            taught_share *= bsdf.value / bsdf.pdf;
             if (SPLIT_SIGNALS && bounce == 0u) { diffuse_share = bsdf.diffuse / max(bsdf.value, vec3<f32>(1.0e-20)); }
             bsdf_pdf = bsdf.pdf;
             specular_bounce = false;
@@ -1057,12 +1102,14 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         if (bounce >= 2u) {
             // Judged without the split's share, or the weak half would nearly
             // always be cut off and then return as a sparkle.
-            let survive = clamp(max_component(throughput) / branch_weight, 0.05, 0.95);
+            let survive = clamp(max(max_component(throughput) / branch_weight, max_component(taught_share)), 0.05, 0.95);
             if (random() >= survive) { break; }
             throughput /= survive;
+            taught_share /= survive;
         }
-        if (max_component(throughput) <= 0.0) { break; }
+        if (max(max_component(throughput), max_component(taught_share)) <= 0.0) { break; }
     }
+    if (LIGHT_CACHE && teaching) { teach_cell(taught_place, clamp_radiance(taught, 1u)); }
 
     let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
     return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, first_distance, did_split);

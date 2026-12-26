@@ -12,6 +12,7 @@ pub(crate) struct Pipelines {
     /// Built on first use.
     trace: HashMap<TraceKind, wgpu::ComputePipeline>,
     photons: Option<PhotonPipelines>,
+    fade_light: Option<wgpu::ComputePipeline>,
     scene_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
@@ -31,6 +32,8 @@ pub(crate) struct TraceKind {
     pub denoising: bool,
     /// Looks up the light that photons brought.
     pub caustics: bool,
+    /// Looks up and remembers bounced light.
+    pub light_cache: bool,
 }
 
 pub(crate) struct PhotonPipelines {
@@ -54,6 +57,7 @@ impl Pipelines {
                 concat!(
                     include_str!("shaders/path_trace.wgsl"),
                     include_str!("shaders/caustics.wgsl"),
+                    include_str!("shaders/light_cache.wgsl"),
                     include_str!("shaders/fog.wgsl"),
                 )
                 .into(),
@@ -69,6 +73,7 @@ impl Pipelines {
             trace_layout: layout,
             trace: HashMap::new(),
             photons: None,
+            fade_light: None,
             scene_layout,
             texture_layout,
             resolve_layout: resolve_layout(device),
@@ -109,6 +114,7 @@ impl Pipelines {
                 ("SPLIT_SIGNALS", f64::from(u8::from(kind.split))),
                 ("DENOISING", f64::from(u8::from(kind.denoising))),
                 ("CAUSTICS", f64::from(u8::from(kind.caustics))),
+                ("LIGHT_CACHE", f64::from(u8::from(kind.light_cache))),
             ])
         });
         if kind.caustics {
@@ -117,10 +123,12 @@ impl Pipelines {
                 trace: pipeline("trace_photons", &[]),
             });
         }
+        if kind.light_cache { self.fade_light.get_or_insert_with(|| pipeline("fade_light", &[])); }
     }
 
     pub(crate) fn trace(&self, kind: TraceKind) -> Option<&wgpu::ComputePipeline> { self.trace.get(&kind) }
     pub(crate) fn photons(&self) -> Option<&PhotonPipelines> { self.photons.as_ref() }
+    pub(crate) fn fade_light(&self) -> Option<&wgpu::ComputePipeline> { self.fade_light.as_ref() }
 
     pub(crate) fn bind_scene(&self, device: &wgpu::Device, sources: SceneBindingSources<'_>) -> SceneBindings {
         let [primary, secondary] = sources.environment;
@@ -138,6 +146,7 @@ impl Pipelines {
             (14, sources.signals),
             (15, sources.caustic_cells),
             (16, sources.beams),
+            (17, sources.light_cells),
         ]
         .into_iter()
         .map(|(binding, buffer)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })
@@ -230,6 +239,7 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             buffer_entry(14, stage, write),
             buffer_entry(15, stage, write),
             buffer_entry(16, stage, read),
+            buffer_entry(17, stage, write),
             cube(9),
             cube(10),
             wgpu::BindGroupLayoutEntry {

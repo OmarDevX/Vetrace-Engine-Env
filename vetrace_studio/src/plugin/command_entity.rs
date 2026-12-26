@@ -109,6 +109,12 @@ impl StudioPlugin {
                     settings.caustics = shown;
                 }
             }
+            #[cfg(feature = "raytracing")]
+            StudioCommand::SetLightCacheView(on) => {
+                if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
+                    settings.light_cache = on;
+                }
+            }
             StudioCommand::SpawnLight(kind) => {
                 let actor = crate::lights::spawn_light(engine, kind);
                 vetrace_editor::select_editor_entity(engine, Some(actor.entity()));
