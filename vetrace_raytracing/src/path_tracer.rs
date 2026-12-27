@@ -4,6 +4,7 @@ use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
 use crate::caustics::{CausticView, Caustics};
+use crate::light_cache::{self, LightCache};
 use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
 use crate::pipelines::{Pipelines, SceneBindings, TraceKind};
 use crate::scene::*;
@@ -111,6 +112,7 @@ pub struct PathTracer {
     frame_number: u32,
     lighting: Lighting,
     caustics: Caustics,
+    light_cache: LightCache,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -301,6 +303,7 @@ impl PathTracer {
             frame_number: 0,
             lighting: Lighting::default(),
             caustics: Caustics::new(device),
+            light_cache: LightCache::new(device),
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -404,6 +407,7 @@ impl PathTracer {
                 signals: &self.image.signals,
                 caustic_cells: self.caustics.cells(),
                 beams: self.caustics.beams(),
+                light_cells: self.light_cache.cells(),
                 environment: self.environment.views(),
                 environment_sampler: &self.environment.sampler,
                 textures: &self.bound_textures,
@@ -545,6 +549,8 @@ impl PathTracer {
         let environment = frame.environment.as_ref();
         let (fog, fog_sun_direction, fog_sun_color) = fog_terms(frame);
         let sun = environment.and_then(|environment| environment.sun).filter(|_| environment.is_some_and(|e| e.draw_sky));
+        let [_, _, up] = screen_rays(view_projection, frame.camera.position);
+        let screen_angle = 2.0 * up.length();
         let mut globals = GpuGlobals {
             inverse_view_proj: view_projection.inverse().to_cols_array_2d(),
             view_proj: view_projection.to_cols_array_2d(),
@@ -578,10 +584,11 @@ impl PathTracer {
             first_pixel: self.traced_area.0,
             end_pixel: self.traced_area.1,
             pixel_angle: 0.0,
-            _pad: [0.0; 3],
+            // Small pictures have too few rays to fill small cells.
+            light_cell_angle: screen_angle / (size.1 as f32 / 8.0).clamp(8.0, 64.0),
+            light_kept: light_cache::kept(self.lighting.changed, self.lighting.change),
+            _pad: 0.0,
         };
-        let [_, _, up] = screen_rays(view_projection, frame.camera.position);
-        let screen_angle = 2.0 * up.length();
         self.plan_caustics(settings, screen_angle / size.1.max(1) as f32, &mut globals);
         // Everything else in the uniform changes the image, so it doubles as
         // the "did the view change" check.
@@ -620,6 +627,8 @@ impl PathTracer {
             self.history_valid = false;
         }
         if self.upscaling.is_none() { self.upscale_history = false; }
+        let cached = settings.light_cache && (self.denoising || self.upscaling.is_some());
+        if self.light_cache.set_active(&self.device, cached) { self.bindings = None; }
         self.previous_view_proj = Some(view_projection);
 
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
@@ -720,7 +729,7 @@ impl PathTracer {
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
         // DLSS reads the same guides as the denoiser.
         let guided = self.split_signals && (self.denoising || self.upscaling.is_some());
-        let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active() };
+        let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active(), light_cache: self.light_cache.active() };
         self.pipelines.build(&self.device, kind);
         let Some(bindings) = self.bindings.as_ref() else { return; };
         // The pass runs even when converged, so that its timestamps are written.
@@ -737,6 +746,10 @@ impl PathTracer {
                     pass.dispatch_workgroups(self.caustics.cell_groups(), 1, 1);
                     pass.set_pipeline(&photons.trace);
                     pass.dispatch_workgroups(self.caustics.photon_groups(), 1, 1);
+                }
+                if let Some(fade) = self.pipelines.fade_light().filter(|_| kind.light_cache) {
+                    pass.set_pipeline(fade);
+                    pass.dispatch_workgroups(self.light_cache.groups(), 1, 1);
                 }
                 if let Some(trace) = self.pipelines.trace(kind) {
                     pass.set_pipeline(trace);
@@ -892,6 +905,7 @@ pub(crate) struct SceneBindingSources<'a> {
     pub signals: &'a wgpu::Buffer,
     pub caustic_cells: &'a wgpu::Buffer,
     pub beams: &'a wgpu::Buffer,
+    pub light_cells: &'a wgpu::Buffer,
     pub environment: [&'a wgpu::TextureView; 2],
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],

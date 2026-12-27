@@ -34,6 +34,7 @@ mod dlss;
 #[path = "dlss_off.rs"]
 mod dlss;
 mod extension;
+mod light_cache;
 mod path_tracer;
 mod pipelines;
 mod plugin;

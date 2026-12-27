@@ -32,6 +32,8 @@ pub enum StudioCommand {
     SetRayTracedView(Option<vetrace_raytracing::RaytracingMode>),
     #[cfg(feature = "raytracing")]
     SetCausticsView(bool),
+    #[cfg(feature = "raytracing")]
+    SetLightCacheView(bool),
     SpawnLight(LightKind),
     /// Or selects the one that the scene has.
     SpawnPostProcessing,

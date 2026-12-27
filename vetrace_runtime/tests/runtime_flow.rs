@@ -330,11 +330,14 @@ fn ray_tracing_follows_the_project_and_scripts_can_change_it() {
                 assert(Rendering.get("ray_tracing") == "denoised")
                 assert(Rendering.get("ray_tracing_support") == nil)
                 assert(Rendering.get("caustics") == false)
+                assert(Rendering.get("light_cache") == false)
                 assert(not pcall(Rendering.set, "ray_tracing", "sparkling"))
             end,
             update = function()
                 Rendering.set("caustics", true)
-                assert(Rendering.get("caustics") == true)
+                assert(Rendering.get("caustics") == true and Rendering.get("light_cache") == false)
+                Rendering.set("light_cache", true)
+                assert(Rendering.get("light_cache") == true)
                 Rendering.set("ray_tracing", "dlss")
                 assert(Rendering.get("ray_tracing") == "dlss")
             end,

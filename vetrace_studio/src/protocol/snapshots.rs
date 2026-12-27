@@ -110,6 +110,7 @@ pub struct RayTracingView {
     pub mode: Option<RaytracingMode>,
     pub supported: bool,
     pub dlss: DlssSupport,
+    pub light_cache: bool,
     pub caustics: bool,
     /// Recent times on the graphics card, in microseconds.
     pub trace_us: Option<u32>,

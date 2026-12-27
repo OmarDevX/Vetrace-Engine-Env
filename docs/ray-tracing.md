@@ -33,6 +33,22 @@ Light that only bounces into a room is much dimmer than sunlight. If a scene is 
 **Post Processing** with [auto exposure](post-processing.md#exposure) instead of a
 stronger sun.
 
+## Faster bounced light
+
+Following light from surface to surface takes most of the time in large scenes. With
+**Remember bounced light**, surfaces remember how much light falls on them, and light is
+only followed until it reaches one that does. That is faster, and rooms get a little
+brighter, since light can bounce any number of times.
+
+- in a project under **Project → Rendering**, or as `light_cache = true` below
+  `ray_tracing`,
+- for Studio's own view in the **Ray tracing** menu.
+
+In return, bounced light can take about half a second to follow objects that move and
+lights that change a little; when most of the light in a scene goes on or off, it
+follows at once. It can also spread a few centimetres along the floor under a wall. What
+lamps and the sun light directly, and what mirrors show, stays exact.
+
 ## Glass and caustics
 
 Glass is a material with **Is Glass** ticked. Set its roughness to 0 to make it clear;
@@ -61,6 +77,7 @@ Rendering.set("ray_tracing", "denoised")  -- or "off", "dlss"
 | Key | Values |
 | --- | --- |
 | `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode |
+| `light_cache` | `true` or `false`, see [above](#faster-bounced-light) |
 | `caustics` | `true` or `false`, see [above](#glass-and-caustics) |
 | `ray_tracing_support` | The best mode this computer has: `off`, `denoised` or `dlss`. Read-only, and `nil` until the first frame has been drawn |
 

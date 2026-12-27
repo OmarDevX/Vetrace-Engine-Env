@@ -259,6 +259,13 @@ impl StudioEguiTool {
                     }
                 }
                 ui.separator();
+                let mut light_cache = view.light_cache;
+                if ui.checkbox(&mut light_cache, "Remember bounced light")
+                    .on_hover_text("Faster. Bounced light takes a moment to follow lights that change.")
+                    .changed()
+                {
+                    self.command(StudioCommand::SetLightCacheView(light_cache));
+                }
                 let mut caustics = view.caustics;
                 if ui.checkbox(&mut caustics, "Caustics (experimental)").changed() {
                     self.command(StudioCommand::SetCausticsView(caustics));

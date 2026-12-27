@@ -4,7 +4,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     let rendering = lua.create_table()?;
     rendering.set("get", lua.create_function(|lua, key: String| {
         with_context(|engine, _, _, _, _, _| {
-            if key == "caustics" { return Ok(Value::Boolean(caustics(engine))); }
+            if RAY_TRACING_SWITCHES.contains(&key.as_str()) { return Ok(Value::Boolean(ray_tracing_switch(engine, &key))); }
             if RAY_TRACING_KEYS.contains(&key.as_str()) {
                 return ray_tracing_to_lua(engine, &key).map(|name| lua.create_string(name)).transpose()
                     .map(|name| name.map_or(Value::Nil, Value::String));
@@ -27,8 +27,8 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     rendering.set("set", lua.create_function(|_, (key, value): (String, Value)| {
         with_context(|engine, _, _, _, _, _| {
             if key == "ray_tracing" { return set_ray_tracing(engine, &expect_string(value, &key)?); }
-            if key == "caustics" {
-                set_caustics(engine, expect_bool(value, &key)?);
+            if RAY_TRACING_SWITCHES.contains(&key.as_str()) {
+                set_ray_tracing_switch(engine, &key, expect_bool(value, &key)?);
                 return Ok(());
             }
             if POST_KEYS.contains(&key.as_str()) {
@@ -62,6 +62,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
 }
 
 pub(super) const RAY_TRACING_KEYS: &[&str] = &["ray_tracing", "ray_tracing_support"];
+const RAY_TRACING_SWITCHES: &[&str] = &["caustics", "light_cache"];
 
 /// `ray_tracing` is the mode in use, and `ray_tracing_support` the best one that
 /// this computer has: unknown until the first frame has been drawn.
@@ -104,13 +105,15 @@ fn set_ray_tracing(engine: &mut vetrace_core::Engine, mode: &str) -> mlua::Resul
 }
 
 #[cfg(feature = "raytracing")]
-fn caustics(engine: &vetrace_core::Engine) -> bool {
-    engine.get_resource::<vetrace_raytracing::RaytracingSettings>().is_some_and(|settings| settings.caustics)
+fn ray_tracing_switch(engine: &vetrace_core::Engine, key: &str) -> bool {
+    engine.get_resource::<vetrace_raytracing::RaytracingSettings>()
+        .is_some_and(|settings| if key == "caustics" { settings.caustics } else { settings.light_cache })
 }
 
 #[cfg(feature = "raytracing")]
-fn set_caustics(engine: &mut vetrace_core::Engine, on: bool) {
-    if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() { settings.caustics = on; }
+fn set_ray_tracing_switch(engine: &mut vetrace_core::Engine, key: &str, on: bool) {
+    let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() else { return; };
+    *if key == "caustics" { &mut settings.caustics } else { &mut settings.light_cache } = on;
 }
 
 /// Builds without ray tracing say so, and leave it off when asked.
@@ -461,7 +464,7 @@ mod tests {
 }
 
 #[cfg(not(feature = "raytracing"))]
-fn caustics(_: &vetrace_core::Engine) -> bool { false }
+fn ray_tracing_switch(_: &vetrace_core::Engine, _: &str) -> bool { false }
 
 #[cfg(not(feature = "raytracing"))]
-fn set_caustics(_: &mut vetrace_core::Engine, _: bool) {}
+fn set_ray_tracing_switch(_: &mut vetrace_core::Engine, _: &str, _: bool) {}

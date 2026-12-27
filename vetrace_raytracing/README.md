@@ -69,6 +69,7 @@ Change the `RaytracingSettings` resource at any time.
 | `sun_angular_radius` | 0.005 | Softness of directional light shadows, in radians |
 | `light_radius` | 0.05 | Softness of point and spot light shadows, in world units |
 | `force_light_shadows` | `false` | Trace shadows even for lights with `ShadowMode::None` |
+| `light_cache` | `false` | [Remember bounced light](#light-cache) between frames |
 | `caustics` | `false` | Experimental: follow light [through glass and off polished metal](#caustics) |
 | `photons` | 262144 | Rays of light for that each frame |
 
@@ -76,6 +77,22 @@ Change the `RaytracingSettings` resource at any time.
 the GPU time of the trace, resolve, denoiser and DLSS passes. With the `profiler`
 feature the plugin also reports its CPU work and those passes to
 `vetrace_profiler`.
+
+## Light cache
+
+With `light_cache`, a hash grid in world space remembers how much light falls on
+surfaces. Paths that rough surfaces have scattered look the next surface up in it and
+end there. Up to a quarter of them go on, to keep the cells up to date, and tell them
+what they found. That includes what they looked up in other cells, so light bounces on
+from frame to frame, beyond `max_bounces`.
+
+- Cells are about a 64th of the screen's height wide at any distance, and are only read
+  by rays that have spread wider than about a quarter of that. Mirrors, polished
+  surfaces and the first bounce's contact shadows are traced as before.
+- A cell needs 8 samples before it is read, and keeps 97% of them from one frame to the
+  next, less while lights change.
+- Cells hold the light on a white surface, so textures keep their detail.
+- `Reference` and `Raw` never use it.
 
 ## Caustics
 
@@ -289,6 +306,7 @@ sky cubemaps, fog, exposure, and tone mapping.
 | `extension.rs` | Connects to `vetrace_render::RenderExtension` |
 | `path_tracer.rs` | Frame logic, usable without a window |
 | `pipelines.rs` | Pipelines and bind groups |
+| `light_cache.rs`, `shaders/light_cache.wgsl` | Remembered light: the cells, reading and teaching them |
 | `caustics.rs`, `shaders/caustics.wgsl` | Which photons to send, and following them |
 | `denoise.rs`, `shaders/denoise.wgsl` | Denoiser buffers and passes |
 | `timing.rs` | GPU timestamps of every pass |

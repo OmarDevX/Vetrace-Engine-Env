@@ -131,6 +131,7 @@ impl StudioPlugin {
             snapshot.ray_tracing = crate::protocol::RayTracingView {
                 mode: settings.and_then(RaytracingSettings::active_mode),
                 caustics: settings.is_some_and(|settings| settings.caustics),
+                light_cache: settings.is_some_and(|settings| settings.light_cache),
                 supported: matches!(stats.status, RaytracingStatus::Disabled | RaytracingStatus::Active),
                 dlss: stats.dlss,
                 trace_us: stats.trace_us,
