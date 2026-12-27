@@ -16,8 +16,10 @@ use crate::{DlssQuality, DlssSupport};
 /// How NVIDIA's libraries know this engine.
 const PROJECT_ID: Uuid = Uuid::from_u128(0x87f710cd_12c1_410f_bd7f_2ff8ff3c54bf);
 
+/// NVIDIA's library, for renderers that drive a [`crate::PathTracer`] themselves. Call
+/// the functions in the order they are listed, `render_size` and `evaluate` each frame.
 #[derive(Default)]
-pub(crate) struct Dlss {
+pub struct Dlss {
     support: FeatureSupport,
     /// Set once the device was created with DLSS's extensions.
     device: Option<wgpu::Device>,

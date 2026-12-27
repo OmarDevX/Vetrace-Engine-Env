@@ -8,7 +8,14 @@
 //! stains that the per-pixel mean hides), the change since the frame before, and
 //! the share of pixels around the glass sphere far from the reference.
 //! `--size W H` changes the image size, `--reuse` keeps references already in DIR.
+//!
+//! With `--features dlss` and `--dlss`, it renders the scenes of `room/dlss_scenes.rs`
+//! through DLSS instead, at Balanced. Each is captured at several instants, and "changed"
+//! is the mean difference only where the reference changed since the instant before:
+//! where trails would be.
 
+#[path = "room/dlss_scenes.rs"]
+mod dlss_scenes;
 #[path = "room/scene.rs"]
 mod room;
 
@@ -18,10 +25,11 @@ use std::error::Error;
 use std::io::Write;
 use std::path::Path;
 
+use dlss_scenes::Scene;
 use glam::{Mat4, Vec3};
 use vetrace_core::systems::hierarchy::propagate_global_transforms;
 use vetrace_core::{Actor, Engine, Plugin, Transform};
-use vetrace_raytracing::{required_features, required_limits, PathTracer, RaytracingMode, RaytracingSettings, SceneResources, TraceTarget};
+use vetrace_raytracing::{required_features, required_limits, Dlss, DlssQuality, PathTracer, RaytracingMode, RaytracingSettings, SceneResources, TraceTarget};
 use vetrace_render::extension::{scene_geometry, wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{build_render_frame, Camera, Material, RenderAssets, RenderObject, RenderPlugin, TextureHandle};
 
@@ -31,6 +39,8 @@ const STEP: f32 = 1.0 / 60.0;
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// With `--dlss`.
+    dlss: Option<RefCell<Dlss>>,
     /// The tracer restarts its image when a texture view changes, so each
     /// texture is uploaded once.
     textures: RefCell<HashMap<(u64, bool), wgpu::TextureView>>,
@@ -80,11 +90,17 @@ enum Script {
     LightOff,
     /// The ball rolls behind the glass sphere.
     Behind,
+    /// One of the scenes for `--dlss`.
+    Dlss(Scene),
+}
+
+impl Script {
+    fn frames(self) -> u32 { if self == Self::Still { STILL_FRAMES } else { FRAMES } }
 }
 
 struct Shot {
     engine: Engine,
-    ball: Actor,
+    movers: Vec<Actor>,
     script: Script,
 }
 
@@ -97,6 +113,10 @@ impl Shot {
     fn new(script: Script) -> Result<Self, Box<dyn Error>> {
         let mut engine = Engine::new();
         RenderPlugin::headless().initialize(&mut engine)?;
+        if let Script::Dlss(scene) = script {
+            let movers = scene.build(&mut engine);
+            return Ok(Self { engine, movers, script });
+        }
         let ball = room::build(&mut engine).ball;
         // Lower than the example's starting view, to keep the whole ball and
         // the floor behind it in frame. The still shot keeps that view, which
@@ -104,14 +124,14 @@ impl Shot {
         if script != Script::Still {
             if let Some(camera) = engine.get_resource_mut::<Camera>() { camera.target.y = 0.8; }
         }
-        Ok(Self { engine, ball, script })
+        Ok(Self { engine, movers: vec![ball], script })
     }
-
-    fn frames(&self) -> u32 { if self.script == Script::Still { STILL_FRAMES } else { FRAMES } }
 
     fn pose(&mut self, frame: u32) {
         let time = if self.script == Script::Still { 0 } else { frame } as f32 * STEP;
-        if let Some(transform) = self.engine.raw_world_mut().get_mut::<Transform>(self.ball.entity()) {
+        if let Script::Dlss(scene) = self.script {
+            scene.pose(&mut self.engine, &self.movers, time);
+        } else if let Some(transform) = self.engine.raw_world_mut().get_mut::<Transform>(self.movers[0].entity()) {
             transform.translation = match self.script {
                 // Ends straight behind the glass, as the camera sees it.
                 Script::Behind => Vec3::new(0.55 + (time - FRAMES as f32 * STEP) * 0.9, 0.3, -0.75),
@@ -168,10 +188,23 @@ fn render(gpu: &Gpu, tracer: &mut PathTracer, shot: &Shot, settings: &Raytracing
     let aspect = target.size.0 as f32 / target.size.1 as f32;
     let view_projection = Mat4::perspective_rh(camera.fov_y_radians, aspect, camera.near, camera.far)
         * Mat4::look_at_rh(camera.position, camera.target, camera.up);
+    let background = if matches!(shot.script, Script::Dlss(_)) { dlss_scenes::SKY } else { [0.0, 0.0, 0.0, 1.0] };
+    let mut dlss = gpu.dlss.as_ref().filter(|_| settings.mode == RaytracingMode::Dlss).map(RefCell::borrow_mut);
+    if let Some(dlss) = dlss.as_mut() {
+        let size = dlss.render_size(&gpu.device, &gpu.queue, target.size, settings.dlss_quality);
+        tracer.set_upscaling(Some(size.expect("DLSS stopped working")));
+    }
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let mut resources = Resources { gpu, encoder: &mut encoder, assets };
-    tracer.prepare(&mut resources, &frame, assets, settings, target.size, view_projection, [0.0, 0.0, 0.0, 1.0]);
+    tracer.prepare(&mut resources, &frame, assets, settings, target.size, view_projection, background);
     tracer.trace(&mut encoder);
+    if let (Some(dlss), Some(upscale)) = (dlss.as_mut(), tracer.upscale_frame()) {
+        tracer.time_dlss(&mut encoder, true);
+        let commands = dlss.evaluate(&mut encoder, &upscale).expect("DLSS stopped working");
+        let next = gpu.device.create_command_encoder(&Default::default());
+        gpu.queue.submit([std::mem::replace(&mut encoder, next).finish(), commands]);
+        tracer.time_dlss(&mut encoder, false);
+    }
     let output = TraceTarget {
         color: target.color.create_view(&Default::default()),
         color_format: COLOR_FORMAT,
@@ -250,6 +283,75 @@ fn blotch(a: &[u8], b: &[u8], size: (u32, u32)) -> f32 {
     total / count as f32
 }
 
+/// Mean absolute difference between `a` and `b` over the pixels where `b` is not what it
+/// was `before`.
+fn changed_difference(a: &[u8], b: &[u8], before: &[u8]) -> f32 {
+    let (mut total, mut count) = (0.0, 0);
+    for ((a, b), before) in a.chunks_exact(3).zip(b.chunks_exact(3)).zip(before.chunks_exact(3)) {
+        if (0..3).all(|c| b[c].abs_diff(before[c]) <= 12) { continue; }
+        total += mean_difference(a, b);
+        count += 1;
+    }
+    total / count.max(1) as f32
+}
+
+/// The converged picture of `frame`, or the one that is in `path` already.
+fn reference(gpu: &Gpu, target: &Target, script: Script, frame: u32, path: &Path, reuse: bool) -> Result<Vec<u8>, Box<dyn Error>> {
+    if let Some(reference) = reuse.then(|| load(path, target.size)).flatten() { return Ok(reference); }
+    let mut shot = Shot::new(script)?;
+    shot.pose(frame);
+    gpu.textures.borrow_mut().clear();
+    let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
+    let settings = RaytracingSettings { samples_per_frame: 16, ..RaytracingSettings::default() };
+    for _ in 0..192 { render(gpu, &mut tracer, &shot, &settings, target); }
+    assert_eq!(tracer.stats().accumulated_samples, 3072, "the reference must not restart");
+    let reference = read(gpu, target)?;
+    save(path, target.size, &reference)?;
+    Ok(reference)
+}
+
+/// Instants to compare, in frames.
+const CAPTURES: [u32; 5] = [96, 102, 108, 114, 120];
+
+fn capture_dlss(gpu: &Gpu, target: &Target, directory: &Path, reuse: bool) -> Result<(), Box<dyn Error>> {
+    let settings = RaytracingSettings {
+        mode: RaytracingMode::Dlss,
+        dlss_quality: DlssQuality::Balanced,
+        light_cache: true,
+        ..RaytracingSettings::default()
+    };
+    for (name, scene) in Scene::ALL {
+        let script = Script::Dlss(scene);
+        let mut shot = Shot::new(script)?;
+        gpu.textures.borrow_mut().clear();
+        let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
+        let mut images = Vec::new();
+        for frame in 0..=CAPTURES[CAPTURES.len() - 1] {
+            shot.pose(frame);
+            render(gpu, &mut tracer, &shot, &settings, target);
+            if CAPTURES.contains(&frame) { images.push((frame, read(gpu, target)?)); }
+        }
+        let mut before: Option<Vec<u8>> = None;
+        let mut errors = Vec::new();
+        for (frame, image) in &images {
+            let path = directory.join(format!("{name}_{frame}_reference.ppm"));
+            let reference = reference(gpu, target, script, *frame, &path, reuse)?;
+            save(&directory.join(format!("{name}_{frame}_dlss.ppm")), target.size, image)?;
+            if let Some(before) = &before {
+                errors.push([
+                    mean_difference(image, &reference),
+                    blotch(image, &reference, target.size),
+                    changed_difference(image, &reference, before),
+                ]);
+            }
+            before = Some(reference);
+        }
+        let [diff, blotch, changed] = [0, 1, 2].map(|i| errors.iter().map(|error| error[i]).sum::<f32>() / errors.len() as f32);
+        println!("{name} dlss: diff {diff:.3}, blotch {blotch:.3}, changed {changed:.3}");
+    }
+    Ok(())
+}
+
 /// Percentage of pixels around the glass sphere more than 24 levels off.
 fn sparkle(a: &[u8], b: &[u8], size: (u32, u32), glass: [f32; 4]) -> f32 {
     let at = |fraction: f32, length: u32| (fraction * length as f32) as usize;
@@ -275,23 +377,38 @@ fn main() -> Result<(), Box<dyn Error>> {
         .and_then(|i| Some((args.get(i + 1)?.parse().ok()?, args.get(i + 2)?.parse().ok()?)))
         .unwrap_or((1280, 720));
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let mut dlss = args.iter().any(|arg| arg == "--dlss").then(Dlss::default);
+    let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    let instance = match dlss.as_mut() {
+        Some(dlss) => dlss.create_instance(&descriptor).ok_or("DLSS needs the `dlss` feature and DLSS_SDK")?,
+        None => wgpu::Instance::new(descriptor),
+    };
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::PRIMARY));
     let adapter = adapters
         .into_iter()
         .filter(|adapter| adapter.features().contains(required_features()))
         .min_by_key(|adapter| adapter.get_info().device_type != wgpu::DeviceType::DiscreteGpu)
         .ok_or("no adapter supports hardware ray queries")?;
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    let descriptor = wgpu::DeviceDescriptor {
         label: None,
-        required_features: required_features(),
+        // The timestamps are for DLSS, which is timed as in the engine.
+        required_features: required_features() | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
         required_limits: required_limits(&adapter, wgpu::Limits::default(), 16),
         experimental_features: unsafe { wgpu::ExperimentalFeatures::enabled() },
         memory_hints: Default::default(),
         trace: Default::default(),
-    }))?;
-    let gpu = Gpu { device, queue, textures: RefCell::default() };
+    };
+    let (device, queue) = match dlss.as_mut() {
+        Some(dlss) => dlss.create_device(&adapter, &descriptor).ok_or("DLSS needs an NVIDIA GPU")??,
+        None => pollster::block_on(adapter.request_device(&descriptor))?,
+    };
+    if let Some(dlss) = dlss.as_mut() {
+        dlss.attach(&device);
+        dlss.start();
+    }
+    let gpu = Gpu { device, queue, dlss: dlss.map(RefCell::new), textures: RefCell::default() };
     let target = Target::new(&gpu, size);
+    if gpu.dlss.is_some() { return capture_dlss(&gpu, &target, directory, reuse); }
 
     for (name, script) in [("still", Script::Still), ("ball", Script::Ball), ("camera", Script::Camera), ("light_off", Script::LightOff), ("behind", Script::Behind)] {
         let mut images = Vec::new();
@@ -305,28 +422,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
             let settings = RaytracingSettings { mode, ..RaytracingSettings::default() };
             let mut previous = Vec::new();
-            for frame in 0..=shot.frames() {
-                if frame == shot.frames() { previous = read(&gpu, &target)?; }
+            for frame in 0..=script.frames() {
+                if frame == script.frames() { previous = read(&gpu, &target)?; }
                 shot.pose(frame);
                 render(&gpu, &mut tracer, &shot, &settings, &target);
             }
             images.push((mode_name, read(&gpu, &target)?, previous));
         }
         let path = directory.join(format!("{name}_reference.ppm"));
-        let reference = match reuse.then(|| load(&path, size)).flatten() {
-            Some(reference) => reference,
-            None => {
-                let mut shot = Shot::new(script)?;
-                shot.pose(shot.frames());
-                gpu.textures.borrow_mut().clear();
-                let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
-                let settings = RaytracingSettings { samples_per_frame: 16, ..RaytracingSettings::default() };
-                for _ in 0..192 { render(&gpu, &mut tracer, &shot, &settings, &target); }
-                assert_eq!(tracer.stats().accumulated_samples, 3072, "the reference must not restart");
-                read(&gpu, &target)?
-            }
-        };
-        save(&directory.join(format!("{name}_reference.ppm")), size, &reference)?;
+        let reference = reference(&gpu, &target, script, script.frames(), &path, reuse)?;
         // Where the glass sphere is, as fractions of the image.
         let glass = if script == Script::Still { [0.50, 0.55, 0.64, 0.84] } else { [0.49, 0.48, 0.65, 0.78] };
         for (mode_name, image, previous) in images {

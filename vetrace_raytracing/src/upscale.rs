@@ -25,17 +25,17 @@ pub(crate) struct GpuInputs {
     pub _pad: [u32; 2],
 }
 
-/// What DLSS needs for one frame.
+/// What DLSS needs for one frame, see [`crate::PathTracer::upscale_frame`].
 #[cfg_attr(not(all(feature = "dlss", not(feature = "dlss-stub"))), allow(dead_code))]
-pub(crate) struct UpscaleFrame<'a> {
+pub struct UpscaleFrame<'a> {
     /// Colour, diffuse albedo, specular albedo, normals with roughness, depth,
     /// motion, specular motion and responsivity.
-    pub inputs: &'a [wgpu::TextureView; 8],
-    pub output: &'a wgpu::TextureView,
+    pub(crate) inputs: &'a [wgpu::TextureView; 8],
+    pub(crate) output: &'a wgpu::TextureView,
     /// Where in its pixel each sample went, from the centre.
-    pub jitter: [f32; 2],
+    pub(crate) jitter: [f32; 2],
     /// Nothing from earlier frames applies.
-    pub reset: bool,
+    pub(crate) reset: bool,
 }
 
 /// The tracer's buffers, at the render resolution.

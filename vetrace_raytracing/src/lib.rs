@@ -44,9 +44,11 @@ mod timing;
 mod upscale;
 
 pub use denoise::DENOISE_PASSES;
+pub use dlss::Dlss;
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};
 pub use plugin::RaytracingPlugin;
 pub use settings::{
     DlssQuality, DlssSupport, DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus,
 };
+pub use upscale::UpscaleFrame;
