@@ -10,6 +10,8 @@ struct Resolve {
     // image, which `scene_depth` has.
     view: u32,
     render_size: vec2<u32>,
+    // The image's first pixel in the target.
+    origin: vec2<u32>,
 };
 
 @group(0) @binding(0) var<uniform> resolve: Resolve;
@@ -54,7 +56,7 @@ struct Output {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> Output {
-    let pixel = min(vec2<u32>(position.xy), resolve.size - 1u);
+    let pixel = min(vec2<u32>(position.xy) - resolve.origin, resolve.size - 1u);
     let index = pixel.y * resolve.size.x + pixel.x;
     let value = accumulation[index];
     var output: Output;
@@ -99,11 +101,11 @@ fn upscaled_depth(uv: vec2<f32>) -> f32 {
     return clamp(here + x * offset.x + y * offset.y, 0.0, 1.0);
 }
 
-// Draws a texture over the whole target, which may be larger than it and than
-// the traced image.
+// Draws a texture over the whole area, which may be larger than it and than the
+// traced image.
 @fragment
 fn fs_texture(@builtin(position) position: vec4<f32>) -> Output {
-    let uv = position.xy / vec2<f32>(resolve.size);
+    let uv = (position.xy - vec2<f32>(resolve.origin)) / vec2<f32>(resolve.size);
     let texel = min(vec2<u32>(uv * vec2<f32>(textureDimensions(source))), textureDimensions(source) - 1u);
     let value = textureLoad(source, texel, 0);
     var color = value.rgb;

@@ -58,6 +58,8 @@ pub struct TraceTarget {
     pub color: wgpu::TextureView,
     pub color_format: wgpu::TextureFormat,
     pub depth: wgpu::TextureView,
+    /// Left and top edge, width and height of where the image goes.
+    pub area: [u32; 4],
 }
 
 /// Progressive path tracer over the engine's extracted frame.
@@ -94,8 +96,6 @@ pub struct PathTracer {
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
     denoising: bool,
-    /// First pixel to trace, and the end.
-    traced_area: ([u32; 2], [u32; 2]),
     /// The render resolution, when the output is larger and DLSS's to make.
     render_size: Option<(u32, u32)>,
     upscale_pipelines: UpscalePipelines,
@@ -285,7 +285,6 @@ impl PathTracer {
             image_signature: 0,
             sample_index: 0,
             samples_this_frame: 0,
-            traced_area: Default::default(),
             raw_frame: 0,
             split_signals: false,
             denoise_pipelines: DenoisePipelines::new(device),
@@ -388,7 +387,6 @@ impl PathTracer {
             self.bound_textures = self.textures.views().to_vec();
             self.bindings = None;
         }
-        self.traced_area = traced_area(frame.settings.visible_area, size);
         self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
         if self.bindings.is_none() {
             profile_scope!("raytracing.bind_scene");
@@ -581,8 +579,6 @@ impl PathTracer {
             caustic_cell_size: 0.0,
             caustic_kept: 0.0,
             caustic_scale: 0.0,
-            first_pixel: self.traced_area.0,
-            end_pixel: self.traced_area.1,
             pixel_angle: 0.0,
             // Small pictures have too few rays to fill small cells.
             light_cell_angle: screen_angle / (size.1 as f32 / 8.0).clamp(8.0, 64.0),
@@ -753,8 +749,7 @@ impl PathTracer {
                 }
                 if let Some(trace) = self.pipelines.trace(kind) {
                     pass.set_pipeline(trace);
-                    let (first, end) = self.traced_area;
-                    pass.dispatch_workgroups((end[0] - first[0]).div_ceil(8), (end[1] - first[1]).div_ceil(8), 1);
+                    pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
                 }
             }
         }
@@ -848,6 +843,7 @@ impl PathTracer {
             gamma: post.gamma,
             view: upscaling.map_or(0, DlssView::shown_as),
             render_size: [self.image.size.0, self.image.size.1],
+            origin: [target.area[0], target.area[1]],
         }));
         let upscaled = self.upscale_frame().is_some();
         let (pipeline, group) = match (upscaling, self.upscale.as_ref()) {
@@ -883,6 +879,9 @@ impl PathTracer {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
+        let [left, top, width, height] = target.area;
+        pass.set_viewport(left as f32, top as f32, width as f32, height as f32, 0.0, 1.0);
+        pass.set_scissor_rect(left, top, width, height);
         pass.draw(0..3, 0..1);
         drop(pass);
         if let Some(timer) = self.timer.as_mut() { timer.read_back(encoder, self.denoising); }
@@ -910,16 +909,6 @@ pub(crate) struct SceneBindingSources<'a> {
     pub environment_sampler: &'a wgpu::Sampler,
     pub textures: &'a [wgpu::TextureView],
     pub resolve: &'a wgpu::Buffer,
-}
-
-/// First pixel and end of what to trace for an area given in parts of the picture. A
-/// little more, for filters that read beyond the edge.
-fn traced_area(area: [f32; 4], size: (u32, u32)) -> ([u32; 2], [u32; 2]) {
-    const MARGIN: f32 = 16.0;
-    let pixel = |part: f32, size: u32, margin: f32| (part * size as f32 + margin).clamp(0.0, size as f32) as u32;
-    let first = [pixel(area[0], size.0, -MARGIN), pixel(area[1], size.1, -MARGIN)];
-    let end = [pixel(area[2], size.0, MARGIN), pixel(area[3], size.1, MARGIN)];
-    (first, [end[0].max(first[0]), end[1].max(first[1])])
 }
 
 /// Low-discrepancy sequence in [0, 1).
@@ -967,12 +956,13 @@ fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
 }
 
 /// Rays through the screen, scaled to unit view depth: forward through the
-/// centre, and how it changes to the right and up edges.
-fn screen_rays(view_projection: Mat4, camera: Vec3) -> [Vec3; 3] {
+/// centre, and how it changes to the right and up edges. The centre need not be
+/// where the camera looks.
+pub(crate) fn screen_rays(view_projection: Mat4, camera: Vec3) -> [Vec3; 3] {
     let inverse = view_projection.inverse();
     let ray = |x, y| inverse.project_point3(Vec3::new(x, y, 1.0)) - camera;
     let forward = ray(0.0, 0.0);
-    let depth = forward.length().max(1.0e-6);
+    let depth = (view_projection * (camera + forward).extend(1.0)).w.max(1.0e-6);
     let (right, up) = ((ray(1.0, 0.0) - forward) / depth, (ray(0.0, 1.0) - forward) / depth);
     [forward / depth, right, up]
 }

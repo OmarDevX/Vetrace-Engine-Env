@@ -176,6 +176,7 @@ fn render(gpu: &Gpu, tracer: &mut PathTracer, shot: &Shot, settings: &Raytracing
         color: target.color.create_view(&Default::default()),
         color_format: COLOR_FORMAT,
         depth: target.depth.create_view(&Default::default()),
+        area: [0, 0, target.size.0, target.size.1],
     };
     tracer.resolve(&mut encoder, &frame, &output);
     gpu.queue.submit([encoder.finish()]);

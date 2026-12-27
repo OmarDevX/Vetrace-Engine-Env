@@ -297,7 +297,6 @@ impl StudioEguiTool {
         } else {
             ""
         };
-        ui.label(format!("{}{}", snapshot.scene_path, dirty));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Quit").clicked() {
                 if snapshot.dirty || snapshot.scripts_dirty {
@@ -315,6 +314,10 @@ impl StudioEguiTool {
             }
             ui.label(&snapshot.project_name);
             draw_frame_rate(ui, snapshot);
+            // Last, because it can do with less room.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(format!("{}{}", snapshot.scene_path, dirty)).truncate());
+            });
         });
     }
 }
