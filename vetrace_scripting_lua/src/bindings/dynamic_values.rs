@@ -123,6 +123,12 @@ pub(super) fn lua_to_dynamic(value: Value) -> mlua::Result<DynamicValue> {
         Value::Number(value) => Ok(DynamicValue::F64(value)),
         Value::String(value) => Ok(DynamicValue::String(value.to_string_lossy().to_string())),
         Value::Table(table) => table_to_dynamic(table),
+        // An entity, for fields that refer to one.
+        Value::UserData(data) if data.is::<EntityProxy>() => {
+            let entity = resolve_entity_now(data.borrow::<EntityProxy>()?.target)?
+                .ok_or_else(|| mlua::Error::external("a component cannot refer to an entity that is not there"))?;
+            serde_json::to_value(entity).map(DynamicValue::from_json).map_err(mlua::Error::external)
+        }
         other => Err(mlua::Error::external(format!("unsupported reflected component value: {other:?}"))),
     }
 }

@@ -29,6 +29,15 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_lua_table_empties_a_list() {
+        let mut value = DynamicValue::from_json(serde_json::json!({ "items": ["a"], "names": { "a": 1 } }));
+        let empty = || DynamicValue::from_json(serde_json::json!({}));
+        value.set(&FieldPath::parse("items").unwrap(), empty()).unwrap();
+        value.set(&FieldPath::parse("names").unwrap(), empty()).unwrap();
+        assert_eq!(value.into_json(), serde_json::json!({ "items": [], "names": {} }));
+    }
+
+    #[test]
     fn dynamic_values_round_trip_json_numbers() {
         let source = serde_json::json!({"signed": -3, "unsigned": 4, "float": 1.5});
         let dynamic = DynamicValue::from_json(source.clone());
