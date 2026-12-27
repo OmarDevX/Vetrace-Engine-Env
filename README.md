@@ -83,6 +83,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 ## Documentation
 
 - [Getting started](docs/GETTING_STARTED.md)
+- [Playground: every feature in one place](examples/playground/README.md)
 - [Actor API](docs/ACTOR.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Project structure](docs/PROJECT_STRUCTURE.md)
