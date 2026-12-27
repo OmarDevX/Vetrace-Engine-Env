@@ -95,8 +95,12 @@ impl App for RuntimeApp {
         Ok(())
     }
 
-    fn update(&mut self, engine: &mut Engine, _dt: f32) {
+    fn update(&mut self, engine: &mut Engine, dt: f32) {
         self.refresh_editor_project_settings(engine);
+        // What custom shaders move by.
+        if let Some(settings) = engine.get_resource_mut::<vetrace_render::RenderSettings>() {
+            settings.time_seconds += dt.max(0.0);
+        }
 
         let should_stop = self.config.stop_on_window_close
             && engine
