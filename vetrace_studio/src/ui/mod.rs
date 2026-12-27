@@ -20,7 +20,7 @@ use crate::protocol::{
 #[cfg(feature = "raytracing")]
 use crate::protocol::RayTracingView;
 #[cfg(feature = "raytracing")]
-use vetrace_raytracing::{DlssSupport, RaytracingMode};
+use vetrace_raytracing::{DlssQuality, DlssSupport, RaytracingMode};
 
 mod bottom_panel;
 mod confirmation;

@@ -27,6 +27,7 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     rendering.set("set", lua.create_function(|_, (key, value): (String, Value)| {
         with_context(|engine, _, _, _, _, _| {
             if key == "ray_tracing" { return set_ray_tracing(engine, &expect_string(value, &key)?); }
+            if key == "dlss_quality" { return set_dlss_quality(engine, &expect_string(value, &key)?); }
             if RAY_TRACING_SWITCHES.contains(&key.as_str()) {
                 set_ray_tracing_switch(engine, &key, expect_bool(value, &key)?);
                 return Ok(());
@@ -61,14 +62,23 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
     env.set("Rendering", rendering)
 }
 
-pub(super) const RAY_TRACING_KEYS: &[&str] = &["ray_tracing", "ray_tracing_support"];
+pub(super) const RAY_TRACING_KEYS: &[&str] = &["ray_tracing", "ray_tracing_support", "dlss_quality"];
 const RAY_TRACING_SWITCHES: &[&str] = &["caustics", "light_cache"];
 
 /// `ray_tracing` is the mode in use, and `ray_tracing_support` the best one that
 /// this computer has: unknown until the first frame has been drawn.
 #[cfg(feature = "raytracing")]
 fn ray_tracing_to_lua(engine: &vetrace_core::Engine, key: &str) -> Option<&'static str> {
-    use vetrace_raytracing::{DlssSupport, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
+    use vetrace_raytracing::{
+        DlssQuality, DlssSupport, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus,
+    };
+    if key == "dlss_quality" {
+        return Some(match engine.get_resource::<RaytracingSettings>()?.dlss_quality {
+            DlssQuality::Quality => "quality",
+            DlssQuality::Balanced => "balanced",
+            DlssQuality::Performance => "performance",
+        });
+    }
     if key == "ray_tracing" {
         return Some(match engine.get_resource::<RaytracingSettings>().and_then(RaytracingSettings::active_mode) {
             None => "off",
@@ -105,6 +115,19 @@ fn set_ray_tracing(engine: &mut vetrace_core::Engine, mode: &str) -> mlua::Resul
 }
 
 #[cfg(feature = "raytracing")]
+fn set_dlss_quality(engine: &mut vetrace_core::Engine, quality: &str) -> mlua::Result<()> {
+    use vetrace_raytracing::{DlssQuality, RaytracingSettings};
+    let quality = match quality {
+        "quality" => DlssQuality::Quality,
+        "balanced" => DlssQuality::Balanced,
+        "performance" => DlssQuality::Performance,
+        other => return Err(mlua::Error::external(format!("unsupported DLSS quality '{other}'"))),
+    };
+    if let Some(settings) = engine.get_resource_mut::<RaytracingSettings>() { settings.dlss_quality = quality; }
+    Ok(())
+}
+
+#[cfg(feature = "raytracing")]
 fn ray_tracing_switch(engine: &vetrace_core::Engine, key: &str) -> bool {
     engine.get_resource::<vetrace_raytracing::RaytracingSettings>()
         .is_some_and(|settings| if key == "caustics" { settings.caustics } else { settings.light_cache })
@@ -118,7 +141,12 @@ fn set_ray_tracing_switch(engine: &mut vetrace_core::Engine, key: &str, on: bool
 
 /// Builds without ray tracing say so, and leave it off when asked.
 #[cfg(not(feature = "raytracing"))]
-fn ray_tracing_to_lua(_: &vetrace_core::Engine, _: &str) -> Option<&'static str> { Some("off") }
+fn ray_tracing_to_lua(_: &vetrace_core::Engine, key: &str) -> Option<&'static str> {
+    (key != "dlss_quality").then_some("off")
+}
+
+#[cfg(not(feature = "raytracing"))]
+fn set_dlss_quality(_: &mut vetrace_core::Engine, _: &str) -> mlua::Result<()> { Ok(()) }
 
 #[cfg(not(feature = "raytracing"))]
 fn set_ray_tracing(_: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()> {

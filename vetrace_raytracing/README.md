@@ -60,6 +60,7 @@ Change the `RaytracingSettings` resource at any time.
 | --- | --- | --- |
 | `enabled` | `true` | Off returns to the normal renderer |
 | `mode` | `Reference` | `Reference` accumulates until something changes, `Denoised` filters one sample a frame and stays usable in motion, `Raw` shows one sample with no history, `Dlss` is described [below](#dlss-ray-reconstruction) |
+| `dlss_quality` | `Quality` | In `Dlss` mode, how much is traced: two thirds of the output's width and height, 58 percent (`Balanced`) or half (`Performance`) |
 | `dlss_view` | `Output` | In `Dlss` mode, shows one of DLSS's input textures instead |
 | `samples_per_frame` | 1 | Paths per pixel each frame |
 | `max_samples` | 4096 | Stop refining here, 0 never stops |
@@ -167,7 +168,7 @@ difference between block averages (stains), the flicker and the glass sparkle.
 
 `RaytracingMode::Dlss` traces at two thirds of the output size and lets NVIDIA's
 DLSS Ray Reconstruction denoise and upscale the result (its "quality" ratio,
-1280x720 for 1920x1080). It is optional, behind the `dlss` feature, which is off
+1280x720 for 1920x1080; `dlss_quality` has others). It is optional, behind the `dlss` feature, which is off
 by default.
 
 To build it you need the [DLSS SDK](https://github.com/NVIDIA/DLSS) (tested with

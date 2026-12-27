@@ -29,7 +29,7 @@ impl StudioCommand {
             | StudioCommand::DeleteSelected => CommandDomain::Entity,
             #[cfg(feature = "raytracing")]
             StudioCommand::SetRayTracedView(..) | StudioCommand::SetCausticsView(..)
-            | StudioCommand::SetLightCacheView(..) => CommandDomain::Entity,
+            | StudioCommand::SetLightCacheView(..) | StudioCommand::SetDlssQualityView(..) => CommandDomain::Entity,
             #[cfg(feature = "render_2d")]
             StudioCommand::SpawnSprite2D
             | StudioCommand::SpawnSprite2DFromAsset { .. }

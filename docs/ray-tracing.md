@@ -33,6 +33,27 @@ Light that only bounces into a room is much dimmer than sunlight. If a scene is 
 **Post Processing** with [auto exposure](post-processing.md#exposure) instead of a
 stronger sun.
 
+## DLSS quality
+
+With DLSS, only part of the picture is ray traced, and DLSS makes up the rest. **DLSS
+quality** says how much, in a project under **Project → Rendering**, or for Studio's own
+view in the **Ray tracing** menu:
+
+| Value | Traced of the width and height | Rays, compared with `quality` |
+| --- | --- | --- |
+| `quality` | 67% | all |
+| `balanced` | 58% | three quarters |
+| `performance` | 50% | a little over half |
+
+```toml
+[rendering]
+ray_tracing = "dlss"
+dlss_quality = "balanced"
+```
+
+The less is traced, the faster and the softer, most of all in fine details and in motion.
+Larger windows can do with less.
+
 ## Faster bounced light
 
 Following light from surface to surface takes most of the time in large scenes. With
@@ -77,6 +98,7 @@ Rendering.set("ray_tracing", "denoised")  -- or "off", "dlss"
 | Key | Values |
 | --- | --- |
 | `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode |
+| `dlss_quality` | `quality`, `balanced` or `performance`, see [above](#dlss-quality) |
 | `light_cache` | `true` or `false`, see [above](#faster-bounced-light) |
 | `caustics` | `true` or `false`, see [above](#glass-and-caustics) |
 | `ray_tracing_support` | The best mode this computer has: `off`, `denoised` or `dlss`. Read-only, and `nil` until the first frame has been drawn |

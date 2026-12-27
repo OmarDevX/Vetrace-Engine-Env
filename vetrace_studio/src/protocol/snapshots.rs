@@ -5,7 +5,7 @@ use vetrace_build::ExportPreset;
 use vetrace_core::{ComponentSchema, DynamicValue, Entity, FieldPath, FieldSchema};
 use vetrace_project::ProjectManifest;
 #[cfg(feature = "raytracing")]
-use vetrace_raytracing::{DlssSupport, RaytracingMode};
+use vetrace_raytracing::{DlssQuality, DlssSupport, RaytracingMode};
 use vetrace_script_editor::LanguageContext;
 
 use crate::debugger::DebuggerSnapshot;
@@ -110,6 +110,7 @@ pub struct RayTracingView {
     pub mode: Option<RaytracingMode>,
     pub supported: bool,
     pub dlss: DlssSupport,
+    pub dlss_quality: DlssQuality,
     pub light_cache: bool,
     pub caustics: bool,
     /// Recent times on the graphics card, in microseconds.

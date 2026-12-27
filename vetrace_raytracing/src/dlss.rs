@@ -11,7 +11,7 @@ use uuid::Uuid;
 use vetrace_render::extension::wgpu;
 
 use crate::upscale::UpscaleFrame;
-use crate::DlssSupport;
+use crate::{DlssQuality, DlssSupport};
 
 /// How NVIDIA's libraries know this engine.
 const PROJECT_ID: Uuid = Uuid::from_u128(0x87f710cd_12c1_410f_bd7f_2ff8ff3c54bf);
@@ -22,9 +22,9 @@ pub(crate) struct Dlss {
     /// Set once the device was created with DLSS's extensions.
     device: Option<wgpu::Device>,
     adapter: Option<wgpu::Adapter>,
-    /// The Ray Reconstruction feature for an output size. Before `sdk`, so that
-    /// it is released first.
-    feature: Option<(DlssRayReconstruction, (u32, u32))>,
+    /// The Ray Reconstruction feature for an output size and quality. Before
+    /// `sdk`, so that it is released first.
+    feature: Option<(DlssRayReconstruction, ((u32, u32), DlssQuality))>,
     /// Set once attached to a device.
     attached: bool,
     /// Created when the mode is first used, as creating it makes NVIDIA's
@@ -108,13 +108,23 @@ impl Dlss {
 
     /// The size to trace at for a picture of `output` size, or `None` if DLSS
     /// cannot make one.
-    pub fn render_size(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, output: (u32, u32)) -> Option<(u32, u32)> {
+    pub fn render_size(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        output: (u32, u32),
+        quality: DlssQuality,
+    ) -> Option<(u32, u32)> {
         let sdk = self.sdk.clone().filter(|_| !self.failed)?;
-        if !self.feature.as_ref().is_some_and(|(_, size)| *size == output) {
+        if !self.feature.as_ref().is_some_and(|(_, made_for)| *made_for == (output, quality)) {
             self.feature = None;
             let created = DlssRayReconstruction::new(
                 [output.0, output.1],
-                DlssPerfQualityMode::Quality,
+                match quality {
+                    DlssQuality::Quality => DlssPerfQualityMode::Quality,
+                    DlssQuality::Balanced => DlssPerfQualityMode::Balanced,
+                    DlssQuality::Performance => DlssPerfQualityMode::Performance,
+                },
                 DlssFeatureFlags::HighDynamicRange | DlssFeatureFlags::LowResolutionMotionVectors,
                 DlssRayReconstructionRoughnessMode::Packed,
                 DlssRayReconstructionDepthMode::Linear,
@@ -123,7 +133,7 @@ impl Dlss {
                 queue,
             );
             match created {
-                Ok(feature) => self.feature = Some((feature, output)),
+                Ok(feature) => self.feature = Some((feature, (output, quality))),
                 Err(err) => self.fail(format!("Ray Reconstruction could not start at {}x{}: {err}", output.0, output.1)),
             }
         }

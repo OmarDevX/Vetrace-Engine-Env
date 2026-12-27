@@ -19,6 +19,19 @@ pub enum RaytracingMode {
     Dlss,
 }
 
+/// How much of the picture [`RaytracingMode::Dlss`] traces, and how much DLSS makes up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DlssQuality {
+    /// Two thirds of the width and height.
+    #[default]
+    Quality,
+    /// 58 percent of them.
+    Balanced,
+    /// Half of them.
+    Performance,
+}
+
 /// What [`RaytracingMode::Dlss`] puts on screen: its picture, or one of the
 /// textures DLSS is given, to check them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +96,7 @@ pub struct RaytracingSettings {
     /// Off keeps the normal renderer.
     pub enabled: bool,
     pub mode: RaytracingMode,
+    pub dlss_quality: DlssQuality,
     pub dlss_view: DlssView,
     /// Paths traced per pixel each frame. Higher is smoother and slower.
     pub samples_per_frame: u32,
@@ -122,6 +136,7 @@ impl Default for RaytracingSettings {
         Self {
             enabled: true,
             mode: RaytracingMode::Reference,
+            dlss_quality: DlssQuality::Quality,
             dlss_view: DlssView::Output,
             samples_per_frame: 1,
             max_samples: 4096,

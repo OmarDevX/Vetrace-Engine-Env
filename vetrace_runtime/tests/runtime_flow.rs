@@ -331,6 +331,10 @@ fn ray_tracing_follows_the_project_and_scripts_can_change_it() {
                 assert(Rendering.get("ray_tracing_support") == nil)
                 assert(Rendering.get("caustics") == false)
                 assert(Rendering.get("light_cache") == false)
+                assert(Rendering.get("dlss_quality") == "balanced")
+                Rendering.set("dlss_quality", "performance")
+                assert(Rendering.get("dlss_quality") == "performance")
+                assert(not pcall(Rendering.set, "dlss_quality", "best"))
                 assert(not pcall(Rendering.set, "ray_tracing", "sparkling"))
             end,
             update = function()
@@ -348,6 +352,7 @@ fn ray_tracing_follows_the_project_and_scripts_can_change_it() {
     let mode = |ray_tracing, frames| {
         let mut project = fixture.project.clone();
         project.manifest_mut().rendering.ray_tracing = ray_tracing;
+        project.manifest_mut().rendering.dlss_quality = vetrace_project::DlssQuality::Balanced;
         let mut runtime = VetraceRuntime::builder(project).mode(RuntimeMode::Test).run_project_scripts(frames > 0).build().unwrap();
         for _ in 0..frames { runtime.update(1.0 / 60.0).unwrap(); }
         runtime.engine().get_resource::<RaytracingSettings>().unwrap().active_mode()

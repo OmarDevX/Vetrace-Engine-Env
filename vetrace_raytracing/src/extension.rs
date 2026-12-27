@@ -124,7 +124,7 @@ impl RenderExtension for PathTracerExtension {
         let size = (area[2], area[3]);
         let view_projection = crop(area, context.size()) * context.view_projection();
         let render_size = (self.settings.mode == RaytracingMode::Dlss)
-            .then(|| self.dlss.render_size(&context.device(), &context.queue(), size))
+            .then(|| self.dlss.render_size(&context.device(), &context.queue(), size, self.settings.dlss_quality))
             .flatten();
         tracer.set_upscaling(render_size);
         {
