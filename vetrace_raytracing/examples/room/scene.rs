@@ -27,7 +27,7 @@ pub fn box_rotation(time: f32) -> Quat {
     Quat::from_rotation_y(0.4 + turn) * Quat::from_rotation_z(turn)
 }
 
-fn spawn(engine: &mut Engine, name: &str, primitive: PrimitiveShape, size: Vec3, at: Vec3, turn: Quat, material: Material) -> Actor {
+pub fn spawn(engine: &mut Engine, name: &str, primitive: PrimitiveShape, size: Vec3, at: Vec3, turn: Quat, material: Material) -> Actor {
     engine
         .spawn_actor(name)
         .with(Transform { translation: at, rotation: turn, scale: Vec3::ONE })

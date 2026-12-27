@@ -810,7 +810,7 @@ impl PathTracer {
     }
 
     /// What to give DLSS after [`Self::trace`], if this frame is for it.
-    pub(crate) fn upscale_frame(&self) -> Option<UpscaleFrame<'_>> {
+    pub fn upscale_frame(&self) -> Option<UpscaleFrame<'_>> {
         let (view, params) = self.upscaling.as_ref()?;
         let targets = self.upscale.as_ref()?;
         // The views of the inputs do without it.
@@ -823,7 +823,7 @@ impl PathTracer {
     }
 
     /// Times DLSS's commands: call before them with `start`, and after without.
-    pub(crate) fn time_dlss(&self, encoder: &mut wgpu::CommandEncoder, start: bool) {
+    pub fn time_dlss(&self, encoder: &mut wgpu::CommandEncoder, start: bool) {
         if let Some(timer) = self.timer.as_ref() { timer.mark_dlss(encoder, start, !start); }
     }
 

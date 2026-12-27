@@ -5,8 +5,10 @@ use vetrace_render::extension::wgpu;
 use crate::upscale::UpscaleFrame;
 use crate::{DlssQuality, DlssSupport};
 
+/// NVIDIA's library, for renderers that drive a [`crate::PathTracer`] themselves. Call
+/// the functions in the order they are listed, `render_size` and `evaluate` each frame.
 #[derive(Default)]
-pub(crate) struct Dlss;
+pub struct Dlss;
 
 impl Dlss {
     pub fn create_instance(&mut self, _descriptor: &wgpu::InstanceDescriptor) -> Option<wgpu::Instance> { None }
