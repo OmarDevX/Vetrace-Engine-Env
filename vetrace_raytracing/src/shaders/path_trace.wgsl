@@ -76,7 +76,8 @@ struct Globals {
     jitter: vec2<f32>,
     fixed_jitter: u32,
     beam_count: u32,
-    // Width of the cells that collect photons, at a distance of 1 and at least.
+    // Width of the smallest cells that collect photons, at a distance of 1, and of the
+    // largest ones.
     caustic_cell_angle: f32,
     caustic_cell_size: f32,
     // Share of the light they keep each frame, and what turns it into an average.
@@ -89,6 +90,8 @@ struct Globals {
     light_cell_angle: f32,
     // Share of it that they keep each frame.
     light_kept: f32,
+    // How many photons should fall into a cell each frame.
+    photons_per_cell: f32,
 };
 
 // Where each TLAS instance was in the previous frame.
@@ -234,9 +237,13 @@ fn basis(n: vec3<f32>) -> mat3x3<f32> {
     );
 }
 
+// Points that are close in the square stay close (Shirley and Chiu's mapping).
 fn sample_disk(u: vec2<f32>) -> vec2<f32> {
-    let r = sqrt(u.x);
-    let phi = 2.0 * PI * u.y;
+    let p = u * 2.0 - 1.0;
+    let wide = abs(p.x) > abs(p.y);
+    let r = select(p.y, p.x, wide);
+    if (r == 0.0) { return vec2<f32>(0.0); }
+    let phi = select(0.5 * PI - 0.25 * PI * p.x / r, 0.25 * PI * p.y / r, wide);
     return r * vec2<f32>(cos(phi), sin(phi));
 }
 

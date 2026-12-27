@@ -87,7 +87,7 @@ Glass shadows are only tinted without it. With it, they are dark where light doe
 arrive and bright where it gathers. It works with the sun, point and spot lights that
 cast shadows, and glowing objects. Each frame, 262,144 rays of light are followed from
 them, shared by up to 64 glass and metal objects, so it looks best with a few of them.
-The more there are, and the larger, the blurrier it gets.
+The more there are, the blurrier it gets.
 
 ## Lua
 
