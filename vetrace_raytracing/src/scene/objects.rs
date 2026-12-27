@@ -47,7 +47,8 @@ pub(crate) fn collect_objects(
         if !object_to_world.is_finite() { continue; }
         let Some(geometry) = resources.geometry(object) else { continue; };
         if triangle_count(&geometry) == 0 { continue; }
-        let instance = material_instance(resources, object, textures);
+        let mut instance = material_instance(resources, object, textures);
+        if object_to_world.determinant() < 0.0 { instance.flags |= FLAG_FLIPPED; }
         objects.push(SceneObject {
             entity: object.entity,
             geometry,

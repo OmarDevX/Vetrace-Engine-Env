@@ -3,7 +3,7 @@ use glam::{Mat4, Vec3};
 use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
-use crate::caustics::{CausticView, Caustics};
+use crate::caustics::{CausticView, Caustics, MOST_PHOTONS};
 use crate::light_cache::{self, LightCache};
 use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
 use crate::pipelines::{Pipelines, SceneBindings, TraceKind};
@@ -331,7 +331,7 @@ impl PathTracer {
     /// Sum of all samples in RGB and their count in A, one `vec4<f32>` per pixel.
     pub fn accumulation_buffer(&self) -> &wgpu::Buffer { &self.image.accumulation }
 
-    /// The surface behind each pixel centre, 32 bytes per pixel; see `GBuffer`
+    /// The surface behind each pixel centre, 40 bytes per pixel; see `GBuffer`
     /// in `path_trace.wgsl`. Written whenever a new image starts, which in
     /// [`RaytracingMode::Raw`] is every frame.
     pub fn gbuffer_buffer(&self) -> &wgpu::Buffer { &self.image.gbuffer }
@@ -479,7 +479,9 @@ impl PathTracer {
             signature.mix_bytes(bytemuck::bytes_of(&object.instance));
         }
         signature.mix_bytes(bytemuck::cast_slice(&lights));
-        signature.mix(frame.environment.is_some() as u64);
+        // A sky made for that light expects it too.
+        let has_sky = frame.environment.as_ref().is_some_and(|environment| environment.sun.is_none());
+        signature.mix(has_sky as u64);
         let signature = signature.finish();
         let textures_changed = self.bound_textures != self.textures.views();
         if signature == self.scene_signature { return textures_changed; }
@@ -490,8 +492,6 @@ impl PathTracer {
             EmissiveList::build(objects)
         };
         let unlit = frame.directional_lights.is_empty() && frame.point_lights.is_empty() && frame.spot_lights.is_empty();
-        // A sky made for that light expects it too.
-        let has_sky = frame.environment.as_ref().is_some_and(|environment| environment.sun.is_none());
         if unlit && emissive.triangles.is_empty() && !has_sky { lights.push(fallback_sun()); }
         {
             profile_scope!("raytracing.write_tables");
@@ -670,7 +670,7 @@ impl PathTracer {
             camera: Vec3::from_slice(&globals.camera_position),
             pixel_angle,
             refines: settings.mode == RaytracingMode::Reference,
-            photons: settings.photons.clamp(1024, 1 << 22),
+            photons: settings.photons.clamp(1024, MOST_PHOTONS),
         };
         if self.caustics.plan(&self.device, &self.queue, &view, globals) { self.bindings = None; }
     }

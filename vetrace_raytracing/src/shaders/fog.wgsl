@@ -1,4 +1,4 @@
-// Same view fog as the raster materials, applied to the first hit.
+// Same view fog as the raster materials, applied to what the camera sees.
 fn view_fog(color: vec3<f32>, direction: vec3<f32>, distance: f32,
             fog: vec4<f32>, sun_direction: vec4<f32>, sun_color: vec4<f32>) -> vec3<f32> {
     if (fog.w <= 0.0) { return color; }

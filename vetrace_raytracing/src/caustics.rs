@@ -18,6 +18,8 @@ const MAX_CASTERS: usize = 64;
 const MAX_BEAMS: usize = 256;
 /// Photons are sent in groups of this many.
 const GROUP: u32 = 64;
+/// Leaves room under the 65535 groups that GPUs take for each beam to round up.
+pub(crate) const MOST_PHOTONS: u32 = 4_000_000;
 /// Share of the light kept from the previous frame, in modes that show motion.
 const KEPT: f32 = 0.5;
 /// `GUIDE_WORDS` and `UNGUIDED` in `caustics.wgsl`.

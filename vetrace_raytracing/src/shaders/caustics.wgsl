@@ -262,7 +262,7 @@ fn emit_from_surface(beam: Beam, u: vec2<f32>) -> Photon {
     let cos_edge = cone_to(beam, away);
     var photon: Photon;
     photon.ray.direction = sample_cone(to_center / max(away, 1.0e-6), cos_edge, u);
-    let normal = normalize(cross(light.e1, light.e2));
+    let normal = front_normal(instance, light.e1, light.e2);
     var cosine = dot(normal, photon.ray.direction);
     let side = select(-1.0, 1.0, cosine > 0.0);
     if ((instance.flags & FLAG_BILLBOARD) != 0u) {
