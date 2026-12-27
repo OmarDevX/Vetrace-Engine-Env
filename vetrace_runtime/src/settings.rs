@@ -224,7 +224,7 @@ fn map_gi_mode(mode: GiMode) -> GlobalIlluminationMode {
 /// Editors choose their own view, and start with the normal renderer.
 #[cfg(feature = "raytracing")]
 fn apply_ray_tracing(engine: &mut Engine, rendering: &vetrace_project::RenderingSettings, mode: RuntimeMode) {
-    use vetrace_raytracing::{RaytracingMode, RaytracingSettings};
+    use vetrace_raytracing::{DlssQuality, RaytracingMode, RaytracingSettings};
     let existing = engine.get_resource::<RaytracingSettings>().cloned();
     if mode == RuntimeMode::EditorPreview && existing.is_some() { return; }
     let mut settings = existing.unwrap_or_default();
@@ -234,6 +234,11 @@ fn apply_ray_tracing(engine: &mut Engine, rendering: &vetrace_project::Rendering
         RayTracing::Denoised => Some(RaytracingMode::Denoised),
         RayTracing::Dlss => Some(RaytracingMode::Dlss),
     });
+    settings.dlss_quality = match rendering.dlss_quality {
+        vetrace_project::DlssQuality::Quality => DlssQuality::Quality,
+        vetrace_project::DlssQuality::Balanced => DlssQuality::Balanced,
+        vetrace_project::DlssQuality::Performance => DlssQuality::Performance,
+    };
     settings.light_cache = rendering.light_cache;
     settings.caustics = rendering.caustics;
     engine.insert_resource(settings);

@@ -3,7 +3,7 @@
 use vetrace_render::extension::wgpu;
 
 use crate::upscale::UpscaleFrame;
-use crate::DlssSupport;
+use crate::{DlssQuality, DlssSupport};
 
 #[derive(Default)]
 pub(crate) struct Dlss;
@@ -19,9 +19,13 @@ impl Dlss {
 
     pub fn attach(&mut self, _device: &wgpu::Device) {}
     pub fn start(&mut self) {}
-    pub fn render_size(&mut self, _device: &wgpu::Device, _queue: &wgpu::Queue, _output: (u32, u32)) -> Option<(u32, u32)> {
-        None
-    }
+    pub fn render_size(
+        &mut self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _output: (u32, u32),
+        _quality: DlssQuality,
+    ) -> Option<(u32, u32)> { None }
 
     pub fn evaluate(&mut self, _encoder: &mut wgpu::CommandEncoder, _frame: &UpscaleFrame<'_>) -> Option<wgpu::CommandBuffer> {
         None

@@ -153,6 +153,7 @@ top, and returns the keys the renderer refused (they are skipped, not fatal).
 checks a saved value.
 
 `ray_tracing` (`off`, `denoised`, `dlss`) switches hardware ray tracing,
+`dlss_quality` (`quality`, `balanced`, `performance`) sets how much of it DLSS makes up,
 `light_cache` remembering bounced light and `caustics` the light that glass focuses.
 `ray_tracing_support` tells what the computer has; see
 [ray-tracing.md](ray-tracing.md#lua).

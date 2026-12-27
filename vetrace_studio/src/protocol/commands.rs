@@ -31,6 +31,8 @@ pub enum StudioCommand {
     #[cfg(feature = "raytracing")]
     SetRayTracedView(Option<vetrace_raytracing::RaytracingMode>),
     #[cfg(feature = "raytracing")]
+    SetDlssQualityView(vetrace_raytracing::DlssQuality),
+    #[cfg(feature = "raytracing")]
     SetCausticsView(bool),
     #[cfg(feature = "raytracing")]
     SetLightCacheView(bool),

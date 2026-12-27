@@ -245,8 +245,11 @@ impl StudioEguiTool {
             Some(RaytracingMode::Dlss) => "Ray tracing: no DLSS",
             Some(_) => "Ray tracing: On",
         };
+        // Stays open, to compare settings.
+        let config = egui::containers::menu::MenuConfig::new()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         ui.add_enabled_ui(view.supported, |ui| {
-            ui.menu_button(label, |ui| {
+            egui::containers::menu::MenuButton::new(label).config(config).ui(ui, |ui| {
                 for (mode, name) in [
                     (None, "Off"),
                     (Some(RaytracingMode::Dlss), "DLSS"),
@@ -256,6 +259,19 @@ impl StudioEguiTool {
                     if ui.add_enabled(built, egui::Button::selectable(view.mode == mode, name)).clicked() {
                         self.command(StudioCommand::SetRayTracedView(mode));
                         ui.close();
+                    }
+                }
+                if view.mode == Some(RaytracingMode::Dlss) && view.dlss == DlssSupport::Supported {
+                    ui.separator();
+                    ui.weak("DLSS quality").on_hover_text("How much is ray traced. The less, the faster and the softer.");
+                    for (quality, name) in [
+                        (DlssQuality::Quality, "Quality"),
+                        (DlssQuality::Balanced, "Balanced"),
+                        (DlssQuality::Performance, "Performance"),
+                    ] {
+                        if ui.radio(view.dlss_quality == quality, name).clicked() {
+                            self.command(StudioCommand::SetDlssQualityView(quality));
+                        }
                     }
                 }
                 ui.separator();
@@ -281,7 +297,7 @@ impl StudioEguiTool {
                 ui.set_max_width(220.0);
                 ui.weak(note);
             })
-            .response
+            .0
             .on_hover_text("How Studio shows the scene. Project settings decide how the game looks.")
             .on_disabled_hover_text("This graphics card or its driver has no ray tracing.");
         });

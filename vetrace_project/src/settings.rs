@@ -105,6 +105,7 @@ pub struct RenderingSettings {
     pub shadow_cache_geometry: bool,
     pub gi_mode: GiMode,
     pub ray_tracing: RayTracing,
+    pub dlss_quality: DlssQuality,
     /// Remember bounced light from frame to frame, when ray traced. Faster, but it takes
     /// a moment to follow lights that change.
     pub light_cache: bool,
@@ -136,6 +137,7 @@ impl Default for RenderingSettings {
             shadow_cache_geometry: true,
             gi_mode: GiMode::None,
             ray_tracing: RayTracing::Off,
+            dlss_quality: DlssQuality::default(),
             light_cache: false,
             caustics: false,
         }
@@ -163,6 +165,17 @@ pub enum RayTracing {
     /// Denoised and upscaled by NVIDIA DLSS where it is available, and as
     /// `Denoised` elsewhere.
     Dlss,
+}
+
+/// How much of the picture is traced with [`RayTracing::Dlss`]. DLSS makes up the rest:
+/// the less is traced, the faster and the softer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DlssQuality {
+    #[default]
+    Quality,
+    Balanced,
+    Performance,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -104,6 +104,12 @@ impl StudioPlugin {
                 }
             }
             #[cfg(feature = "raytracing")]
+            StudioCommand::SetDlssQualityView(quality) => {
+                if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
+                    settings.dlss_quality = quality;
+                }
+            }
+            #[cfg(feature = "raytracing")]
             StudioCommand::SetCausticsView(shown) => {
                 if let Some(settings) = engine.get_resource_mut::<vetrace_raytracing::RaytracingSettings>() {
                     settings.caustics = shown;

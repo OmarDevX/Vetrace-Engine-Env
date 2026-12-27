@@ -119,6 +119,13 @@ impl StudioEguiTool {
                 enum_combo(ui, "Ray tracing", "ray_tracing", &mut manifest.rendering.ray_tracing, &[
                     (RayTracing::Off, "Off"), (RayTracing::Denoised, "On"), (RayTracing::Dlss, "On, with DLSS"),
                 ]);
+                if manifest.rendering.ray_tracing == RayTracing::Dlss {
+                    use vetrace_project::DlssQuality;
+                    enum_combo(ui, "DLSS quality", "dlss_quality", &mut manifest.rendering.dlss_quality, &[
+                        (DlssQuality::Quality, "Quality"), (DlssQuality::Balanced, "Balanced"),
+                        (DlssQuality::Performance, "Performance"),
+                    ]);
+                }
                 if manifest.rendering.ray_tracing != RayTracing::Off {
                     ui.checkbox(&mut manifest.rendering.light_cache, "Remember bounced light: faster, but it takes a moment to follow lights that change");
                     ui.checkbox(&mut manifest.rendering.caustics, "Caustics (experimental): light focused by glass and polished metal");
