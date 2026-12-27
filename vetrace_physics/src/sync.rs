@@ -20,6 +20,7 @@ use crate::state::{
 mod bodies;
 mod collect;
 mod colliders;
+mod joints;
 mod transforms;
 mod writeback;
 
@@ -28,6 +29,8 @@ use collect::*;
 use colliders::sync_colliders;
 #[cfg(feature = "gltf_collisions")]
 pub(crate) use colliders::sync_collider_handle;
+pub(crate) use joints::JointEntry;
+use joints::{collect_joints, sync_joints};
 use transforms::*;
 #[cfg(feature = "gltf_collisions")]
 pub(crate) use transforms::{combine_global, current_global_transform};
@@ -40,6 +43,7 @@ pub(crate) fn sync_world_to_rapier(engine: &mut Engine) {
     let mut snapshot = collect_physics_sync_snapshot(engine);
     #[cfg(feature = "gltf_collisions")]
     snapshot.collider_owner_entities.extend(parts.iter().map(|part| part.entity));
+    let joints = collect_joints(engine);
     let mut updates = PhysicsSyncUpdates::default();
 
     if let Some(state) = engine.get_resource_mut::<PhysicsState>() {
@@ -65,6 +69,7 @@ pub(crate) fn sync_world_to_rapier(engine: &mut Engine) {
         );
         #[cfg(feature = "gltf_collisions")]
         crate::model_collisions::sync(state, parts);
+        sync_joints(state, joints);
         state.query_pipeline.update(&state.colliders);
     }
 

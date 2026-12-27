@@ -40,22 +40,35 @@ pub struct KinematicBody {
     pub handle: Option<RigidBodyHandle>,
 }
 
+/// A hinge, such as that of a door or a wheel, between this body and `target`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RevoluteJoint {
+    /// Without one, it is fixed to its place in the world.
     pub target: Option<Entity>,
+    /// Where the hinge is, seen from this entity.
+    pub anchor: Vec3,
+    /// What it turns around, seen from this entity.
     pub axis: Vec3,
+    /// The angles it stays between, in radians from where it starts.
     pub limits: Option<[f32; 2]>,
 }
 
 impl Default for RevoluteJoint {
     fn default() -> Self {
-        Self { target: None, axis: Vec3::Y, limits: None }
+        Self { target: None, anchor: Vec3::ZERO, axis: Vec3::Y, limits: None }
     }
 }
 
+/// Holds this body at a point, around which it can swing and turn any way, as the links
+/// of a chain do.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BallJoint {
+    /// Without one, it is fixed to its place in the world.
     pub target: Option<Entity>,
+    /// Where the joint is, seen from this entity.
+    pub anchor: Vec3,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

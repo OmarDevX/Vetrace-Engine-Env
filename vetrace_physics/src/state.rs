@@ -55,6 +55,9 @@ pub struct PhysicsState {
     /// include ECS transform scale because Rapier colliders are not scaled by
     /// parent body transforms.
     pub(crate) collider_cache: HashMap<Entity, ColliderSignature>,
+    pub(crate) entity_joints: HashMap<Entity, crate::sync::JointEntry>,
+    /// A body that never moves, for joints without a target.
+    pub(crate) world_body: Option<RigidBodyHandle>,
     /// What models with the same mesh and size share.
     #[cfg(feature = "gltf_collisions")]
     pub(crate) model_shapes: HashMap<crate::model_collisions::ShapeKey, crate::model_collisions::ModelShape>,
@@ -79,6 +82,8 @@ impl PhysicsState {
             collider_entities: HashMap::new(),
             transform_cache: HashMap::new(),
             collider_cache: HashMap::new(),
+            entity_joints: HashMap::new(),
+            world_body: None,
             #[cfg(feature = "gltf_collisions")]
             model_shapes: HashMap::new(),
         }
