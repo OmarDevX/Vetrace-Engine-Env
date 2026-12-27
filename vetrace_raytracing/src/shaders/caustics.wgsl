@@ -26,8 +26,12 @@ struct Beam {
 
 const GLOWING: u32 = 0xffffffffu;
 
-// Four words for each: a key, or 0 if it is free, and the light in each color.
+// Buckets of four cells: their keys, or 0 for those that are free, then their light in
+// red, in green and in blue.
 @group(0) @binding(15) var<storage, read_write> caustic_cells: array<atomic<u32>>;
+// The same, for paths to look up: plain reads are far cheaper than atomic ones. An entry
+// point can use only one of the two.
+@group(0) @binding(15) var<storage, read_write> lit_cells: array<vec4<u32>>;
 @group(0) @binding(16) var<storage, read> beams: array<Beam>;
 // How much each part of the beams lights near the camera. The first half is what this
 // frame's photons are aimed with, the second what they learn for the next.
@@ -42,9 +46,11 @@ const GUIDE_KEPT: f32 = 0.9;
 // What the photons of a beam can teach in a frame. All frames together fit a word.
 const GUIDE_UNITS: f32 = 1.0e8;
 
-const CELL_WORDS: u32 = 4u;
 // Cells that share a hash.
 const CELLS_PER_BUCKET: u32 = 4u;
+const BUCKET_WORDS: u32 = 16u;
+// `CELLS` in `caustics.rs`, in buckets.
+const BUCKETS: u32 = 262144u;
 // Light is counted in whole numbers of this fraction.
 const CELL_UNIT: f32 = 1.0 / 4096.0;
 
@@ -80,8 +86,8 @@ fn finest_level(position: vec3<f32>) -> f32 {
 // How many sizes of cells there can be in one place.
 const CELL_LEVELS: f32 = 8.0;
 
-// The first word of a cell's bucket, and its key. Cells are twice as high as wide, and
-// `up` is how many of them to look above the surface.
+// A cell's bucket, and its key. Cells are twice as high as wide, and `up` is how many of
+// them to look above the surface.
 fn cell_place(level: f32, point: Projected, cell: vec2<f32>, up: f32) -> vec2<u32> {
     let size = exp2(level);
     // At the middle of the cell, so that all of a sloped surface shares it.
@@ -91,44 +97,40 @@ fn cell_place(level: f32, point: Projected, cell: vec2<f32>, up: f32) -> vec2<u3
     hash = pcg(hash ^ bitcast<u32>(i32(cell.y)));
     hash = pcg(hash ^ bitcast<u32>(i32(layer)));
     hash = pcg(hash ^ (bitcast<u32>(i32(level)) * 8u + point.face));
-    let buckets = arrayLength(&caustic_cells) / (CELL_WORDS * CELLS_PER_BUCKET);
-    return vec2<u32>((hash % buckets) * CELL_WORDS * CELLS_PER_BUCKET, pcg(hash ^ 0x9e3779b9u) | 1u);
+    return vec2<u32>(hash % BUCKETS, pcg(hash ^ 0x9e3779b9u) | 1u);
 }
 
-fn cell_light(level: f32, point: Projected, cell: vec2<f32>) -> vec3<f32> {
-    let place = cell_place(level, point, cell, 0.0);
-    var light = vec3<f32>(0.0);
-    for (var i = 0u; i < CELLS_PER_BUCKET; i++) {
-        let word = place.x + i * CELL_WORDS;
-        if (atomicLoad(&caustic_cells[word]) != place.y) { continue; }
-        light += vec3<f32>(
-            f32(atomicLoad(&caustic_cells[word + 1u])),
-            f32(atomicLoad(&caustic_cells[word + 2u])),
-            f32(atomicLoad(&caustic_cells[word + 3u])),
-        );
-    }
-    return light;
+// Which cell of the bucket it is, if any.
+fn find_cell(place: vec2<u32>) -> vec4<bool> {
+    return lit_cells[place.x * 4u] == vec4<u32>(place.y);
+}
+
+fn light_in_cell(place: vec2<u32>, found: vec4<bool>) -> vec3<f32> {
+    let colors = place.x * 4u + 1u;
+    return vec4<f32>(found) * mat3x4<f32>(
+        vec4<f32>(lit_cells[colors]), vec4<f32>(lit_cells[colors + 1u]), vec4<f32>(lit_cells[colors + 2u]));
 }
 
 fn add_to_cell(level: f32, point: Projected, up: f32, light: vec3<f32>) {
     let place = cell_place(level, point, floor(point.position / exp2(level)), up);
+    let first = place.x * BUCKET_WORDS;
     var word = 0xffffffffu;
     for (var i = 0u; i < CELLS_PER_BUCKET; i++) {
-        if (atomicLoad(&caustic_cells[place.x + i * CELL_WORDS]) == place.y) {
-            word = place.x + i * CELL_WORDS;
+        if (atomicLoad(&caustic_cells[first + i]) == place.y) {
+            word = first + i;
             break;
         }
     }
     for (var i = 0u; i < CELLS_PER_BUCKET && word == 0xffffffffu; i++) {
-        let claim = atomicCompareExchangeWeak(&caustic_cells[place.x + i * CELL_WORDS], 0u, place.y);
-        if (claim.exchanged || claim.old_value == place.y) { word = place.x + i * CELL_WORDS; }
+        let claim = atomicCompareExchangeWeak(&caustic_cells[first + i], 0u, place.y);
+        if (claim.exchanged || claim.old_value == place.y) { word = first + i; }
     }
     if (word == 0xffffffffu) { return; }
     // Rounded at random, so that faint light adds up too.
     let units = vec3<u32>(min(light / CELL_UNIT + random(), vec3<f32>(1.0e8)));
-    if (units.x > 0u) { atomicAdd(&caustic_cells[word + 1u], units.x); }
-    if (units.y > 0u) { atomicAdd(&caustic_cells[word + 2u], units.y); }
-    if (units.z > 0u) { atomicAdd(&caustic_cells[word + 3u], units.z); }
+    if (units.x > 0u) { atomicAdd(&caustic_cells[word + CELLS_PER_BUCKET], units.x); }
+    if (units.y > 0u) { atomicAdd(&caustic_cells[word + 2u * CELLS_PER_BUCKET], units.y); }
+    if (units.z > 0u) { atomicAdd(&caustic_cells[word + 3u * CELLS_PER_BUCKET], units.z); }
 }
 
 // Focused light that arrives at a surface. `exact` blends the cells around it;
@@ -142,14 +144,26 @@ fn caustic_light(surface: Surface, exact: bool) -> vec3<f32> {
     for (var level = first; level <= last; level += 1.0) {
         let at = point.position / exp2(level);
         if (!exact) {
-            light += cell_light(level, point, floor(at + random2() - 0.5));
+            let place = cell_place(level, point, floor(at + random2() - 0.5), 0.0);
+            let found = find_cell(place);
+            if (any(found)) { light += light_in_cell(place, found); }
             continue;
         }
         let corner = floor(at - 0.5);
+        let a = cell_place(level, point, corner, 0.0);
+        let b = cell_place(level, point, corner + vec2<f32>(1.0, 0.0), 0.0);
+        let c = cell_place(level, point, corner + vec2<f32>(0.0, 1.0), 0.0);
+        let d = cell_place(level, point, corner + 1.0, 0.0);
+        // All four are read before any is used, so that the GPU waits for memory only once.
+        let in_a = find_cell(a);
+        let in_b = find_cell(b);
+        let in_c = find_cell(c);
+        let in_d = find_cell(d);
+        if (!any(in_a | in_b | in_c | in_d)) { continue; }
         let f = at - 0.5 - corner;
         light += mix(
-            mix(cell_light(level, point, corner), cell_light(level, point, corner + vec2<f32>(1.0, 0.0)), f.x),
-            mix(cell_light(level, point, corner + vec2<f32>(0.0, 1.0)), cell_light(level, point, corner + 1.0), f.x),
+            mix(light_in_cell(a, in_a), light_in_cell(b, in_b), f.x),
+            mix(light_in_cell(c, in_c), light_in_cell(d, in_d), f.x),
             f.y,
         );
     }
@@ -166,15 +180,16 @@ fn fade_cells(@builtin(global_invocation_id) id: vec3<u32>) {
         atomicStore(&guides[id.x], light);
         atomicStore(&guides[learned + id.x], u32(f32(light) * GUIDE_KEPT));
     }
-    let word = id.x * CELL_WORDS;
-    if (word >= arrayLength(&caustic_cells) || atomicLoad(&caustic_cells[word]) == 0u) { return; }
+    let key = id.x / CELLS_PER_BUCKET * BUCKET_WORDS + id.x % CELLS_PER_BUCKET;
+    if (key >= arrayLength(&caustic_cells) || atomicLoad(&caustic_cells[key]) == 0u) { return; }
     var left = 0u;
-    for (var i = 1u; i < CELL_WORDS; i++) {
-        let light = u32(f32(atomicLoad(&caustic_cells[word + i])) * globals.caustic_kept);
-        atomicStore(&caustic_cells[word + i], light);
+    for (var color = 1u; color < 4u; color++) {
+        let word = key + color * CELLS_PER_BUCKET;
+        let light = u32(f32(atomicLoad(&caustic_cells[word])) * globals.caustic_kept);
+        atomicStore(&caustic_cells[word], light);
         left |= light;
     }
-    if (left == 0u) { atomicStore(&caustic_cells[word], 0u); }
+    if (left == 0u) { atomicStore(&caustic_cells[key], 0u); }
 }
 
 // The first word of a level of a beam's guide.
