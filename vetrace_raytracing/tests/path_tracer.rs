@@ -931,6 +931,25 @@ fn denoising_a_still_scene_approaches_the_reference() {
 }
 
 #[test]
+fn denoising_keeps_the_color_of_half_transparent_things() {
+    let Some(mut harness) = Harness::new() else { return };
+    for behind in [0.8, 0.0] {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 20.0);
+        let upright = Quat::from_rotation_x(PI / 2.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(8.0), Vec3::new(0.0, 0.0, -1.0), upright, matte(behind));
+        let pane = Material { alpha: 0.4, alpha_mode: AlphaMode::Blend, base_color: Vec3::new(0.8, 0.1, 0.05), roughness: 1.0, ..Material::default() };
+        scene.add(PrimitiveShape::Plane, Vec3::splat(6.0), Vec3::ZERO, upright, pane);
+        scene.sun(Vec3::new(0.0, 0.0, -1.0), 3.0);
+        let average = |pixels: &[Vec3]| pixels.iter().copied().sum::<Vec3>() / pixels.len() as f32;
+        let expected = average(&harness.render(&scene, &exact(2), 32, 256));
+        let mut image = Vec::new();
+        for _ in 0..32 { image = harness.render(&scene, &denoised(2), 32, 1); }
+        let seen = average(&image);
+        assert!((seen - expected).abs().max_element() < 0.08 * expected.max_element(), "before {behind}: {seen} instead of {expected}");
+    }
+}
+
+#[test]
 fn a_moving_object_leaves_no_trail() {
     let Some(mut harness) = Harness::new() else { return };
     let (mut scene, ball) = noisy_room();

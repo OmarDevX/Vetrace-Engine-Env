@@ -138,10 +138,12 @@ Timers.ready = Timers.done
 --   s:every(0.5, function(handle) ... end)   -- handle:cancel() to stop
 --   s:cancel(h); s:pause(true); s:clear()
 local Scheduler = {}
-Scheduler.__index = Scheduler
 
 function Timers.scheduler()
-    return setmetatable({ entries = {}, next_id = 0, paused = false, now = 0 }, Scheduler)
+    local scheduler = { entries = {}, next_id = 0, paused = false, now = 0 }
+    -- Games run without setmetatable, so each scheduler carries its methods.
+    for name, method in pairs(Scheduler) do scheduler[name] = method end
+    return scheduler
 end
 
 local function add(self, delay, period, fn)

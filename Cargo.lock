@@ -3961,6 +3961,7 @@ dependencies = [
 name = "vetrace_runtime"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "uuid",
  "vetrace_animation",
  "vetrace_atmosphere",

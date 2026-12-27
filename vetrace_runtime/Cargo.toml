@@ -21,6 +21,7 @@ vetrace_ui = { path = "../vetrace_ui" }
 
 [dev-dependencies]
 vetrace_raytracing = { path = "../vetrace_raytracing" }
+serde_json = { workspace = true }
 uuid = { workspace = true }
 
 [features]

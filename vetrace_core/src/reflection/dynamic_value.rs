@@ -171,8 +171,16 @@ impl DynamicValue {
             *self = value;
             return Ok(());
         }
-        *self.get_mut(path)? = value;
+        self.get_mut(path)?.replace(value);
         Ok(())
+    }
+
+    /// Takes over `value`. In Lua, an empty list looks the same as an empty map.
+    fn replace(&mut self, value: DynamicValue) {
+        *self = match (&*self, value) {
+            (Self::Array(_), Self::Object(map)) if map.is_empty() => Self::Array(Vec::new()),
+            (_, value) => value,
+        };
     }
 
     pub fn object(&self) -> Option<&BTreeMap<String, DynamicValue>> {
@@ -208,7 +216,7 @@ pub fn merge_dynamic_patch(target: &mut DynamicValue, patch: DynamicValue) {
                 }
             }
         }
-        (target, patch) => *target = patch,
+        (target, patch) => target.replace(patch),
     }
 }
 

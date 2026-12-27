@@ -1,0 +1,53 @@
+format_version = 1
+
+[project]
+id = "5f0c6d0e-6f0b-4c0a-9a57-2f1c7f0f3b11"
+name = "Vetrace Playground"
+version = "0.1.0"
+engine_version = "0.1.0"
+
+[application]
+title = "Vetrace Playground"
+width = 1280
+height = 720
+resizable = true
+fullscreen = false
+cursor_grab = true
+cursor_visible = false
+
+[runtime]
+main_scene = "assets/scenes/playground.vscene"
+autoload_scripts = ["assets/scripts/playground.lua"]
+
+[features]
+rendering = true
+physics = true
+audio = true
+animation = true
+networking = true
+ui = true
+scripting = true
+
+[scripting]
+language = "lua"
+hot_reload = true
+fail_fast = false
+max_errors_per_frame = 16
+
+[rendering]
+backend = "auto"
+vsync = false
+anti_aliasing = "fxaa"
+ambient_occlusion = "ssao"
+shadow_quality = "high"
+shadow_max_distance = 60.0
+gi_mode = "none"
+ray_tracing = "off"
+dlss_quality = "balanced"
+light_cache = true
+caustics = true
+
+[physics]
+gravity = [0.0, -9.81, 0.0]
+fixed_timestep = 0.016666668
+max_substeps = 8

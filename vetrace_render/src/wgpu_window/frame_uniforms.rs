@@ -82,6 +82,27 @@ pub(super) fn primary_light_for_frame(frame: &RenderFrame) -> (Vec3, Vec3, f32, 
     }
 }
 
+/// The `most` lights with the highest `strength`, in their usual order.
+fn strongest_lights<T>(lights: &[T], most: usize, strength: impl Fn(&T) -> f32) -> Vec<&T> {
+    let mut picked: Vec<(usize, &T)> = lights.iter().enumerate().collect();
+    if picked.len() > most {
+        picked.sort_by_cached_key(|(_, light)| std::cmp::Reverse(strength(light).to_bits()));
+        picked.truncate(most);
+        picked.sort_by_key(|(index, _)| *index);
+    }
+    picked.into_iter().map(|(_, light)| light).collect()
+}
+
+/// How much a light does for what is near the camera or in front of it.
+fn light_reach(frame: &RenderFrame, position: Vec3, radiance: Vec3, range: Option<f32>) -> f32 {
+    let camera = &frame.camera;
+    let to_light = position - camera.position;
+    let ahead = to_light.dot((camera.target - camera.position).normalize_or_zero());
+    // Lights that don't reach anything in front of the camera come last.
+    let hidden = if ahead < -range.unwrap_or(f32::INFINITY) { 1.0e-6 } else { 1.0 };
+    radiance.max_element().max(0.0) * hidden / to_light.length_squared().max(1.0)
+}
+
 pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, frame: &RenderFrame, ambient: f32) {
     let has_real_lights = !frame.directional_lights.is_empty() || !frame.point_lights.is_empty() || !frame.spot_lights.is_empty();
 
@@ -112,16 +133,22 @@ pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, fra
         uniform.directional_colors[slot] = [color.x, color.y, color.z, 0.0];
     }
 
-    let point_count = frame.point_lights.len().min(MAX_POINT_LIGHTS);
-    for (slot, light) in frame.point_lights.iter().take(MAX_POINT_LIGHTS).enumerate() {
+    let point_lights = strongest_lights(&frame.point_lights, MAX_POINT_LIGHTS, |light| {
+        light_reach(frame, light.position, light.color * light.intensity, light.range)
+    });
+    let point_count = point_lights.len();
+    for (slot, light) in point_lights.into_iter().enumerate() {
         let color = light.color.max(Vec3::ZERO);
         let range = light.range.unwrap_or(0.0).max(0.0);
         uniform.point_lights[slot] = [light.position.x, light.position.y, light.position.z, light.intensity.max(0.0)];
         uniform.point_colors_ranges[slot] = [color.x, color.y, color.z, range];
     }
 
-    let spot_count = frame.spot_lights.len().min(MAX_SPOT_LIGHTS);
-    for (slot, light) in frame.spot_lights.iter().take(MAX_SPOT_LIGHTS).enumerate() {
+    let spot_lights = strongest_lights(&frame.spot_lights, MAX_SPOT_LIGHTS, |light| {
+        light_reach(frame, light.position, light.color * light.intensity, light.range)
+    });
+    let spot_count = spot_lights.len();
+    for (slot, light) in spot_lights.into_iter().enumerate() {
         let color = light.color.max(Vec3::ZERO);
         let direction = light.direction.normalize_or_zero();
         let direction = if direction.length_squared() > 0.0 { direction } else { Vec3::new(0.0, 0.0, -1.0) };
@@ -175,5 +202,17 @@ pub(super) fn camera_uniform_for(camera: &Camera, width: u32, height: u32) -> Ca
         camera_position: [camera.position.x, camera.position.y, camera.position.z, 1.0],
         camera_forward: [camera_forward.x, camera_forward.y, camera_forward.z, 0.0],
         inverse_view_proj: view_proj.inverse().to_cols_array_2d(),
+    }
+}
+
+#[cfg(test)]
+mod light_choice_tests {
+    use super::*;
+
+    #[test]
+    fn far_lights_make_room_for_near_ones() {
+        let strengths = [1.0, 0.2, 5.0, 0.1, 3.0];
+        assert_eq!(strongest_lights(&strengths, 3, |light| *light), [&1.0, &5.0, &3.0]);
+        assert_eq!(strongest_lights(&strengths, 9, |light| *light).len(), 5);
     }
 }

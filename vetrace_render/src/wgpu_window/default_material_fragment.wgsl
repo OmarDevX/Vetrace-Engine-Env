@@ -349,6 +349,13 @@ fn shade(input: FragmentInput) -> vec4<f32> {
         rim_light = base_color * key_color * rim * blend * (0.25 + 0.75 * key_lit);
     }
     let lit_color = stylized_diffuse + ambient_specular + direct * contact + emissive + rim_light;
+    // Glass lets through what is behind it, unless it is frosted or tinted, and mirrors
+    // more towards its edges and where a lamp shines on it.
+    if (vetrace_custom.pbr_params.w > 0.5) {
+        let tint = 1.0 - min(min(base_color.r, base_color.g), base_color.b);
+        let shine = smoothstep(2.0, 6.0, dot(direct, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        output_alpha *= clamp(0.08 + 0.6 * roughness + 0.5 * tint + pow(1.0 - ndotv, 3.0) + shine, 0.0, 1.0);
+    }
     // Fog is a camera/view effect. Baking it into reflection captures would
     // compound fog when the reflection is later rendered through the main view.
     var color = lit_color;
