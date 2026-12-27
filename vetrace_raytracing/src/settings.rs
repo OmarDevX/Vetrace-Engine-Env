@@ -131,8 +131,8 @@ pub struct RaytracingSettings {
     /// polished metal, for the bright patterns (caustics) that it makes. Costs more
     /// the more `photons` there are.
     pub caustics: bool,
-    /// How many rays of light [`Self::caustics`] sends each frame. More are smoother
-    /// and sharper.
+    /// How many rays of light [`Self::caustics`] sends each frame, up to 4 million. More
+    /// are smoother and sharper.
     pub photons: u32,
 }
 

@@ -43,6 +43,8 @@ const FLAG_BILLBOARD: u32 = 32u;
 const FLAG_TINTED_GLOW: u32 = 64u;
 // Photons carry the light that it bends or mirrors.
 const FLAG_CAUSTIC: u32 = 128u;
+// A negative scale turned it inside out, so its triangles go around the other way.
+const FLAG_FLIPPED: u32 = 256u;
 
 const LIGHT_DIRECTIONAL: u32 = 0u;
 const LIGHT_POINT: u32 = 1u;
@@ -125,7 +127,7 @@ struct GBuffer {
 struct Signals {
     diffuse: vec4<f32>,     // divided by the surface albedo; w: met a mover
     specular: vec4<f32>,    // w: distance travelled from the first surface
-    emission: vec4<f32>,    // light seen directly: emitters and sky; w: distance to the first surface
+    emission: vec4<f32>,    // light seen directly: emitters and sky; w: distance to what is seen
 };
 
 struct Instance {
@@ -324,6 +326,11 @@ fn triangle_indices(instance: Instance, primitive: u32) -> vec3<u32> {
     return vec3<u32>(indices[first], indices[first + 1u], indices[first + 2u]) + vec3<u32>(instance.first_vertex);
 }
 
+// Out of the front of a triangle with these edges.
+fn front_normal(instance: Instance, e1: vec3<f32>, e2: vec3<f32>) -> vec3<f32> {
+    return normalize(cross(e1, e2)) * select(1.0, -1.0, (instance.flags & FLAG_FLIPPED) != 0u);
+}
+
 // What a ray looks at widens like a cone: with the pixel, and more after rough
 // surfaces, whose light comes from all around. Textures are read as coarsely as that
 // allows, which keeps them from flickering and is far quicker.
@@ -502,7 +509,7 @@ fn load_surface(hit: Hit, direction: vec3<f32>, width: f32) -> Surface {
 
     var surface: Surface;
     surface.position = p0 * w.x + p1 * w.y + p2 * w.z;
-    var ng = normalize(cross(p1 - p0, p2 - p0));
+    var ng = front_normal(instance, p1 - p0, p2 - p0);
     surface.front_face = dot(ng, direction) < 0.0;
     let side = select(-1.0, 1.0, surface.front_face);
     ng *= side;
@@ -551,7 +558,7 @@ fn load_surface(hit: Hit, direction: vec3<f32>, width: f32) -> Surface {
         let tangent = world_t - vertex_normal * dot(vertex_normal, world_t);
         if (dot(tangent, tangent) > 1.0e-8) {
             let tn = normalize(tangent);
-            let bn = cross(vertex_normal, tn) * select(-1.0, 1.0, t.w >= 0.0);
+            let bn = cross(vertex_normal, tn) * select(-1.0, 1.0, (t.w >= 0.0) == ((instance.flags & FLAG_FLIPPED) == 0u));
             let map = sample_material_texture(instance.normal_texture, uv, uv_width).xyz * 2.0 - 1.0;
             let mapped = normalize((tn * map.x + bn * map.y) * instance.normal_scale + vertex_normal * map.z) * side;
             if (dot(mapped, ng) > 0.0) { n = mapped; }
@@ -864,7 +871,7 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let distance = sqrt(distance2);
     if (distance < 1.0e-5) { return Direct(); }
     let l = to_light / distance;
-    var cos_light = dot(normalize(cross(light.e1, light.e2)), -l);
+    var cos_light = dot(front_normal(instance, light.e1, light.e2), -l);
     if ((instance.flags & FLAG_BILLBOARD) != 0u) { cos_light = 1.0; }
     if (cos_light <= 0.0 && (instance.flags & FLAG_DOUBLE_SIDED) == 0u) { return Direct(); }
     let bsdf = evaluate_bsdf(surface, v, l);
@@ -877,14 +884,16 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
 }
 
 // Lamps and glowing surfaces. Both get a shadow ray where the camera sees the result.
-// Further along only one does, picked by how bright it would be without shadows.
-fn direct_light(surface: Surface, v: vec3<f32>, first: bool) -> Direct {
+// Further along only one does, picked by how bright it would be without shadows. Photons
+// have `brought` this share of what lamps send off a mirror already.
+fn direct_light(surface: Surface, v: vec3<f32>, first: bool, brought: f32) -> Direct {
     if (first) {
         let a = add_shadow(direct_analytic(surface, v), surface);
         let b = add_shadow(direct_emissive(surface, v), surface);
         return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0, false);
     }
-    let a = direct_analytic(surface, v);
+    var a = direct_analytic(surface, v);
+    if (a.distance > 0.0) { a.value = mix(a.value, a.diffuse, brought); }
     let b = direct_emissive(surface, v);
     let weights = vec2<f32>(luminance(a.value), luminance(b.value));
     let total = weights.x + weights.y;
@@ -936,7 +945,7 @@ fn trace_camera(ray: Ray) -> Hit {
         let p0 = hit.object_to_world * vec4<f32>(vertex_position(vertices[tri.x]), 1.0);
         let p1 = hit.object_to_world * vec4<f32>(vertex_position(vertices[tri.y]), 1.0);
         let p2 = hit.object_to_world * vec4<f32>(vertex_position(vertices[tri.z]), 1.0);
-        let ng = normalize(cross(p1 - p0, p2 - p0));
+        let ng = front_normal(instance, p1 - p0, p2 - p0);
         if (dot(ng, ray.direction) < 0.0) { return hit; }
         origin = offset_origin(ray.origin + ray.direction * travelled, ng);
     }
@@ -965,8 +974,9 @@ struct PathSample {
     // Whether what the camera sees, if need be in a mirror or through glass, is in a
     // moving shadow.
     moving_shadow: bool,
-    // Distance to the first surface, negative for sky.
-    first_distance: f32,
+    // Length of the path to what the camera sees, if need be in a mirror or through glass.
+    // For sky in those, to them. Negative for sky.
+    seen_distance: f32,
     did_split: bool,
 };
 
@@ -979,12 +989,16 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     var radiance = vec3<f32>(0.0);
     var throughput = vec3<f32>(1.0);
     var bsdf_pdf = 0.0;
-    // The last bounce was a mirror-like event that light sampling cannot reach.
-    var specular_bounce = true;
-    // Light sampling already looked through every pane crossed since the last
-    // scattering vertex, so emitters seen that way must not count twice.
-    var sampled_through_glass = false;
-    var first_distance = -1.0;
+    // Whether light sampling could reach what the path does: it looks from the last
+    // surface that scattered light straight through glass, but not at what that mirrors.
+    var sampled = false;
+    // How far the path went since that surface.
+    var since = 0.0;
+    // The share of the light from there that photons bring if something focuses it, and of
+    // what is found from here on.
+    var collected = 0.0;
+    var brought = 0.0;
+    var seen_distance = 0.0;
     // Diffuse light from the first surface, and the share of anything found
     // further along the path that left it through the diffuse lobe.
     var diffuse = vec3<f32>(0.0);
@@ -1016,10 +1030,14 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         }
         if (DENOISING && bounce == 1u && hit.kind != KIND_NONE && motion[hit.instance].moved != 0u) { mover = 1.0; }
         if (SPLIT_SIGNALS && bounce == 1u) { specular_distance = select(hit.t, 1.0e4, hit.kind == KIND_NONE); }
+        // What the camera sees is as bright as it is, also in a mirror or through glass. But
+        // not the sun there: a glint of it is so small and bright that it would flicker.
+        let depth = select(bounce, 0u, seen_directly);
         if (hit.kind == KIND_NONE) {
             var seen = sky_radiance(ray.direction, bounce == 0u);
-            if (specular_bounce && !sampled_through_glass) { seen += sun_disc(ray.direction); }
+            if (!sampled) { seen += sun_disc(ray.direction) * (1.0 - brought); }
             let sky = clamp_radiance(throughput * seen, bounce);
+            if (bounce == 0u) { seen_distance = -1.0; }
             radiance += sky;
             taught += taught_share * seen;
             if (SPLIT_SIGNALS) {
@@ -1028,7 +1046,8 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             }
             break;
         }
-        if (bounce == 0u) { first_distance = hit.t; }
+        since += hit.t;
+        if (seen_directly) { seen_distance += hit.t; }
         if (bounce <= 1u) { note_mover(hit.instance); }
 
         cone_width += cone_angle * hit.t;
@@ -1038,14 +1057,15 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
 
         if (max_component(surface.emissive) > 0.0) {
             var weight = 1.0;
-            if (specular_bounce) {
-                weight = select(1.0, 0.0, sampled_through_glass && surface.light_pdf > 0.0);
-            } else if (surface.light_pdf > 0.0) {
-                var cosine = max(abs(dot(surface.geometric_normal, v)), 1.0e-6);
-                if ((surface.flags & FLAG_BILLBOARD) != 0u) { cosine = 1.0; }
-                weight = power_heuristic(bsdf_pdf, surface.light_pdf * hit.t * hit.t / cosine);
+            if (surface.light_pdf > 0.0) {
+                if (sampled) {
+                    var cosine = max(abs(dot(surface.geometric_normal, v)), 1.0e-6);
+                    if ((surface.flags & FLAG_BILLBOARD) != 0u) { cosine = 1.0; }
+                    weight = power_heuristic(bsdf_pdf, surface.light_pdf * since * since / cosine);
+                }
+                weight *= 1.0 - brought;
             }
-            let emitted = clamp_radiance(throughput * surface.emissive * weight, bounce);
+            let emitted = clamp_radiance(throughput * surface.emissive * weight, depth);
             radiance += emitted;
             taught += taught_share * surface.emissive * weight;
             if (SPLIT_SIGNALS) {
@@ -1081,6 +1101,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         }
         if (bounce == globals.max_bounces) { break; }
 
+        let focuses = CAUSTICS && (surface.flags & FLAG_CAUSTIC) != 0u;
         if ((surface.flags & FLAG_GLASS) != 0u) {
             var half = SPLIT_NONE;
             if (bounce == 0u && split != SPLIT_NONE) {
@@ -1091,17 +1112,18 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             if (half != SPLIT_NONE) { branch_weight = max(max_component(glass.weight), 1.0e-3); }
             throughput *= glass.weight;
             taught_share *= glass.weight;
-            sampled_through_glass = sampled_through_glass && glass.transmitted;
-            specular_bounce = true;
+            sampled = sampled && glass.transmitted && !focuses;
+            if (focuses) { brought = collected; }
+            // Not what few of the paths find.
+            seen_directly = seen_directly && is_glass(surface) && (glass.transmitted || half != SPLIT_NONE);
             let side = select(1.0, -1.0, glass.transmitted);
             ray.origin = offset_origin(surface.position, surface.geometric_normal * side);
             ray.direction = glass.direction;
         } else {
             met_moving_shadow = false;
-            let light = direct_light(surface, v, bounce == 0u);
+            let light = direct_light(surface, v, bounce == 0u, select(0.0, collected, focuses));
             if (seen_directly) { moving_shadow = met_moving_shadow; }
-            seen_directly = seen_directly && is_mirror(surface);
-            let direct = clamp_radiance(throughput * light.value, bounce);
+            let direct = clamp_radiance(throughput * light.value, depth);
             radiance += direct;
             taught += taught_share * light.value;
             if (SPLIT_SIGNALS && bounce == 0u) {
@@ -1114,8 +1136,8 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             }
             if (CAUSTICS && surface.metallic < 1.0) {
                 let shade = surface.base_color * (1.0 - surface.metallic) * 0.96 / PI;
-                let caustics = shade * caustic_light(surface, bounce == 0u);
-                let focused = clamp_radiance(throughput * caustics, bounce);
+                let caustics = shade * caustic_light(surface, seen_directly);
+                let focused = clamp_radiance(throughput * caustics, depth);
                 radiance += focused;
                 taught += taught_share * caustics;
                 if (SPLIT_SIGNALS) { diffuse += focused * select(diffuse_share, vec3<f32>(1.0), bounce == 0u); }
@@ -1128,8 +1150,13 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             taught_share *= bsdf.value / bsdf.pdf;
             if (SPLIT_SIGNALS && bounce == 0u) { diffuse_share = bsdf.diffuse / max(bsdf.value, vec3<f32>(1.0e-20)); }
             bsdf_pdf = bsdf.pdf;
-            specular_bounce = false;
-            sampled_through_glass = true;
+            sampled = true;
+            since = 0.0;
+            // Photons end where light is scattered evenly, and go on where it is mirrored.
+            let evenly = luminance(bsdf.diffuse) / max(luminance(bsdf.value), 1.0e-20);
+            collected = select(evenly, collected * (1.0 - evenly), focuses);
+            brought = 0.0;
+            seen_directly = seen_directly && is_mirror(surface);
             ray.origin = offset_origin(surface.position, surface.geometric_normal);
             ray.direction = l;
         }
@@ -1150,7 +1177,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     if (LIGHT_CACHE && teaching) { teach_cell(taught_place, clamp_radiance(taught, 1u)); }
 
     let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
-    return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, moving_shadow, first_distance, did_split);
+    return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, moving_shadow, seen_distance, did_split);
 }
 
 // ---- G-buffer ------------------------------------------------------------
@@ -1506,7 +1533,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular = vec3<f32>(0.0);
     var emission = vec3<f32>(0.0);
     var specular_distance = 0.0;
-    var first_distance = 0.0;
+    var seen_distance = 0.0;
     var mover = 0.0;
     var moving_shadow = 0.0;
     // For pixels guided by what is seen through them, all light is filtered as the
@@ -1548,16 +1575,18 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let weight = share * cover;
             share -= weight;
-            var radiance = vec3<f32>(0.0);
-            var distance = -1.0;
             // Glass is followed both ways, instead of picking one at random, when
             // there is a denoiser to keep them apart.
             for (var half = SPLIT_REFLECT; half <= select(SPLIT_REFLECT, SPLIT_TRANSMIT, DENOISING); half++) {
                 let path = path_radiance(ray, select(SPLIT_NONE, half, DENOISING));
-                distance = path.first_distance;
                 // A single NaN would stay in the running average forever.
                 if (all(path.radiance >= vec3<f32>(0.0)) && all(path.radiance < vec3<f32>(1.0e8))) {
-                    radiance += path.radiance;
+                    var radiance = path.radiance;
+                    if (path.seen_distance >= 0.0) {
+                        radiance = view_fog(radiance, ray.direction, path.seen_distance,
+                            globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
+                    }
+                    sum += weight * radiance;
                     if (SPLIT_SIGNALS) {
                         let reflected = path.did_split && half == SPLIT_REFLECT;
                         if (reflected) {
@@ -1570,6 +1599,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                             specular += weight * max(path.radiance - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
                         }
                         if (reflected || !path.did_split) { specular_distance += weight * path.specular_distance; }
+                        if (!reflected) { seen_distance += weight * max(path.seen_distance, 0.0); }
                         mover = max(mover, path.mover);
                         if (path.moving_shadow && !reflected) { moving_shadow += weight; }
                         if (layered && !reflected) {
@@ -1581,12 +1611,6 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 if (!path.did_split) { break; }
             }
-            if (distance >= 0.0) {
-                radiance = view_fog(radiance, ray.direction, distance,
-                    globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
-            }
-            first_distance += weight * max(distance, 0.0);
-            sum += weight * radiance;
         }
     }
     var previous = vec4<f32>(0.0);
@@ -1606,7 +1630,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
         signals[index] = Signals(
             vec4<f32>(diffuse / seen_albedo * scale, mover),
             vec4<f32>(specular * scale, specular_distance * scale),
-            vec4<f32>(emission * scale, first_distance * scale),
+            vec4<f32>(emission * scale, seen_distance * scale),
         );
     }
 }

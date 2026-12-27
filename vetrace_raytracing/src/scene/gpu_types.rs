@@ -13,6 +13,8 @@ pub(crate) const FLAG_BILLBOARD: u32 = 32;
 pub(crate) const FLAG_TINTED_GLOW: u32 = 64;
 /// Photons carry the light that it bends or mirrors.
 pub(crate) const FLAG_CAUSTIC: u32 = 128;
+/// A negative scale turned it inside out.
+pub(crate) const FLAG_FLIPPED: u32 = 256;
 
 pub(crate) const LIGHT_DIRECTIONAL: u32 = 0;
 pub(crate) const LIGHT_POINT: u32 = 1;

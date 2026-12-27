@@ -62,13 +62,13 @@ fn upload_cubemap(device: &wgpu::Device, queue: &wgpu::Queue, asset: &CubemapAss
     let texels = asset.face_size as usize * asset.face_size as usize * 6;
     if texels == 0 { return None; }
     if asset.rgba16f.len() == texels * 4 {
-        // A single infinite texel would turn every path that sees it white.
-        let limit = f16::from_f32(60_000.0);
+        // A single infinite texel would turn every path that sees it white. Also turns
+        // what is not a number into 0.
+        let usable = |bits: u16| f16::from_f32(f16::from_bits(bits).to_f32().max(0.0).min(60_000.0));
         let pixels: Vec<u16> = asset
             .rgba16f
             .iter()
-            .map(|bits| f16::from_bits(*bits))
-            .map(|value| if value.is_finite() { value.min(limit) } else { limit }.to_bits())
+            .map(|bits| usable(*bits).to_bits())
             .collect();
         let bytes = bytemuck::cast_slice(&pixels);
         return Some(create_cubemap(device, queue, asset.face_size, wgpu::TextureFormat::Rgba16Float, 8, bytes));

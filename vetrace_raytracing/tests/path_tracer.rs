@@ -106,7 +106,7 @@ impl Harness {
             self.queue.submit([encoder.finish()]);
             if self.tracer.stats().accumulated_samples >= samples { break; }
         }
-        self.read_image(size)
+        self.read_image(self.tracer.stats().size.0)
     }
 
     fn read_image(&self, size: u32) -> Vec<Vec3> {
@@ -1539,5 +1539,196 @@ fn shadows_that_stand_still_are_left_to_dlss_as_the_camera_moves() {
     for step in 0..40 {
         let marked = frame(step as f32).iter().filter(|value| **value > 0.0).count();
         assert_eq!(marked, 0, "pixels marked in frame {step}");
+    }
+}
+
+fn metal(roughness: f32) -> Material { Material { base_color: Vec3::ONE, metallic: 1.0, roughness, ..Material::default() } }
+
+#[test]
+fn photons_do_not_repeat_the_light_that_paths_find() {
+    let Some(mut harness) = Harness::new() else { return };
+    // Sunlight that a metal wall sends down to the floor in front of it.
+    let mut render = |caustics: bool| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 4.0, 0.01), Vec3::ZERO, 12.0);
+        scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+        scene.add(PrimitiveShape::Cube, Vec3::new(0.2, 4.0, 6.0), Vec3::new(1.6, 2.0, 0.0), Quat::IDENTITY, metal(0.19));
+        scene.sun(Vec3::new(1.0, -0.8, 0.0), 3.0);
+        mean(&harness.render(&scene, &RaytracingSettings { caustics, ..exact(3) }, 24, 2048))
+    };
+    assert_close(render(true), render(false), 0.03, "light off a metal wall");
+}
+
+#[test]
+fn a_lamp_behind_glass_shows_in_a_mirror() {
+    let Some(mut harness) = Harness::new() else { return };
+    for (name, pane) in [("window", Material { thin_glass: true, ..solid_glass(Vec3::ONE) }), ("slab", solid_glass(Vec3::ONE))] {
+        for (roughness, caustics) in [(0.0, false), (0.15, false), (0.0, true), (0.15, true)] {
+            // The camera is between the mirror and the pane, with its back to the lamp.
+            let mut scene = Scene::new(0.0, Vec3::ZERO, Vec3::NEG_Z, 6.0);
+            scene.add(PrimitiveShape::Cube, Vec3::new(4.0, 4.0, 0.1), Vec3::new(0.0, 0.0, -3.0), Quat::IDENTITY, metal(roughness));
+            scene.add(PrimitiveShape::Cube, Vec3::new(6.0, 6.0, 0.05), Vec3::new(0.0, 0.0, 2.0), Quat::IDENTITY, pane.clone());
+            scene.add(PrimitiveShape::Cube, Vec3::new(3.0, 3.0, 0.1), Vec3::new(0.0, 0.0, 5.0), Quat::IDENTITY, glow(2.0));
+            let seen = center(&harness.render(&scene, &RaytracingSettings { caustics, ..exact(6) }, 9, 256), 9);
+            // The pane takes up to 15%, and the mirror gives some of that back.
+            assert!((1.65..1.95).contains(&seen), "{name}, roughness {roughness}, caustics {caustics}: {seen}");
+        }
+    }
+}
+
+#[test]
+fn windows_dim_neither_lamps_nor_fog() {
+    let Some(mut harness) = Harness::new() else { return };
+    let settings = RaytracingSettings { firefly_clamp: 10.0, ..exact(6) };
+    let mut render = |window: bool, bright: f32, fog: f32| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 6.0);
+        if window { scene.add(PrimitiveShape::Cube, Vec3::new(4.0, 4.0, 0.02), Vec3::new(0.0, 0.0, 3.0), Quat::IDENTITY, Material { thin_glass: true, ..solid_glass(Vec3::ONE) }); }
+        scene.add(PrimitiveShape::Cube, Vec3::new(3.0, 3.0, 0.1), Vec3::ZERO, Quat::IDENTITY, glow(bright));
+        let mut frame = build_render_frame(&scene.engine);
+        frame.fog = Some(VolumetricFog { enabled: fog > 0.0, density: fog, ..VolumetricFog::default() });
+        center(&harness.render_frame(&scene, &frame, &settings, 9, 512), 9)
+    };
+    // Brighter than what bounced light is limited to.
+    assert_close(render(true, 50.0, 0.0) / 50.0, render(true, 1.0, 0.0), 0.02, "a bright lamp behind a window");
+    // The window reflects some of the dark behind the camera instead.
+    assert_close(render(true, 0.0, 0.1), render(false, 0.0, 0.1), 0.15, "fog in front of something black behind a window");
+}
+
+#[test]
+fn objects_turned_inside_out_by_their_scale_look_the_same() {
+    let Some(mut harness) = Harness::new() else { return };
+    for (name, material) in [("matte", matte(0.7)), ("glass", solid_glass(Vec3::new(0.9, 0.5, 0.3))), ("metal", metal(0.1)), ("lamp", glow(2.0))] {
+        for double_sided in [true, false] {
+            let mut render = |scale: Vec3| {
+                let mut scene = Scene::new(0.3, Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO, 40.0);
+                scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::new(0.0, -1.0, 0.0), Quat::IDENTITY, matte(0.4));
+                let renderable = Renderable { visible: true, ..Renderable::default() };
+                let shape = Shape { primitive: PrimitiveShape::Sphere, size: Vec3::splat(1.6) };
+                let material = Material { double_sided, ..material.clone() };
+                scene.engine.spawn_actor("ball").with(Transform { scale, ..Transform::default() }).bundle(RenderBundle { shape, material, renderable }).build();
+                scene.sun(Vec3::new(0.0, -1.0, -0.5), 3.0);
+                harness.render(&scene, &exact(4), 48, 64)
+            };
+            let (plain, flipped) = (render(Vec3::ONE), render(Vec3::new(-1.0, 1.0, 1.0)));
+            let off = plain.iter().zip(&flipped).map(|(a, b)| (*a - *b).abs().element_mean()).sum::<f32>() / plain.len() as f32;
+            assert!(off < 0.02, "{name}, double sided {double_sided}: {off}");
+        }
+    }
+}
+
+struct Dice(u32);
+impl Dice {
+    fn roll(&mut self) -> f32 { self.0 = self.0.wrapping_mul(747796405).wrapping_add(2891336453); let w = ((self.0 >> ((self.0 >> 28) + 4)) ^ self.0).wrapping_mul(277803737); (((w >> 22) ^ w) >> 8) as f32 / 16777216.0 }
+    fn range(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.roll() }
+    fn vec(&mut self, a: f32, b: f32) -> Vec3 { Vec3::new(self.range(a, b), self.range(a, b), self.range(a, b)) }
+}
+
+fn random_scene(seed: u32) -> (Scene, String) {
+    let mut dice = Dice(seed.wrapping_mul(7919) + 17);
+    let mut told = String::new();
+    let mut scene = Scene::new(dice.range(0.0, 0.6), Vec3::new(dice.range(-2.0, 2.0), dice.range(1.0, 3.0), 6.0), Vec3::new(0.0, 0.8, 0.0), 45.0);
+    let floor = Material { base_color: dice.vec(0.2, 0.9), roughness: dice.range(0.2, 1.0), ..Material::default() };
+    scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, floor);
+    for _ in 0..7 {
+        let color = dice.vec(0.2, 0.95);
+        let roughness = dice.range(0.05, 1.0);
+        let kind = (dice.roll() * 8.0) as u32;
+        let base = Material { base_color: color, roughness, double_sided: dice.roll() < 0.5, ..Material::default() };
+        let material = match kind {
+            0 | 1 => base,
+            2 => Material { metallic: 1.0, roughness: dice.range(0.0, 0.5), ..base },
+            3 => Material { metallic: dice.roll(), ..base },
+            4 => Material { is_glass: true, roughness: if dice.roll() < 0.5 { 0.0 } else { 0.3 }, ior: 1.5, ..base },
+            5 => Material { is_glass: true, thin_glass: true, roughness: 0.0, ..base },
+            6 => Material { alpha: dice.range(0.1, 0.9), alpha_mode: AlphaMode::Blend, ..base },
+            _ => Material { emissive: dice.vec(0.0, 4.0), ..base },
+        };
+        told += &format!("{} ", ["matte", "matte", "metal", "mixed", "glass", "thin", "blend", "glow"][kind as usize]);
+        let shape = if dice.roll() < 0.5 { PrimitiveShape::Sphere } else { PrimitiveShape::Cube };
+        let place = Vec3::new(dice.range(-2.5, 2.5), dice.range(0.3, 2.0), dice.range(-2.5, 2.0));
+        let flip = if dice.roll() < 0.3 { Vec3::new(-1.0, 1.0, 1.0) } else { Vec3::ONE };
+        let axis = dice.vec(-1.0, 1.0).normalize_or_zero() + Vec3::Y * 0.01;
+        let size = dice.vec(0.4, 1.3);
+        scene.engine.spawn_actor("thing").with(Transform { translation: place, rotation: Quat::from_axis_angle(axis.normalize(), dice.range(0.0, 6.0)), scale: flip })
+            .bundle(RenderBundle { shape: Shape { primitive: shape, size: if matches!(shape, PrimitiveShape::Sphere) { Vec3::splat(size.x) } else { size } }, material, renderable: Renderable { visible: true, ..Renderable::default() } }).build();
+    }
+    if dice.roll() < 0.6 { scene.sun(Vec3::new(dice.range(-1.0, 1.0), -1.0, dice.range(-1.0, 1.0)), dice.range(0.5, 4.0)); told += "sun "; }
+    if dice.roll() < 0.6 {
+        let light = PointLight { intensity: dice.range(2.0, 15.0), shadow_mode: ShadowMode::Soft, ..PointLight::default() };
+        scene.engine.spawn_actor("lamp").with(Transform { translation: Vec3::new(dice.range(-3.0, 3.0), 4.0, dice.range(-2.0, 3.0)), ..Transform::default() }).with(light).build(); told += "point ";
+    }
+    (scene, told)
+}
+
+#[test]
+fn every_way_to_trace_a_scene_gives_the_same_light() {
+    if Harness::new().is_none() { return };
+    let size = 32;
+    let reference = RaytracingSettings { firefly_clamp: 0.0, ..RaytracingSettings::default() };
+    for seed in [3, 15] {
+        let (scene, inside) = random_scene(seed);
+        let expected = mean(&Harness::new().unwrap().render(&scene, &reference, size, 1024));
+        let photons = RaytracingSettings { caustics: true, ..reference.clone() };
+        assert_close(mean(&Harness::new().unwrap().render(&scene, &photons, size, 1024)), expected, 0.02, &format!("photons, {inside}"));
+        for (light_cache, caustics) in [(false, false), (true, true)] {
+            let mut harness = Harness::new().unwrap();
+            harness.tracer.set_upscaling(Some((size, size)));
+            let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache, caustics, ..reference.clone() };
+            // The light cache has to learn first.
+            for _ in 0..30 { harness.render(&scene, &settings, size, 16); }
+            let found = (0..40).map(|_| mean(&harness.render(&scene, &settings, size, 16))).sum::<f32>() / 40.0;
+            assert_close(found, expected, 0.03, &format!("light cache {light_cache}, photons {caustics}, {inside}"));
+        }
+    }
+}
+
+#[test]
+fn anything_can_change_at_any_time() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut dice = Dice(5);
+    let modes = [RaytracingMode::Reference, RaytracingMode::Raw, RaytracingMode::Denoised, RaytracingMode::Dlss];
+    let mut settings = RaytracingSettings::default();
+    let (mut size, mut seed) = (32, 0);
+    for step in 0..150 {
+        if dice.roll() < 0.25 { seed = (dice.roll() * 60.0) as u32; }
+        if dice.roll() < 0.15 { size = [1, 2, 7, 8, 9, 31, 32, 48, 65][(dice.roll() * 9.0) as usize]; }
+        if dice.roll() < 0.2 { settings.mode = modes[(dice.roll() * 4.0) as usize]; }
+        if dice.roll() < 0.2 { settings.caustics = !settings.caustics; }
+        if dice.roll() < 0.2 { settings.light_cache = !settings.light_cache; }
+        if dice.roll() < 0.1 { settings.max_bounces = [0, 1, 2, 6, 40][(dice.roll() * 5.0) as usize]; }
+        if dice.roll() < 0.1 { settings.photons = [0, 1, 5000, u32::MAX][(dice.roll() * 4.0) as usize]; }
+        if dice.roll() < 0.1 { harness.tracer.reset_history(); }
+        if dice.roll() < 0.1 { let half = (size / 2).max(1); harness.tracer.set_upscaling((dice.roll() < 0.7).then_some((size, size)).or((dice.roll() < 0.3).then_some((half, half)))); }
+        let (mut scene, _) = match seed % 10 {
+            0 => (Scene::new(0.3, Vec3::Y, Vec3::ZERO, 60.0), String::new()),
+            1 => {
+                // Far more lights than are looked at one by one.
+                let (mut scene, told) = random_scene(seed);
+                for i in 0..50 {
+                    let light = PointLight { intensity: dice.range(0.0, 3.0), shadow_mode: ShadowMode::Soft, ..PointLight::default() };
+                    scene.engine.spawn_actor("lamp").with(Transform { translation: Vec3::new((i % 7) as f32 - 3.0, 2.0, (i / 7) as f32 - 3.0), ..Transform::default() }).with(light).build();
+                }
+                (scene, told)
+            }
+            2 => {
+                let (mut scene, told) = random_scene(seed);
+                for scale in [Vec3::ZERO, Vec3::splat(f32::NAN), Vec3::new(1.0, 0.0, 1.0), Vec3::splat(1.0e6), Vec3::splat(1.0e-7), Vec3::NEG_ONE] {
+                    scene.engine.spawn_actor("odd").with(Transform { scale, translation: dice.vec(-2.0, 2.0), ..Transform::default() }).bundle(RenderBundle {
+                        shape: Shape::default(), material: Material { emissive: Vec3::ONE, ..Material::default() }, renderable: Renderable { visible: true, ..Renderable::default() },
+                    }).build();
+                }
+                (scene, told)
+            }
+            _ => random_scene(seed),
+        };
+        let wobble = dice.vec(-0.05, 0.05);
+        let camera = scene.engine.get_resource_mut::<Camera>().unwrap();
+        camera.position += wobble;
+        // Inside things too.
+        if dice.roll() < 0.05 { camera.position = dice.vec(-1.0, 1.0); }
+        let image = harness.render(&scene, &settings, size, 1);
+        let bad = image.iter().filter(|p| !p.is_finite() || p.min_element() < 0.0).count();
+        assert_eq!(bad, 0, "step {step}, seed {seed}, size {size}, {settings:?}");
+        let odd = harness.gbuffer(harness.tracer.stats().size.0).iter().filter(|t| !t.depth.is_finite() || !t.motion[0].is_finite() || !t.motion[1].is_finite() || !t.previous_depth.is_finite() || !t.moving_shadow.is_finite()).count();
+        assert_eq!(odd, 0, "guides, step {step}, seed {seed}, size {size}, {settings:?}");
     }
 }
