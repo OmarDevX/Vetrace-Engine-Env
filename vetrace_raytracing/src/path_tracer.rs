@@ -16,6 +16,8 @@ use crate::{DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, Raytr
 pub fn required_features() -> wgpu::Features {
     wgpu::Features::EXPERIMENTAL_RAY_QUERY
         | wgpu::Features::TEXTURE_BINDING_ARRAY
+        // To write DLSS's responsivity mask, which has to be `R16Float`.
+        | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING
 }
 
@@ -79,7 +81,8 @@ pub struct PathTracer {
     emissive: TableBuffer,
     motion: TableBuffer,
     history: MotionHistory,
-    previous_view_proj: Option<Mat4>,
+    /// The previous frame's view projection, and where its camera was.
+    previous_view: Option<(Mat4, Vec3)>,
     globals: wgpu::Buffer,
     resolve_uniform: wgpu::Buffer,
     image: ImageBuffers,
@@ -252,7 +255,7 @@ impl ImageBuffers {
             size,
             accumulation: storage_buffer(device, "vetrace_raytracing accumulation", pixels * 16),
             depth: storage_buffer(device, "vetrace_raytracing depth", pixels * 4),
-            gbuffer: storage_buffer(device, "vetrace_raytracing G-buffer", pixels * 32),
+            gbuffer: storage_buffer(device, "vetrace_raytracing G-buffer", pixels * 40),
             signals: storage_buffer(device, "vetrace_raytracing signals", pixels * 48),
         }
     }
@@ -275,7 +278,7 @@ impl PathTracer {
             emissive: TableBuffer::new(device, "vetrace_raytracing emissive triangles", 4096),
             motion: TableBuffer::new(device, "vetrace_raytracing motion", 64 * size_of::<GpuMotion>() as u64),
             history: MotionHistory::default(),
-            previous_view_proj: None,
+            previous_view: None,
             globals: uniform_buffer(device, "vetrace_raytracing globals", size_of::<GpuGlobals>()),
             resolve_uniform: uniform_buffer(device, "vetrace_raytracing resolve", size_of::<GpuResolve>()),
             image: ImageBuffers::new(device, (1, 1)),
@@ -329,7 +332,7 @@ impl PathTracer {
     /// reports no motion. Call after skipping frames.
     pub fn reset_history(&mut self) {
         self.history.clear();
-        self.previous_view_proj = None;
+        self.previous_view = None;
         self.history_valid = false;
         self.upscale_history = false;
     }
@@ -376,7 +379,7 @@ impl PathTracer {
         if environment_changed { self.bindings = None; }
         if self.image.size != size {
             self.image = ImageBuffers::new(&self.device, size);
-            self.previous_view_proj = None;
+            self.previous_view = None;
             self.history_valid = false;
             self.denoiser = None;
             self.upscale = None;
@@ -573,6 +576,7 @@ impl PathTracer {
             clamp_indirect: firefly_clamp(settings, frame),
             environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
             previous_view_proj: [[0.0; 4]; 4],
+            previous_camera: [0.0; 4],
             jitter: [0.0; 2],
             fixed_jitter: 0,
             beam_count: 0,
@@ -583,7 +587,7 @@ impl PathTracer {
             pixel_angle: 0.0,
             // Small pictures have too few rays to fill small cells.
             light_cell_angle: screen_angle / (size.1 as f32 / 8.0).clamp(8.0, 64.0),
-            light_kept: light_cache::kept(self.lighting.changed, self.lighting.change),
+            light_kept: 0.0,
             photons_per_cell: 0.0,
         };
         self.plan_caustics(settings, screen_angle / size.1.max(1) as f32, &mut globals);
@@ -613,8 +617,12 @@ impl PathTracer {
             self.image_signature = !signature;
         }
 
-        // Set after the signature: it is not a change of view by itself.
-        globals.previous_view_proj = self.previous_view_proj.unwrap_or(view_projection).to_cols_array_2d();
+        // Set after the signature: these are not a change of view by themselves.
+        globals.light_kept = light_cache::kept(self.lighting.changed, self.lighting.change);
+        let view = (view_projection, frame.camera.position);
+        let (previous_view_proj, previous_camera) = self.previous_view.unwrap_or(view);
+        globals.previous_view_proj = previous_view_proj.to_cols_array_2d();
+        globals.previous_camera = previous_camera.extend(f32::from(u8::from(self.lighting.changed))).to_array();
         self.split_signals = settings.mode != RaytracingMode::Reference;
         if self.denoising {
             self.prepare_denoiser(&mut globals, view_projection);
@@ -626,7 +634,7 @@ impl PathTracer {
         if self.upscaling.is_none() { self.upscale_history = false; }
         let cached = settings.light_cache && (self.denoising || self.upscaling.is_some());
         if self.light_cache.set_active(&self.device, cached) { self.bindings = None; }
-        self.previous_view_proj = Some(view_projection);
+        self.previous_view = Some(view);
 
         let limit = if settings.max_samples == 0 { u32::MAX / 2 } else { settings.max_samples };
         self.samples_this_frame = globals.samples_per_frame.min(limit.saturating_sub(self.sample_index));
@@ -671,7 +679,7 @@ impl PathTracer {
         denoiser.update(&self.queue, &GpuDenoise {
             size: globals.size,
             history_valid: u32::from(self.history_valid && !cut),
-            camera_moved: u32::from(self.previous_view_proj != Some(view_projection)),
+            camera_moved: u32::from(globals.previous_view_proj != globals.view_proj),
             camera_position: globals.camera_position,
             forward: forward.extend(0.0).to_array(),
             right: right.extend(0.0).to_array(),
@@ -719,6 +727,9 @@ impl PathTracer {
             up: up.extend(0.0).to_array(),
             size: globals.size,
             jitter: globals.jitter,
+            frame: self.frame_number,
+            reset: u32::from(self.upscale_reset),
+            _pad: [0; 2],
         };
     }
 
@@ -774,7 +785,6 @@ impl PathTracer {
         let targets = self.upscale.get_or_insert_with(|| {
             let sources = InputSources {
                 gbuffer: &image.gbuffer,
-                signals: &image.signals,
                 accumulation: &image.accumulation,
             };
             self.upscale_pipelines.targets(&self.device, sources, image.size, self.output_size)

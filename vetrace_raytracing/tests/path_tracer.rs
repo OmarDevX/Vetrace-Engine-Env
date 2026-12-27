@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 use glam::{Mat4, Quat, Vec3};
 use vetrace_core::{Engine, Plugin, Transform};
 use vetrace_raytracing::*;
-use vetrace_render::extension::{scene_geometry, wgpu, SceneGeometry};
+use vetrace_render::extension::{SCENE_DEPTH_FORMAT, scene_geometry, wgpu, SceneGeometry};
 use vetrace_render::*;
 
 struct Harness {
@@ -147,7 +147,9 @@ struct Texel {
     object_id: u32,
     motion: [f32; 2],
     previous_depth: f32,
-    _pad: u32,
+    _specular_f0: u32,
+    specular_motion: u32,
+    moving_shadow: f32,
 }
 
 impl Texel {
@@ -1323,4 +1325,175 @@ fn particles_that_are_not_ray_traced_leave_the_image_alone() {
     let batches: Vec<_> = scene.engine.raw_world().query::<ParticleBatch>().into_iter().map(|(entity, _)| entity).collect();
     for entity in batches { scene.engine.raw_world_mut().get_mut::<ParticleBatch>(entity).unwrap().ray_traced = false; }
     assert_eq!(harness.render(&scene, &exact(2), 16, 16), empty);
+}
+
+/// A card that glows in the colors of the coordinates printed on it.
+fn add_card(scene: &mut Scene, position: Vec3, rotation: Quat, size: f32) {
+    let assets = scene.engine.get_resource_mut::<RenderAssets>().unwrap();
+    let texture = assets.insert_texture(TextureAsset {
+        name: "coordinates".into(),
+        width: 256,
+        height: 256,
+        rgba8: (0..256 * 256).flat_map(|i: u32| [(i % 256) as u8, (i / 256) as u8, 255, 255]).collect(),
+        ..TextureAsset::default()
+    });
+    let vertices = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
+        .map(|(x, y)| MeshVertex { position: Vec3::new(x, y, 0.0) * size, normal: Vec3::Z, uv: glam::Vec2::new(x + 0.5, y + 0.5), ..MeshVertex::default() });
+    let mesh = assets.insert_mesh(MeshAsset { name: "card".into(), vertices: vertices.to_vec(), indices: vec![0, 1, 2, 0, 2, 3], ..MeshAsset::default() });
+    scene.engine
+        .spawn_actor("card")
+        .with(Transform { translation: position, rotation, ..Transform::default() })
+        .bundle(RenderBundle {
+            shape: Shape::default(),
+            material: Material { base_color: Vec3::ZERO, emissive: Vec3::ONE, emissive_texture: Some(texture), double_sided: true, ..Material::default() },
+            renderable: Renderable { visible: true, mesh: Some(mesh), ..Renderable::default() },
+        })
+        .build();
+}
+
+/// Which coordinates each pixel shows, where it shows the card and nothing else.
+fn coordinates(image: &[Vec3]) -> Vec<Option<glam::Vec2>> {
+    let encoded = |v: f32| if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let full = image.iter().map(|pixel| pixel.z).fold(0.0, f32::max) * 0.8;
+    image.iter().map(|pixel| (pixel.z > full).then(|| glam::Vec2::new(encoded(pixel.x / pixel.z), encoded(pixel.y / pixel.z)))).collect()
+}
+
+/// How many pixels the motion is off on average. `scene` takes the time and how rough what
+/// is shiny is. With a roughness, this is about the motion of reflections.
+fn motion_error(scene: &dyn Fn(f32, f32) -> Scene, roughness: Option<f32>) -> f32 {
+    let mut harness = Harness::new().unwrap();
+    let size = 160;
+    let guided = RaytracingSettings { mode: RaytracingMode::Dlss, ..exact(6) };
+    harness.tracer.set_upscaling(Some((size, size)));
+    let [before, after] = [0.0, 1.0].map(|time| {
+        harness.render(&scene(time, roughness.unwrap_or(0.0)), &guided, size, 1);
+        let texels = harness.gbuffer(size);
+        (texels, coordinates(&Harness::new().unwrap().render(&scene(time, 0.0), &exact(6), size, 64)))
+    });
+    let mut errors = Vec::new();
+    for (i, texel) in after.0.iter().enumerate() {
+        let motion = match roughness {
+            Some(_) => [texel.specular_motion, texel.specular_motion >> 16].map(|bits| half::f16::from_bits(bits as u16).to_f32()),
+            None => texel.motion,
+        };
+        let (x, y) = ((i as u32 % size) as f32 + motion[0], (i as u32 / size) as f32 + motion[1]);
+        let at = |x: f32, y: f32| {
+            let inside = (0.0..size as f32).contains(&x) && (0.0..size as f32).contains(&y);
+            inside.then(|| before.1[(y as u32 * size + x as u32) as usize]).flatten()
+        };
+        let (Some(now), Some(a), Some(b), Some(c), Some(d)) =
+            (after.1[i], at(x, y), at(x + 1.0, y), at(x, y + 1.0), at(x + 1.0, y + 1.0)) else { continue };
+        let found = a.lerp(b, x.fract()).lerp(c.lerp(d, x.fract()), y.fract());
+        // From coordinates to pixels.
+        let (Some(left), Some(right), Some(up), Some(down)) = (at(x - 3.0, y), at(x + 3.0, y), at(x, y - 3.0), at(x, y + 3.0)) else { continue };
+        let pixels = (glam::Mat2::from_cols(right - left, down - up) * (1.0 / 6.0)).inverse();
+        errors.push((pixels * (found - now)).length());
+    }
+    assert!(errors.len() > 100, "the card shows on {} pixels", errors.len());
+    errors.iter().sum::<f32>() / errors.len() as f32
+}
+
+#[test]
+fn reflections_and_glass_are_followed_as_everything_moves() {
+    if Harness::new().is_none() { return };
+    let metal = |roughness| Material { base_color: Vec3::ONE, metallic: 1.0, roughness, ..Material::default() };
+    let (slab, block, ball) = (Vec3::new(4.0, 4.0, 0.1), Vec3::new(4.0, 4.0, 1.0), Vec3::splat(2.0));
+    let (behind, far_behind) = ((Vec3::new(-0.2, 0.0, 5.0), 3.0), (Vec3::new(0.0, 0.0, 5.0), 16.0));
+    let (beyond, near_beyond) = ((Vec3::new(0.0, -0.3, -4.0), 2.4), (Vec3::new(0.0, 0.0, -4.0), 3.0));
+    // What is shiny or clear, whether it is metal, and where the card is that shows in it.
+    for (name, shape, size, z, is_metal, (card, card_size)) in [
+        ("mirror", PrimitiveShape::Cube, slab, -2.0, true, behind),
+        ("chrome ball", PrimitiveShape::Sphere, ball, -2.0, true, far_behind),
+        ("window", PrimitiveShape::Cube, slab, -1.0, false, beyond),
+        ("glass block", PrimitiveShape::Cube, block, -1.0, false, beyond),
+        ("glass ball", PrimitiveShape::Sphere, ball, -1.0, false, near_beyond),
+    ] {
+        let scene = |time: f32, roughness: f32| {
+            let place = Vec3::new(0.0, 0.0, z) + Vec3::new(0.02, 0.01, 0.03) * time;
+            let camera = Vec3::new(0.06, 0.02, -0.08) * time;
+            let mut scene = Scene::new(0.0, Vec3::new(0.3, 0.8, 4.0) + camera, Vec3::new(0.0, 0.0, z) + camera, 40.0);
+            let material = if is_metal { metal(roughness) } else { solid_glass(Vec3::ONE) };
+            let turn = Quat::from_axis_angle(Vec3::new(0.3, 1.0, 0.1).normalize(), 0.01 * time);
+            scene.add(shape, size, place, turn, material);
+            add_card(&mut scene, card + Vec3::new(0.05, 0.02, 0.04) * time, Quat::from_rotation_y(0.1), card_size);
+            scene
+        };
+        for roughness in [None, is_metal.then_some(0.2)].into_iter().take(1 + usize::from(is_metal)) {
+            let error = motion_error(&scene, roughness);
+            assert!(error < 0.3, "{name}, roughness {roughness:?}: {error} pixels off");
+        }
+    }
+}
+
+/// One of the textures for DLSS, from a frame traced at `size`.
+fn dlss_input(harness: &mut Harness, scene: &Scene, view: DlssView, size: u32) -> Vec<f32> {
+    let settings = RaytracingSettings { mode: RaytracingMode::Dlss, dlss_view: view, ..exact(2) };
+    harness.tracer.set_upscaling(Some((size, size)));
+    harness.render(scene, &settings, size, 1);
+    let texture = |format, usage| {
+        harness.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+            view_formats: &[],
+        })
+    };
+    let color_format = wgpu::TextureFormat::Rgba32Float;
+    let color = texture(color_format, wgpu::TextureUsages::COPY_SRC);
+    let depth = texture(SCENE_DEPTH_FORMAT, wgpu::TextureUsages::empty());
+    let target = TraceTarget {
+        color: color.create_view(&Default::default()),
+        color_format,
+        depth: depth.create_view(&Default::default()),
+        area: [0, 0, size, size],
+    };
+    let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: size as u64 * size as u64 * 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let mut encoder = harness.device.create_command_encoder(&Default::default());
+    harness.tracer.resolve(&mut encoder, &build_render_frame(&scene.engine), &target);
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 16), rows_per_image: None };
+    encoder.copy_texture_to_buffer(color.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, color.size());
+    harness.queue.submit([encoder.finish()]);
+    harness.read::<[f32; 4]>(&buffer, size).iter().map(|pixel| pixel[0]).collect()
+}
+
+#[test]
+fn dlss_is_told_where_a_shadow_has_just_been() {
+    let Some(mut harness) = Harness::new() else { return };
+    // Seen from above, a slab slides along X. Its shadow falls ahead of it.
+    let size = 128;
+    let mut frame = |position: f32, slant: f32| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 10.0, 0.0), Vec3::ZERO, 50.0);
+        scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        scene.add(PrimitiveShape::Cube, Vec3::new(2.0, 0.2, 2.0), Vec3::new(position, 3.0, 0.0), Quat::IDENTITY, matte(0.8));
+        scene.sun(Vec3::new(slant, -1.0, 0.0), 3.0);
+        dlss_input(&mut harness, &scene, DlssView::Responsivity, size)
+    };
+    let mut position = -4.0;
+    let mut moving = Vec::new();
+    for _ in 0..30 {
+        position += 0.1;
+        moving = frame(position, 1.0);
+    }
+    // At the floor's point (x, 0). X points to the left in the picture.
+    let at = |image: &[f32], x: f32| image[(size / 2 * size) as usize + (size as f32 / 2.0 - pixels(x, 10.0, size, 50.0)) as usize];
+    // With the light, the shadow is 3 further along.
+    let (left, right) = (position + 3.0 - 1.0, position + 3.0 + 1.0);
+    assert!(at(&moving, left - 0.2) > 0.9, "where it has just been: {}", at(&moving, left - 0.2));
+    assert!(at(&moving, right - 0.2) > 0.9, "where it has just come: {}", at(&moving, right - 0.2));
+    assert_eq!((at(&moving, left + 0.5), at(&moving, right + 0.5)), (0.0, 0.0), "well inside, and where it has never been");
+    for _ in 0..30 { frame(position, 1.0); }
+    assert!(frame(position, 1.0).iter().all(|value| *value == 0.0), "nothing moves any more");
+    // The light moves the shadow back.
+    for step in 1..=20 { moving = frame(position, 1.0 - 0.02 * step as f32); }
+    let turned = right - 3.0 * 0.4;
+    assert!(at(&moving, turned + 0.2) > 0.9, "where it was before the light turned: {}", at(&moving, turned + 0.2));
 }

@@ -48,10 +48,12 @@ pub enum DlssView {
     Depth,
     Motion,
     SpecularMotion,
+    /// Where shadows moved, which DLSS should not remember.
+    Responsivity,
 }
 
 impl DlssView {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Output,
         Self::Color,
         Self::DiffuseAlbedo,
@@ -61,6 +63,7 @@ impl DlssView {
         Self::Depth,
         Self::Motion,
         Self::SpecularMotion,
+        Self::Responsivity,
     ];
 
     /// Which input texture shows this view.
@@ -73,6 +76,7 @@ impl DlssView {
             Self::Depth => 4,
             Self::Motion => 5,
             Self::SpecularMotion => 6,
+            Self::Responsivity => 7,
         }
     }
 
@@ -85,6 +89,7 @@ impl DlssView {
             Self::Roughness => 3,
             Self::Depth => 4,
             Self::Motion | Self::SpecularMotion => 5,
+            Self::Responsivity => 6,
         }
     }
 }

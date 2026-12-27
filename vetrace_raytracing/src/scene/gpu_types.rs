@@ -43,6 +43,7 @@ pub(crate) struct GpuGlobals {
     pub clamp_indirect: f32,
     pub environment_draw_sky: u32,
     pub previous_view_proj: [[f32; 4]; 4],
+    pub previous_camera: [f32; 4],
     pub jitter: [f32; 2],
     pub fixed_jitter: u32,
     pub beam_count: u32,
@@ -209,7 +210,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes_match_wgsl() {
-        assert_eq!(size_of::<GpuGlobals>(), 416);
+        assert_eq!(size_of::<GpuGlobals>(), 432);
         assert_eq!(size_of::<GpuBeam>(), 48);
         assert_eq!(size_of::<GpuMotion>(), 64);
         assert_eq!(size_of::<GpuInstance>(), 96);

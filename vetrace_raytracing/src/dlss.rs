@@ -144,7 +144,7 @@ impl Dlss {
     /// `encoder`, in the same submission.
     pub fn evaluate(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &UpscaleFrame<'_>) -> Option<wgpu::CommandBuffer> {
         let ((feature, _), adapter) = (self.feature.as_mut()?, self.adapter.as_ref()?);
-        let [color, diffuse_albedo, specular_albedo, normals, depth, motion_vectors, specular_motion] = frame.inputs;
+        let [color, diffuse_albedo, specular_albedo, normals, depth, motion_vectors, specular_motion, responsivity] = frame.inputs;
         let parameters = DlssRayReconstructionRenderParameters {
             diffuse_albedo,
             specular_albedo,
@@ -158,7 +158,7 @@ impl Dlss {
             color_before_transparency: None,
             screen_space_subsurface_scattering_guide: None,
             depth_of_field_guide: None,
-            responsivity_mask: None,
+            responsivity_mask: Some(responsivity),
             alpha: None,
             dlss_output_alpha: None,
             dlss_output: frame.output,
