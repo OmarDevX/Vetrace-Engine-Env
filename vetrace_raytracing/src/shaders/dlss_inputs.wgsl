@@ -30,6 +30,12 @@ struct GBuffer {
     moving_shadow: f32,
 };
 
+// How much a pixel has been in moving shadows lately, and on which object.
+struct Shadowed {
+    lately: f32,
+    object_id: u32,
+};
+
 // Depth of the sky.
 const FAR: f32 = 60000.0;
 // Share of this frame in what counts as lately.
@@ -38,8 +44,8 @@ const SHADOW_PACE: f32 = 0.15;
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> gbuffer: array<GBuffer>;
 @group(0) @binding(2) var<storage, read> accumulation: array<vec4<f32>>;
-// How much each pixel has been in moving shadows lately, of this frame and the last.
-@group(0) @binding(3) var<storage, read_write> shadows: array<f32>;
+// Of this frame and the last.
+@group(0) @binding(3) var<storage, read_write> shadows: array<Shadowed>;
 
 @group(1) @binding(0) var color_out: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(1) var diffuse_out: texture_storage_2d<rgba8unorm, write>;
@@ -131,14 +137,27 @@ fn responsivity(pixel: vec2<i32>, texel: GBuffer) -> f32 {
         }
     }
     now /= count;
+    // Where this point was in the previous frame, between four pixels.
     let half = params.size.x * params.size.y;
-    var lately = now;
-    let source = pixel + vec2<i32>(round(clamp(texel.motion, vec2<f32>(-FAR), vec2<f32>(FAR))));
-    if (params.reset == 0u && on_screen(source)) {
-        lately = mix(shadows[((params.frame + 1u) & 1u) * half + index_of(source)], now, SHADOW_PACE);
+    let at = vec2<f32>(pixel) + clamp(texel.motion, vec2<f32>(-FAR), vec2<f32>(FAR));
+    let part = fract(at);
+    var before = 0.0;
+    var known = 0.0;
+    for (var i = 0; i < 4 && params.reset == 0u; i++) {
+        let corner = vec2<i32>(i & 1, i >> 1);
+        let q = vec2<i32>(floor(at)) + corner;
+        if (!on_screen(q)) { continue; }
+        let old = shadows[((params.frame + 1u) & 1u) * half + index_of(q)];
+        if (old.object_id != texel.object_id) { continue; }
+        let sides = select(1.0 - part, part, corner == vec2<i32>(1));
+        before += old.lately * sides.x * sides.y;
+        known += sides.x * sides.y;
     }
-    shadows[(params.frame & 1u) * half + index_of(pixel)] = lately;
-    return smoothstep(0.1, 0.5, abs(now - lately));
+    var lately = now;
+    if (known > 0.01) { lately = mix(before / known, now, SHADOW_PACE); }
+    shadows[(params.frame & 1u) * half + index_of(pixel)] = Shadowed(lately, texel.object_id);
+    // Not along its border, which needs the earlier frames to be smooth.
+    return smoothstep(0.2, 0.6, abs(now - lately)) * abs(2.0 * now - 1.0);
 }
 
 @compute @workgroup_size(8, 8)

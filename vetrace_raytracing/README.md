@@ -144,6 +144,11 @@ refraction separately: the reflection is in the specular signal and the light
 through the pane in the diffuse one. The depth given to the engine stays that of
 the glass itself.
 
+Of blended surfaces that the camera looks through, the first four each get a path of
+their own, added up by how much they cover, and their colors are blended into the
+G-buffer's. Picking one at random, as in the other modes and beyond the fourth, is noise
+that blurs their edges in motion. Particles are always picked at random.
+
 ## Denoiser
 
 `RaytracingMode::Denoised` follows SVGF: reproject the previous frames' light,
@@ -210,7 +215,8 @@ responsivity. Glass and mirrors give DLSS the denoiser's guides, which describe 
 seen in them.
 
 Responsivity is where a shadow has just come or gone. Nothing on the surface moved, so
-without it DLSS would keep the old light for a while, as a trail. The mask only works
+without it DLSS would keep the old light for a while, as a trail. The border itself is
+left out, because it needs the earlier frames to be smooth. The mask only works
 with preset F, which current versions of DLSS use by default.
 
 Measured at 1920x1080 output on the machine below, against a converged reference

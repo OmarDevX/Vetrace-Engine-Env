@@ -208,7 +208,7 @@ impl UpscalePipelines {
                 entries,
             })
         };
-        let shadows = storage_buffer(device, "vetrace_raytracing moving shadows", 2 * 4 * size.0 as u64 * size.1 as u64);
+        let shadows = storage_buffer(device, "vetrace_raytracing moving shadows", 2 * 8 * size.0 as u64 * size.1 as u64);
         let buffers = [&self.uniform, sources.gbuffer, sources.accumulation, &shadows];
         let entries: Vec<_> = buffers
             .iter()
