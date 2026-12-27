@@ -31,7 +31,9 @@ struct GBuffer {
     object_id: u32,
     motion: vec2<f32>,
     previous_depth: f32,
-    _pad: u32,
+    specular_f0: u32,
+    specular_motion: u32,
+    moving_shadow: f32,
 };
 
 struct Signals {
@@ -299,11 +301,6 @@ fn is_glossy(texel: GBuffer) -> bool {
         || ((texel.object_id & ID_THROUGH) == 0u && unpack4x8unorm(texel.albedo_roughness).a < 0.3);
 }
 
-fn screen_position(m: mat4x4<f32>, p: vec3<f32>) -> vec2<f32> {
-    let clip = m * vec4<f32>(p, 1.0);
-    return (clip.xy / max(clip.w, 1.0e-4) * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(params.size);
-}
-
 // How sharply the surface bends here, as one over its radius.
 fn curvature(pixel: vec2<i32>, texel: GBuffer) -> f32 {
     let normal = octahedral_decode(texel.normal);
@@ -328,16 +325,6 @@ fn curvature(pixel: vec2<i32>, texel: GBuffer) -> f32 {
 fn reflection_depth(pixel: vec2<i32>, texel: GBuffer) -> f32 {
     let travelled = signals[index_of(pixel)].specular.w;
     return travelled / (1.0 + 2.0 * travelled * curvature(pixel, texel));
-}
-
-// Motion of what a surface reflects: its own, plus how much further the image
-// behind it shifts than the surface does when the camera moves.
-fn reflection_motion(pixel: vec2<i32>, texel: GBuffer) -> vec2<f32> {
-    let surface = world_position(pixel, texel.depth);
-    let image = surface + normalize(surface - params.camera_position.xyz) * reflection_depth(pixel, texel);
-    let shift = screen_position(params.previous_view_proj, image) - screen_position(params.view_proj, image);
-    let own = screen_position(params.previous_view_proj, surface) - screen_position(params.view_proj, surface);
-    return texel.motion + shift - own;
 }
 
 // Caps a reflection sample far brighter than all its neighbours' on the same
@@ -377,9 +364,9 @@ fn temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         // A glossy surface's reflection has its own history, found where the
         // reflected image was rather than where the surface was.
         var followed = false;
-        if (glossy && (texel.object_id & ID_FLAGS) == 0u && params.camera_moved != 0u) {
+        if (glossy && (texel.object_id & ID_FLAGS) == 0u) {
             var reflection = texel;
-            reflection.motion = reflection_motion(pixel, texel);
+            reflection.motion = unpack2x16float(texel.specular_motion);
             let image = reproject(pixel, reflection);
             if (image.weight > 0.0) {
                 followed = true;

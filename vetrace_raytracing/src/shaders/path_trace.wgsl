@@ -71,6 +71,8 @@ struct Globals {
     clamp_indirect: f32,
     environment_draw_sky: u32,
     previous_view_proj: mat4x4<f32>,
+    // w: whether lights changed, which can move any shadow.
+    previous_camera: vec4<f32>,
     // Denoising: every sample and the G-buffer go through this point of the
     // pixel, and anti-aliasing comes from moving it between frames.
     jitter: vec2<f32>,
@@ -111,7 +113,10 @@ struct GBuffer {
     object_id: u32,         // 0 for sky; see ID_GLASS and ID_THROUGH
     motion: vec2<f32>,      // previous minus current position, in pixels
     previous_depth: f32,    // view depth the surface had in the previous frame
-    specular_f0: u32,       // 4x8 unorm, stored as its square root; denoised only
+    // For denoised frames only:
+    specular_f0: u32,       // 4x8 unorm, stored as its square root
+    specular_motion: u32,   // that of what a shiny surface reflects, 2x16 float
+    moving_shadow: f32,     // share of the samples in the shadow of something that moved
 };
 
 // This frame's light, split for filtering. The pixel's radiance before fog is
@@ -413,6 +418,9 @@ fn note_mover(instance: u32) {
     if (DENOISING && motion[instance].moved != 0u) { met_mover = true; }
 }
 
+// Set when something moving kept light away, or something kept a moving light away.
+var<private> met_moving_shadow: bool;
+
 // Fraction of light that gets through. Glass tints instead of blocking, because
 // paths don't find the light it bends, and fully black shadows look wrong. The
 // exception is glass whose light photons carry.
@@ -442,6 +450,7 @@ fn visibility(origin: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f3
     let committed = rayQueryGetCommittedIntersection(&query);
     if (committed.kind != KIND_NONE) {
         note_mover(committed.instance_custom_data);
+        if (DENOISING && motion[committed.instance_custom_data].moved != 0u) { met_moving_shadow = true; }
         return vec3<f32>(0.0);
     }
     return transmitted;
@@ -750,13 +759,16 @@ struct Direct {
     direction: vec3<f32>,
     // 0 if nothing can be.
     distance: f32,
+    // Whether the light moved since the previous frame.
+    moved: bool,
 };
 
 fn add_shadow(light: Direct, surface: Surface) -> Direct {
     if (light.distance <= 0.0) { return light; }
     let origin = offset_origin(surface.shadow_position, surface.geometric_normal);
     let visible = visibility(origin, light.direction, light.distance);
-    return Direct(light.value * visible, light.diffuse * visible, light.direction, light.distance);
+    if (light.moved && max_component(visible) <= 0.0) { met_moving_shadow = true; }
+    return Direct(light.value * visible, light.diffuse * visible, light.direction, light.distance, light.moved);
 }
 
 // Resample up to 16 lights by unshadowed contribution. Every light is
@@ -790,7 +802,7 @@ fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
     if (chosen_weight <= 0.0) { return Direct(); }
     let scale = total / chosen_weight * subset_scale;
     return Direct(chosen_value * scale, chosen_diffuse * scale, chosen.direction,
-        select(0.0, chosen.distance * 0.9999, chosen.casts_shadows));
+        select(0.0, chosen.distance * 0.9999, chosen.casts_shadows), globals.previous_camera.w != 0.0);
 }
 
 // The first of some emissive triangles whose cumulative probability is above `pick`.
@@ -831,6 +843,7 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let light = emissive_triangles[pick_emitter(0u, count - 1u, random())];
     let instance = instances[light.instance];
     note_mover(light.instance);
+    let moved = DENOISING && motion[light.instance].moved != 0u;
     var u = random2();
     if (u.x + u.y > 1.0) { u = vec2<f32>(1.0) - u; }
     let point = light.v0 + light.e1 * u.x + light.e2 * u.y;
@@ -849,19 +862,19 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
     let emitted = emission_at(light, u);
     let pdf = instance.light_pdf * distance2 / max(abs(cos_light), 1.0e-6);
     let weight = power_heuristic(pdf, bsdf.pdf) / pdf;
-    return Direct(bsdf.value * emitted * weight, bsdf.diffuse * emitted * weight, l, distance * 0.9995);
+    return Direct(bsdf.value * emitted * weight, bsdf.diffuse * emitted * weight, l, distance * 0.9995, moved);
 }
 
 // Lamps and glowing surfaces. Both get a shadow ray where the camera sees the result.
 // Further along only one does, picked by how bright it would be without shadows.
 fn direct_light(surface: Surface, v: vec3<f32>, first: bool) -> Direct {
-    var a = direct_analytic(surface, v);
-    var b = direct_emissive(surface, v);
     if (first) {
-        a = add_shadow(a, surface);
-        b = add_shadow(b, surface);
-        return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0);
+        let a = add_shadow(direct_analytic(surface, v), surface);
+        let b = add_shadow(direct_emissive(surface, v), surface);
+        return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0, false);
     }
+    let a = direct_analytic(surface, v);
+    let b = direct_emissive(surface, v);
     let weights = vec2<f32>(luminance(a.value), luminance(b.value));
     let total = weights.x + weights.y;
     if (total <= 0.0) { return Direct(); }
@@ -936,6 +949,9 @@ struct PathSample {
     specular_distance: f32,
     // 1 if the first surface, its shadows, or what it reflects moved.
     mover: f32,
+    // Whether what the camera sees, if need be in a mirror or through glass, is in a
+    // moving shadow.
+    moving_shadow: bool,
     // Distance to the first surface, negative for sky.
     first_distance: f32,
     did_split: bool,
@@ -964,6 +980,8 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     var emission = vec3<f32>(0.0);
     var specular_distance = 0.0;
     var mover = 0.0;
+    var moving_shadow = false;
+    var seen_directly = true;
     // A cell that this path tells about the light on it, which part of what is found
     // from there on falls on it, and the sum of that.
     var teaching = false;
@@ -1066,7 +1084,10 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             ray.origin = offset_origin(surface.position, surface.geometric_normal * side);
             ray.direction = glass.direction;
         } else {
+            met_moving_shadow = false;
             let light = direct_light(surface, v, bounce == 0u);
+            if (seen_directly) { moving_shadow = met_moving_shadow; }
+            seen_directly = seen_directly && is_mirror(surface);
             let direct = clamp_radiance(throughput * light.value, bounce);
             radiance += direct;
             taught += taught_share * light.value;
@@ -1116,7 +1137,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     if (LIGHT_CACHE && teaching) { teach_cell(taught_place, clamp_radiance(taught, 1u)); }
 
     let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
-    return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, first_distance, did_split);
+    return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, moving_shadow, first_distance, did_split);
 }
 
 // ---- G-buffer ------------------------------------------------------------
@@ -1170,17 +1191,27 @@ fn centre_depth(pixel: vec2<u32>, near: Hit) -> f32 {
     return depth_of(ray.origin + ray.direction * hit.t);
 }
 
+fn hit_position(hit: Hit) -> vec3<f32> {
+    let tri = triangle_indices(instances[hit.instance], hit.primitive);
+    let w = vec3<f32>(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics.x, hit.barycentrics.y);
+    let local = vertex_position(vertices[tri.x]) * w.x + vertex_position(vertices[tri.y]) * w.y + vertex_position(vertices[tri.z]) * w.z;
+    return hit.object_to_world * vec4<f32>(local, 1.0);
+}
+
 // Where the point a ray hit was on the previous frame.
 fn position_before(hit: Hit) -> vec3<f32> {
     let instance = instances[hit.instance];
     let previous = motion[hit.instance];
-    let first = instance.first_index + hit.primitive * 3u;
-    let tri = vec3<u32>(indices[first], indices[first + 1u], indices[first + 2u])
-        + vec3<u32>(previous.previous_first_vertex);
+    let tri = triangle_indices(instance, hit.primitive) + vec3<u32>(previous.previous_first_vertex - instance.first_vertex);
     let w = vec3<f32>(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics.x, hit.barycentrics.y);
     let local_before = vertex_position(vertices[tri.x]) * w.x + vertex_position(vertices[tri.y]) * w.y
         + vertex_position(vertices[tri.z]) * w.z;
     return vec4<f32>(local_before, 1.0) * previous.previous_object_to_world;
+}
+
+fn vertex_normal(tri: vec3<u32>, w: vec3<f32>) -> vec3<f32> {
+    return octahedral_decode(vertices[tri.x].normal) * w.x + octahedral_decode(vertices[tri.y].normal) * w.y
+        + octahedral_decode(vertices[tri.z].normal) * w.z;
 }
 
 fn is_glass(surface: Surface) -> bool { return (surface.flags & FLAG_GLASS) != 0u && surface.alpha < 0.01; }
@@ -1189,49 +1220,150 @@ fn is_mirror(surface: Surface) -> bool {
     return (surface.flags & FLAG_GLASS) == 0u && surface.metallic > 0.9 && surface.alpha < 0.0025;
 }
 
+// ---- Motion in mirrors and through glass ---------------------------------
+
+// A sharp path from the camera, and what it leads to.
+struct Path {
+    hit: Hit,
+    surface: Surface,
+    // Of the last ray.
+    direction: vec3<f32>,
+    // Length of the whole path, and how much longer it was in the previous frame, up to
+    // where the last ray starts.
+    distance: f32,
+    longer: f32,
+    // How the place where the last ray starts and its direction would differ, to first
+    // order. Columns: in the previous frame, for the same direction at the camera; and
+    // for that direction turned a little to one side, and to the other.
+    places: mat3x3<f32>,
+    directions: mat3x3<f32>,
+}
+
+fn camera_path(ray: Ray, hit: Hit, surface: Surface) -> Path {
+    let sides = basis(ray.direction);
+    let moved = globals.previous_camera.xyz - globals.camera_position.xyz;
+    let still = vec3<f32>(0.0);
+    return Path(hit, surface, ray.direction, hit.t, 0.0, mat3x3<f32>(moved, still, still), mat3x3<f32>(still, sides[0], sides[1]));
+}
+
+// Follows a path off or into the surface it leads to, in the direction
+// `next = keep * direction + push * normal`. Ray differentials (Igehy 1999), with the
+// surface's own movement as one more thing that differs. Leaves out the new surface.
+fn follow(path: Path, next: vec3<f32>, keep: f32) -> Path {
+    let hit = path.hit;
+    let surface = path.surface;
+    let d = path.direction;
+    let n = surface.normal;
+    let tri = triangle_indices(instances[hit.instance], hit.primitive);
+    let w = vec3<f32>(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics.x, hit.barycentrics.y);
+    let side = select(-1.0, 1.0, surface.front_face);
+    let normal_matrix = mat3x3<f32>(hit.world_to_object[0], hit.world_to_object[1], hit.world_to_object[2]) * side;
+
+    // How the normal turns along the surface: by `bend_1` for each step along `e1`.
+    let e1 = hit.object_to_world * vec4<f32>(vertex_position(vertices[tri.y]) - vertex_position(vertices[tri.x]), 0.0);
+    let e2 = hit.object_to_world * vec4<f32>(vertex_position(vertices[tri.z]) - vertex_position(vertices[tri.x]), 0.0);
+    let across = cross(e1, e2);
+    let area = max(dot(across, across), 1.0e-30);
+    let step_1 = cross(e2, across) / area;
+    let step_2 = cross(across, e1) / area;
+    let n0 = normalize(octahedral_decode(vertices[tri.x].normal) * normal_matrix);
+    let bend_1 = normalize(octahedral_decode(vertices[tri.y].normal) * normal_matrix) - n0;
+    let bend_2 = normalize(octahedral_decode(vertices[tri.z].normal) * normal_matrix) - n0;
+
+    var shift = vec3<f32>(0.0);
+    var turn = vec3<f32>(0.0);
+    let previous = motion[hit.instance];
+    if (previous.moved != 0u) {
+        shift = position_before(hit) - surface.position;
+        let m = previous.previous_object_to_world;
+        let local = vertex_normal(tri + vec3<u32>(previous.previous_first_vertex - instances[hit.instance].first_vertex), w);
+        let smooth_normal = normalize(vertex_normal(tri, w) * normal_matrix);
+        let before = normalize(vec3<f32>(
+            dot(cross(m[1].xyz, m[2].xyz), local),
+            dot(cross(m[2].xyz, m[0].xyz), local),
+            dot(cross(m[0].xyz, m[1].xyz), local)));
+        turn = before * sign(dot(before, smooth_normal)) - smooth_normal;
+    }
+
+    var result = path;
+    let push = dot(next, n) - keep * dot(d, n);
+    let push_change = keep * keep * dot(d, n) / dot(next, n) - keep;
+    for (var i = 0; i < 3; i++) {
+        let itself = f32(i == 0);
+        let way = path.directions[i];
+        // From where the surface was, along the ray to where they meet.
+        var place = path.places[i] + way * hit.t - shift * itself;
+        let further = -dot(place, surface.geometric_normal) / dot(d, surface.geometric_normal);
+        place += d * further;
+        result.longer += further * itself;
+        var tilt = bend_1 * dot(place, step_1) + bend_2 * dot(place, step_2);
+        tilt += turn * itself - n * dot(n, tilt);
+        result.places[i] = place + shift * itself;
+        result.directions[i] = keep * way + push * tilt + push_change * (dot(way, n) + dot(d, tilt)) * n;
+    }
+    let leaves = select(-1.0, 1.0, dot(next, surface.geometric_normal) > 0.0);
+    result.direction = next;
+    result.hit = trace(offset_origin(surface.position, surface.geometric_normal * leaves), next, MASK_ALL);
+    if (result.hit.kind == KIND_NONE) { result.hit.t = 1.0e4; }
+    result.distance += result.hit.t;
+    return result;
+}
+
+// What a path leads to appears straight ahead at the camera, as far away as the path is
+// long. Where that was in the previous frame.
+fn seen_before(path: Path, first: vec3<f32>) -> vec3<f32> {
+    let along = path.direction;
+    let sides = basis(along);
+    let places = path.places + path.directions * path.hit.t;
+    var miss = -places[0];
+    if (path.hit.kind != KIND_NONE && motion[path.hit.instance].moved != 0u) {
+        miss += position_before(path.hit) - hit_position(path.hit);
+    }
+    // The turn at the camera that makes up for it.
+    let m = mat2x2<f32>(places[1] * mat2x3<f32>(sides[0], sides[1]), places[2] * mat2x3<f32>(sides[0], sides[1]));
+    let wanted = miss * mat2x3<f32>(sides[0], sides[1]);
+    let scale = determinant(m);
+    var turn = vec2<f32>(wanted.x * m[1].y - wanted.y * m[1].x, m[0].x * wanted.y - m[0].y * wanted.x)
+        / select(scale, 1.0e-20, abs(scale) < 1.0e-20);
+    let distance = max(path.distance + path.longer + dot(miss, along), 0.1 * path.distance);
+    turn *= path.distance / distance;
+    // Where the image is bent beyond measure.
+    turn *= min(1.0, 0.5 / max(length(turn), 1.0e-20));
+    let start = basis(first);
+    return globals.previous_camera.xyz + (first + start[0] * turn.x + start[1] * turn.y) * distance;
+}
+
+fn mirrored(path: Path) -> Path { return follow(path, reflect(path.direction, path.surface.normal), 1.0); }
+
 // What the denoiser is guided by: the first surface, or for clear glass and
 // mirrors the first other surface seen through or in them.
 struct Guide {
-    hit: Hit,
-    surface: Surface,
-    // Length of the path to it from the camera.
-    distance: f32,
+    path: Path,
     tint: vec3<f32>,
-    direction: vec3<f32>,
     through: bool,
 }
 
-fn follow_guide(first: Hit, direction: vec3<f32>) -> Guide {
-    var guide = Guide(first, seen_surface, first.t, vec3<f32>(1.0), direction, false);
+fn follow_guide(first: Path) -> Guide {
+    var guide = Guide(first, vec3<f32>(1.0), false);
     // Only a denoised frame needs to know.
     for (var i = 0u; i < 6u && DENOISING; i++) {
-        let surface = guide.surface;
-        let d = guide.direction;
-        var next = d;
-        var side = -1.0;
+        let surface = guide.path.surface;
+        let d = guide.path.direction;
         if (is_glass(surface)) {
             let thin = (surface.flags & FLAG_THIN) != 0u;
-            if (!thin) {
-                next = refract(d, surface.normal, select(surface.ior, 1.0 / surface.ior, surface.front_face));
-                if (dot(next, next) < 0.5) {
-                    next = reflect(d, surface.normal);
-                    side = 1.0;
-                }
-            }
+            let ratio = select(select(surface.ior, 1.0 / surface.ior, surface.front_face), 1.0, thin);
+            let bent = refract(d, surface.normal, ratio);
+            if (dot(bent, bent) > 0.5) { guide.path = follow(guide.path, bent, ratio); } else { guide.path = mirrored(guide.path); }
             guide.tint *= select(sqrt(surface.base_color), surface.base_color, thin);
         } else if (is_mirror(surface)) {
-            next = reflect(d, surface.normal);
-            side = 1.0;
+            guide.path = mirrored(guide.path);
             guide.tint *= surface.base_color;
         } else {
             break;
         }
         guide.through = true;
-        guide.direction = next;
-        guide.hit = trace(offset_origin(surface.position, surface.geometric_normal * side), next, MASK_ALL);
-        if (guide.hit.kind == KIND_NONE) { break; }
-        guide.distance += guide.hit.t;
-        guide.surface = load_surface(guide.hit, next, guide.distance * globals.pixel_angle);
+        if (guide.path.hit.kind == KIND_NONE) { break; }
+        guide.path.surface = load_surface(guide.path.hit, guide.path.direction, guide.path.distance * globals.pixel_angle);
     }
     return guide;
 }
@@ -1259,7 +1391,8 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
         texel.motion = screen_motion(globals.view_proj * direction, globals.previous_view_proj * direction);
     } else {
         seen_surface = load_surface(hit, center.direction, hit.t * globals.pixel_angle);
-        let guide = follow_guide(hit, center.direction);
+        let guide = follow_guide(camera_path(center, hit, seen_surface));
+        let seen = guide.path;
         let first_position = center.origin + center.direction * hit.t;
         let first_clip = globals.view_proj * vec4<f32>(first_position, 1.0);
         depth = clamp(first_clip.z / first_clip.w, 0.0, 1.0);
@@ -1271,44 +1404,56 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
         var f0 = vec3<f32>(0.0);
         var clip: vec4<f32>;
         var previous_clip: vec4<f32>;
-        if (guide.hit.kind == KIND_NONE) {
-            let direction = vec4<f32>(center.direction, 0.0);
+        let apparent = center.origin + center.direction * seen.distance;
+        if (seen.hit.kind == KIND_NONE) {
             texel.normal = octahedral_encode(-center.direction);
-            clip = globals.view_proj * vec4<f32>(center.origin + center.direction * 1.0e4, 1.0);
-            previous_clip = globals.previous_view_proj * vec4<f32>(center.origin + center.direction * 1.0e4, 1.0);
+            clip = globals.view_proj * vec4<f32>(apparent, 1.0);
+            previous_clip = globals.previous_view_proj * vec4<f32>(seen_before(seen, center.direction), 1.0);
             texel.object_id = flags;
         } else {
-            // Seen through something, the surface appears to lie straight
-            // ahead, at the distance the path travelled.
-            var position = guide.surface.position;
-            var before = position_before(guide.hit);
+            var position = seen.surface.position;
+            var before: vec3<f32>;
             if (guide.through) {
-                let apparent = center.origin + center.direction * guide.distance;
-                before = apparent + (before - position);
                 position = apparent;
+                before = seen_before(seen, center.direction);
+            } else {
+                before = position_before(hit);
             }
             clip = globals.view_proj * vec4<f32>(position, 1.0);
             previous_clip = globals.previous_view_proj * vec4<f32>(before, 1.0);
-            texel.normal = octahedral_encode(guide.surface.normal);
-            albedo = guide.surface.base_color * (1.0 - guide.surface.metallic);
-            roughness = sqrt(guide.surface.alpha);
-            f0 = mix(vec3<f32>(0.04), guide.surface.base_color, guide.surface.metallic) * guide.tint;
+            texel.normal = octahedral_encode(seen.surface.normal);
+            albedo = seen.surface.base_color * (1.0 - seen.surface.metallic);
+            roughness = sqrt(seen.surface.alpha);
+            f0 = mix(vec3<f32>(0.04), seen.surface.base_color, seen.surface.metallic) * guide.tint;
             if (guide.through) {
                 albedo *= guide.tint;
-                if (max_component(guide.surface.emissive) > 0.0 || max_component(albedo) < 0.02) {
+                if (max_component(seen.surface.emissive) > 0.0 || max_component(albedo) < 0.02) {
                     albedo = vec3<f32>(1.0);
                 }
             }
             // The denoiser keeps light divided by this, also that of half transparent
             // things in front, which a black surface must not swallow.
             if (DENOISING) { albedo = max(albedo, vec3<f32>(0.02)); }
-            texel.object_id = motion[guide.hit.instance].object_id | flags;
+            texel.object_id = motion[seen.hit.instance].object_id | flags;
         }
         texel.depth = clip.w;
         texel.albedo_roughness = pack4x8unorm(vec4<f32>(sqrt(albedo), roughness));
         if (DENOISING) { texel.specular_f0 = pack4x8unorm(vec4<f32>(sqrt(f0), 0.0)); }
         texel.motion = screen_motion(clip, previous_clip);
         texel.previous_depth = previous_clip.w;
+        if (DENOISING) {
+            // Glass reflects as well as it shows what is behind.
+            var shiny = seen;
+            if (glass) { shiny = camera_path(center, hit, seen_surface); }
+            var reflected = texel.motion;
+            if (shiny.hit.kind != KIND_NONE && shiny.surface.alpha < 0.09) {
+                let image = mirrored(shiny);
+                let place = center.origin + center.direction * image.distance;
+                reflected = screen_motion(globals.view_proj * vec4<f32>(place, 1.0),
+                    globals.previous_view_proj * vec4<f32>(seen_before(image, center.direction), 1.0));
+            }
+            texel.specular_motion = pack2x16float(clamp(reflected, vec2<f32>(-6.0e4), vec2<f32>(6.0e4)));
+        }
     }
     deterministic_alpha = false;
     gbuffer[index] = texel;
@@ -1332,6 +1477,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular_distance = 0.0;
     var first_distance = 0.0;
     var mover = 0.0;
+    var moving_shadow = 0.0;
     // The diffuse signal is divided by the albedo in the G-buffer, which a path that
     // meets something half transparent may not share. For pixels guided by what is seen
     // through them, all light is filtered as that signal.
@@ -1372,6 +1518,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                         specular_distance += path.specular_distance;
                     }
                     mover = max(mover, path.mover);
+                    if (path.moving_shadow && !(path.did_split && half == SPLIT_REFLECT)) { moving_shadow += 1.0; }
                 }
             }
             if (!path.did_split) { break; }
@@ -1389,6 +1536,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     if (SPLIT_SIGNALS) {
         let scale = 1.0 / f32(globals.samples_per_frame);
+        gbuffer[index].moving_shadow = moving_shadow * scale;
         signals[index] = Signals(
             vec4<f32>(diffuse * scale, mover),
             vec4<f32>(specular * scale, specular_distance * scale),

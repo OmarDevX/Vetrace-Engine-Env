@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use vetrace_render::extension::{wgpu, SCENE_DEPTH_FORMAT};
 
+use crate::path_tracer::storage_buffer;
 use crate::DlssView;
 
 #[repr(C)]
@@ -19,14 +20,17 @@ pub(crate) struct GpuInputs {
     pub up: [f32; 4],
     pub size: [u32; 2],
     pub jitter: [f32; 2],
+    pub frame: u32,
+    pub reset: u32,
+    pub _pad: [u32; 2],
 }
 
 /// What DLSS needs for one frame.
 #[cfg_attr(not(all(feature = "dlss", not(feature = "dlss-stub"))), allow(dead_code))]
 pub(crate) struct UpscaleFrame<'a> {
     /// Colour, diffuse albedo, specular albedo, normals with roughness, depth,
-    /// motion and specular motion.
-    pub inputs: &'a [wgpu::TextureView; 7],
+    /// motion, specular motion and responsivity.
+    pub inputs: &'a [wgpu::TextureView; 8],
     pub output: &'a wgpu::TextureView,
     /// Where in its pixel each sample went, from the centre.
     pub jitter: [f32; 2],
@@ -37,7 +41,6 @@ pub(crate) struct UpscaleFrame<'a> {
 /// The tracer's buffers, at the render resolution.
 pub(crate) struct InputSources<'a> {
     pub gbuffer: &'a wgpu::Buffer,
-    pub signals: &'a wgpu::Buffer,
     pub accumulation: &'a wgpu::Buffer,
 }
 
@@ -45,8 +48,9 @@ const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const ALBEDO: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const MOTION: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
+const RESPONSIVITY: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// In the order of the shader's bindings: group 1, then group 2.
-const INPUTS: [(&str, wgpu::TextureFormat); 7] = [
+const INPUTS: [(&str, wgpu::TextureFormat); 8] = [
     ("colour", COLOR),
     ("diffuse albedo", ALBEDO),
     ("specular albedo", ALBEDO),
@@ -54,6 +58,7 @@ const INPUTS: [(&str, wgpu::TextureFormat); 7] = [
     ("depth", DEPTH),
     ("motion", MOTION),
     ("specular motion", MOTION),
+    ("responsivity", RESPONSIVITY),
 ];
 const MATERIALS: usize = 4;
 
@@ -73,7 +78,7 @@ pub(crate) struct UpscaleTargets {
     pub output_size: (u32, u32),
     /// DLSS's picture, at the output resolution.
     pub output: wgpu::TextureView,
-    pub inputs: [wgpu::TextureView; 7],
+    pub inputs: [wgpu::TextureView; 8],
     sources: wgpu::BindGroup,
     outputs: [wgpu::BindGroup; 2],
 }
@@ -102,7 +107,7 @@ impl UpscalePipelines {
             buffer(0, wgpu::BufferBindingType::Uniform),
             buffer(1, read),
             buffer(2, read),
-            buffer(3, read),
+            buffer(3, wgpu::BufferBindingType::Storage { read_only: false }),
         ]);
         let storage = |formats: &[(&str, wgpu::TextureFormat)]| {
             let entries: Vec<_> = formats
@@ -203,7 +208,8 @@ impl UpscalePipelines {
                 entries,
             })
         };
-        let buffers = [&self.uniform, sources.gbuffer, sources.signals, sources.accumulation];
+        let shadows = storage_buffer(device, "vetrace_raytracing moving shadows", 2 * 4 * size.0 as u64 * size.1 as u64);
+        let buffers = [&self.uniform, sources.gbuffer, sources.accumulation, &shadows];
         let entries: Vec<_> = buffers
             .iter()
             .zip(0..)

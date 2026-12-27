@@ -12,6 +12,10 @@ struct Params {
     up: vec4<f32>,
     size: vec2<u32>,
     jitter: vec2<f32>,
+    // Counts frames. Every other one has its shadows in the same half of `shadows`.
+    frame: u32,
+    // Nothing from earlier frames applies.
+    reset: u32,
 };
 
 struct GBuffer {
@@ -22,22 +26,20 @@ struct GBuffer {
     motion: vec2<f32>,
     previous_depth: f32,
     specular_f0: u32,
+    specular_motion: u32,
+    moving_shadow: f32,
 };
 
-struct Signals {
-    diffuse: vec4<f32>,
-    specular: vec4<f32>,
-    emission: vec4<f32>,
-};
-
-const ID_FLAGS: u32 = 0xc0000000u;
 // Depth of the sky.
 const FAR: f32 = 60000.0;
+// Share of this frame in what counts as lately.
+const SHADOW_PACE: f32 = 0.15;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> gbuffer: array<GBuffer>;
-@group(0) @binding(2) var<storage, read> signals: array<Signals>;
-@group(0) @binding(3) var<storage, read> accumulation: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> accumulation: array<vec4<f32>>;
+// How much each pixel has been in moving shadows lately, of this frame and the last.
+@group(0) @binding(3) var<storage, read_write> shadows: array<f32>;
 
 @group(1) @binding(0) var color_out: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(1) var diffuse_out: texture_storage_2d<rgba8unorm, write>;
@@ -47,6 +49,7 @@ const FAR: f32 = 60000.0;
 @group(2) @binding(0) var depth_out: texture_storage_2d<r32float, write>;
 @group(2) @binding(1) var motion_out: texture_storage_2d<rg32float, write>;
 @group(2) @binding(2) var specular_motion_out: texture_storage_2d<rg32float, write>;
+@group(2) @binding(3) var responsivity_out: texture_storage_2d<r16float, write>;
 
 fn index_of(p: vec2<i32>) -> u32 {
     return u32(p.y) * params.size.x + u32(p.x);
@@ -69,11 +72,6 @@ fn world_position(p: vec2<i32>, depth: f32) -> vec3<f32> {
     let pixel = vec2<f32>(p) + 0.5 + params.jitter;
     let ndc = pixel / vec2<f32>(params.size) * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
     return params.camera_position.xyz + (params.forward.xyz + params.right.xyz * ndc.x + params.up.xyz * ndc.y) * depth;
-}
-
-fn screen_position(m: mat4x4<f32>, p: vec3<f32>) -> vec2<f32> {
-    let clip = m * vec4<f32>(p, 1.0);
-    return (clip.xy / max(clip.w, 1.0e-4) * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(params.size);
 }
 
 // EnvBRDFApprox2 from the Integration Guide: how much a GGX surface reflects
@@ -116,35 +114,31 @@ fn materials(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(normal_out, pixel, vec4<f32>(normal, packed.a));
 }
 
-// How sharply the surface bends here, as one over its radius.
-fn curvature(pixel: vec2<i32>, texel: GBuffer) -> f32 {
-    let normal = octahedral_decode(texel.normal);
-    let position = world_position(pixel, texel.depth);
-    var result = 1.0e4;
-    var found = false;
-    for (var i = 0; i < 4; i++) {
-        let q = pixel + vec2<i32>(select(-2, 2, (i & 1) != 0), 0) * i32(i < 2)
-            + vec2<i32>(0, select(-2, 2, (i & 1) != 0)) * i32(i >= 2);
-        if (!on_screen(q)) { continue; }
-        let other = gbuffer[index_of(q)];
-        if (other.object_id != texel.object_id) { continue; }
-        let apart = length(world_position(q, other.depth) - position);
-        result = min(result, length(octahedral_decode(other.normal) - normal) / max(apart, 1.0e-5));
-        found = true;
+// How much DLSS should go by this frame rather than by earlier ones. A shadow that moves
+// leaves a trail otherwise, because the surface that it falls on tells of no motion.
+fn responsivity(pixel: vec2<i32>, texel: GBuffer) -> f32 {
+    // One sample says too little.
+    var now = 0.0;
+    var count = 0.0;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let q = pixel + vec2<i32>(x, y);
+            if (!on_screen(q)) { continue; }
+            let other = gbuffer[index_of(q)];
+            if (other.object_id != texel.object_id) { continue; }
+            now += other.moving_shadow;
+            count += 1.0;
+        }
     }
-    return select(0.0, result, found);
-}
-
-// Motion of what a surface reflects: its own, plus how much further the image
-// behind it shifts than the surface does when the camera moves.
-fn reflection_motion(pixel: vec2<i32>, texel: GBuffer) -> vec2<f32> {
-    let travelled = signals[index_of(pixel)].specular.w;
-    let behind = travelled / (1.0 + 2.0 * travelled * curvature(pixel, texel));
-    let surface = world_position(pixel, texel.depth);
-    let image = surface + normalize(surface - params.camera_position.xyz) * behind;
-    let shift = screen_position(params.previous_view_proj, image) - screen_position(params.view_proj, image);
-    let own = screen_position(params.previous_view_proj, surface) - screen_position(params.view_proj, surface);
-    return texel.motion + shift - own;
+    now /= count;
+    let half = params.size.x * params.size.y;
+    var lately = now;
+    let source = pixel + vec2<i32>(round(clamp(texel.motion, vec2<f32>(-FAR), vec2<f32>(FAR))));
+    if (params.reset == 0u && on_screen(source)) {
+        lately = mix(shadows[((params.frame + 1u) & 1u) * half + index_of(source)], now, SHADOW_PACE);
+    }
+    shadows[(params.frame & 1u) * half + index_of(pixel)] = lately;
+    return smoothstep(0.1, 0.5, abs(now - lately));
 }
 
 @compute @workgroup_size(8, 8)
@@ -156,13 +150,10 @@ fn geometry(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular_motion = texel.motion;
     if (texel.object_id != 0u) {
         depth = texel.depth;
-        // Only a sharp reflection has an image with a place of its own.
-        if ((texel.object_id & ID_FLAGS) == 0u && unpack4x8unorm(texel.albedo_roughness).a < 0.3) {
-            specular_motion = reflection_motion(pixel, texel);
-        }
+        specular_motion = unpack2x16float(texel.specular_motion);
     }
     textureStore(depth_out, pixel, vec4<f32>(depth, 0.0, 0.0, 0.0));
     textureStore(motion_out, pixel, vec4<f32>(clamp(texel.motion, vec2<f32>(-FAR), vec2<f32>(FAR)), 0.0, 0.0));
-    textureStore(specular_motion_out, pixel,
-        vec4<f32>(clamp(specular_motion, vec2<f32>(-FAR), vec2<f32>(FAR)), 0.0, 0.0));
+    textureStore(specular_motion_out, pixel, vec4<f32>(specular_motion, 0.0, 0.0));
+    textureStore(responsivity_out, pixel, vec4<f32>(responsivity(pixel, texel), 0.0, 0.0, 0.0));
 }

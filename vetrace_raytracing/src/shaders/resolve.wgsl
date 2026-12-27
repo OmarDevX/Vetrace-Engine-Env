@@ -74,6 +74,7 @@ const SHOW_NORMALS: u32 = 2u;
 const SHOW_ROUGHNESS: u32 = 3u;
 const SHOW_DEPTH: u32 = 4u;
 const SHOW_MOTION: u32 = 5u;
+const SHOW_ONE: u32 = 6u;
 
 fn traced_depth(p: vec2<i32>) -> f32 {
     let q = vec2<u32>(clamp(p, vec2<i32>(0), vec2<i32>(resolve.render_size) - 1));
@@ -120,6 +121,8 @@ fn fs_texture(@builtin(position) position: vec4<f32>) -> Output {
     } else if (resolve.view == SHOW_MOTION) {
         // Grey is still; a tenth of the range is one pixel.
         color = vec3<f32>(0.5 + value.rg * 0.1, 0.5);
+    } else if (resolve.view == SHOW_ONE) {
+        color = vec3<f32>(value.r);
     }
     var output: Output;
     output.color = vec4<f32>(color, 1.0);

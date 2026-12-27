@@ -137,7 +137,9 @@ G-buffer and depth output when it is more than half opaque there.
 
 In denoised mode the first hit on glass or a near-perfect mirror is followed to
 the first rough surface, and the G-buffer describes that one, with virtual depth
-and motion (primary surface replacement). Glass traces its reflection and its
+and motion (primary surface replacement). Ray differentials tell where it was seen in
+the previous frame, also when the glass or mirror is curved or moves itself. The same
+goes for what shiny surfaces and glass reflect, which takes one more ray there. Glass traces its reflection and its
 refraction separately: the reflection is in the specular signal and the light
 through the pane in the diffuse one. The depth given to the engine stays that of
 the glass itself.
@@ -152,8 +154,8 @@ a resize, a camera jump, or `PathTracer::reset_history`.
 - **History length.** It grows to 96 frames where nothing changes, and stays near
   8 where new samples drift away from it, under moving objects' shadows, or when
   lights change. A first pass checks for that once per 8x8 block of pixels.
-- **Reflections** are reprojected to where the reflected surface appears,
-  allowing for curved mirrors. On glossy surfaces the filter widens with
+- **Reflections** are reprojected to where the reflected surface appeared, also in
+  curved mirrors. On glossy surfaces the filter widens with
   roughness and distance, and lone bright samples are clamped.
 
 What still differs from the reference:
@@ -203,8 +205,13 @@ The `dlss-stub` feature builds with `dlss` on and no SDK, leaving DLSS out, for
 checks that turn every feature on (`cargo check --all-features`).
 
 `--view N` in the example, or the N key, shows the inputs: noisy colour, diffuse
-and specular albedo, normals, roughness, depth, motion and specular motion. Glass
-and mirrors give DLSS the denoiser's guides, which describe what is seen in them.
+and specular albedo, normals, roughness, depth, motion, specular motion and
+responsivity. Glass and mirrors give DLSS the denoiser's guides, which describe what is
+seen in them.
+
+Responsivity is where a shadow has just come or gone. Nothing on the surface moved, so
+without it DLSS would keep the old light for a while, as a trail. The mask only works
+with preset F, which current versions of DLSS use by default.
 
 Measured at 1920x1080 output on the machine below, against a converged reference
 (higher PSNR and SSIM are closer to it):
