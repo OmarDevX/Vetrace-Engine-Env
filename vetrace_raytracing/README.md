@@ -93,6 +93,8 @@ from frame to frame, beyond `max_bounces`.
 - A cell needs 8 samples before it is read, and keeps 97% of them from one frame to the
   next, less while lights change.
 - Cells hold the light on a white surface, so textures keep their detail.
+- Metal is never looked up, even when it is rough: what it reflects depends on where the
+  light comes from. Paths go on from it as before.
 - `Reference` and `Raw` never use it.
 
 ## Caustics
