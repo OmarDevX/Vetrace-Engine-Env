@@ -42,7 +42,7 @@ fn light_place(position: vec3<f32>, normal: vec3<f32>, level: f32) -> vec2<u32> 
     var hash = pcg(bitcast<u32>(cell.x));
     hash = pcg(hash ^ bitcast<u32>(cell.y));
     hash = pcg(hash ^ bitcast<u32>(cell.z));
-    hash = pcg(hash ^ (bitcast<u32>(i32(level)) * 8u + project(position, normal).face));
+    hash = pcg(hash ^ (bitcast<u32>(i32(level)) * 8u + project(position, normal, main_axis(normal)).face));
     let buckets = arrayLength(&light_cells) / (LIGHT_CELL_WORDS * LIGHT_CELLS_PER_BUCKET);
     return vec2<u32>((hash % buckets) * LIGHT_CELL_WORDS * LIGHT_CELLS_PER_BUCKET, pcg(hash ^ 0x9e3779b9u) | 1u);
 }

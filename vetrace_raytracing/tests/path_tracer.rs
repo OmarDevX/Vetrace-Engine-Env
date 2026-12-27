@@ -348,6 +348,31 @@ fn a_glass_ball_gathers_light_into_a_bright_spot() {
 }
 
 #[test]
+fn all_mirrored_sunlight_reaches_a_curved_surface() {
+    let Some(mut harness) = Harness::new() else { return };
+    let ball = Vec3::new(3.0, 1.5, -4.0);
+    let scene = |floor: Option<Material>| {
+        let mut scene = Scene::new(0.0, ball + Vec3::new(-1.6, -1.0, 1.6), ball, 24.0);
+        scene.add(PrimitiveShape::Sphere, Vec3::splat(1.0), ball, Quat::IDENTITY, matte(0.8));
+        scene.sun(Vec3::new(1.0, -1.0, 0.5), 3.0);
+        match floor {
+            Some(mirror) => scene.add(PrimitiveShape::Plane, Vec3::new(12.0, 0.0, 12.0), Vec3::new(3.0, 0.0, -4.0), Quat::IDENTITY, mirror),
+            // Shines from where one sees the sun in the mirror.
+            None => scene.sun(Vec3::new(1.0, 1.0, 0.5), 3.0),
+        }
+        scene
+    };
+    let expected = harness.render(&scene(None), &exact(1), 64, 64);
+    let mirror = Material { base_color: Vec3::ONE, metallic: 1.0, roughness: 0.0, ..Material::default() };
+    let lit = harness.render(&scene(Some(mirror)), &RaytracingSettings { caustics: true, ..exact(1) }, 64, 64);
+    // Leaves out the dim edge, and what is behind the ball.
+    let bright = expected.iter().map(|light| light.x).fold(0.0, f32::max) * 0.4;
+    let shares: Vec<f32> = lit.iter().zip(&expected).filter(|(_, expected)| expected.x > bright).map(|(lit, expected)| lit.x / expected.x).collect();
+    let share = shares.iter().sum::<f32>() / shares.len() as f32;
+    assert_close(share, 1.0, 0.05, "light off the mirror, over that of a second sun");
+}
+
+#[test]
 fn photons_from_a_glowing_panel_match_brute_force() {
     let Some(mut harness) = Harness::new() else { return };
     let render = |harness: &mut Harness, cells: u32, settings: &RaytracingSettings, samples: u32| {
