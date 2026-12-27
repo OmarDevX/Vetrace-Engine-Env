@@ -1015,13 +1015,13 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
                 if (bounce == 0u) { emission += emitted; }
             }
         }
-        if (LIGHT_CACHE && bounce > 0u && (surface.flags & FLAG_GLASS) == 0u) {
+        if (LIGHT_CACHE && bounce > 0u && scatters_evenly(surface)) {
             let level = light_level(surface.position);
             // Not where one could make out the cells.
             if (4.0 * cone_width > exp2(level)) {
                 let place = light_place(surface.position, surface.geometric_normal, level);
                 let known = known_light(surface, level, place);
-                let reflectance = rough_reflectance(surface);
+                let reflectance = matte_reflectance(surface);
                 if (known.w >= ENOUGH_SAMPLES) {
                     let found = clamp_radiance(throughput * reflectance * known.rgb, bounce);
                     radiance += found;

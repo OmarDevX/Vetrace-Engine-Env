@@ -93,9 +93,15 @@ fn teach_cell(place: vec2<u32>, light: vec3<f32>) {
     atomicAdd(&light_cells[word + 4u], u32(1.0 / SAMPLE_UNIT));
 }
 
-// What a surface that scatters light widely reflects of it. White reflects all.
-fn rough_reflectance(surface: Surface) -> vec3<f32> {
-    return mix(0.04 + 0.96 * surface.base_color, surface.base_color, surface.metallic);
+// Whether how much light falls on a surface tells what it looks like. Not for glass, and
+// not for metal: even when rough, that depends on where the light comes from.
+fn scatters_evenly(surface: Surface) -> bool {
+    return (surface.flags & FLAG_GLASS) == 0u && surface.metallic < 0.1;
+}
+
+// What such a surface reflects of the light on it. White reflects all.
+fn matte_reflectance(surface: Surface) -> vec3<f32> {
+    return 0.04 + 0.96 * surface.base_color;
 }
 
 // Lets earlier samples fade, and frees the cells that have none left.

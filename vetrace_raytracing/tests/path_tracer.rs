@@ -988,6 +988,31 @@ fn remembered_light_is_as_bright_as_followed_light() {
 }
 
 #[test]
+fn remembered_light_is_not_scattered_by_mirrors() {
+    let Some(mut harness) = Harness::new() else { return };
+    let size = 96;
+    harness.tracer.set_upscaling(Some((size, size)));
+    for (metallic, roughness) in [(1.0, 0.0), (1.0, 0.5), (1.0, 1.0), (0.5, 0.2), (0.0, 0.1), (0.0, 1.0)] {
+        // The side of a box that faces away from the sun, above a floor in it.
+        let mut scene = Scene::new(0.1, Vec3::new(0.0, 1.0, 4.0), Vec3::new(0.0, 0.8, 0.0), 40.0);
+        let floor = Material { metallic, roughness, ..matte(0.9) };
+        scene.add(PrimitiveShape::Plane, Vec3::new(30.0, 0.0, 30.0), Vec3::ZERO, Quat::IDENTITY, floor);
+        scene.add(PrimitiveShape::Cube, Vec3::splat(1.6), Vec3::new(0.0, 0.9, 0.0), Quat::IDENTITY, matte(0.7));
+        scene.sun(Vec3::new(0.2, -1.0, 0.8), 5.0);
+        let mut side = |light_cache| {
+            let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache, ..exact(6) };
+            for _ in 0..40 { harness.render(&scene, &settings, size, 1); }
+            (0..40).map(|_| {
+                let image = harness.render(&scene, &settings, size, 1);
+                (30..66).flat_map(|y| (30..66).map(move |x| (y * size + x) as usize)).map(|i| image[i].element_mean()).sum::<f32>()
+            }).sum::<f32>() / (40.0 * 36.0 * 36.0)
+        };
+        let (followed, remembered) = (side(false), side(true));
+        assert_close(remembered, followed, 0.05, &format!("above metallic {metallic}, roughness {roughness}"));
+    }
+}
+
+#[test]
 fn remembered_light_goes_out_with_its_lamp() {
     let Some(mut harness) = Harness::new() else { return };
     let mut scene = closed_room();
