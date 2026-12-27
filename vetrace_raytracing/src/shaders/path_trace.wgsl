@@ -82,9 +82,6 @@ struct Globals {
     // Share of the light they keep each frame, and what turns it into an average.
     caustic_kept: f32,
     caustic_scale: f32,
-    // The part of the picture to trace.
-    first_pixel: vec2<u32>,
-    end_pixel: vec2<u32>,
     // Width of what a pixel shows at a distance of 1. With 0, what the camera sees has
     // its full textures.
     pixel_angle: f32,
@@ -1314,8 +1311,8 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
 
 @compute @workgroup_size(8, 8, 1)
 fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let pixel = id.xy + globals.first_pixel;
-    if (any(pixel >= globals.end_pixel)) { return; }
+    if (id.x >= globals.size.x || id.y >= globals.size.y) { return; }
+    let pixel = id.xy;
     let index = pixel.y * globals.size.x + pixel.x;
 
     if (globals.sample_index == 0u) { write_gbuffer(pixel, index); }
