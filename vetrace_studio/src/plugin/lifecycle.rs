@@ -46,6 +46,7 @@ impl Plugin for StudioPlugin {
         // The engine is paused while a scene is edited, and its time step 0.
         let dt = self.last_update.elapsed().as_secs_f32();
         self.last_update = Instant::now();
+        self.frame_seconds += (dt - self.frame_seconds) * (dt * 2.0).min(1.0);
         self.initialize_history(engine);
         self.collect_player_output();
         let messages = self.assets.update(dt);

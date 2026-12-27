@@ -7,7 +7,7 @@ A native Vetrace social-deduction game inspired by the first-person night phase 
 The game opens on **Lantern Town**, an outdoor storybook town about 80 × 80 m: a fountain square with market stalls and lanterns, four streets, back lanes and 32 timber houses. Midnight Mall, Watch Room and Signal Yard remain available. The Linux x86_64 bundle's `sh play.sh --watch` and `sh play.sh --yard` still pick Watch Room and Signal Yard. Lantern Town and the mall need the bundled glTF-enabled player or a build with the gltf feature. From a Vetrace checkout:
 
 ```sh
-cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- --realtime examples/last_lantern
+cargo run --release --locked -p vetrace_player --no-default-features --features window,audio_backend,gltf -- examples/last_lantern
 ```
 
 To switch maps directly from the checkout, add `--main-scene assets/scenes/midnight_mall.vscene`, `--main-scene assets/scenes/watch_room.vscene` or `--main-scene assets/scenes/signal_yard.vscene` after the final Cargo separator. The windowed build uses Vulkan and ALSA on Linux. If OpenGL fails while creating the default Vetrace pipeline, use a working Vulkan driver. No Roblox account is required.

@@ -119,6 +119,7 @@ impl StudioPlugin {
             project_manifest: self.project.manifest().clone(),
             project_revision: self.project_revision,
             recovery_available: self.recovery.is_available(),
+            frame_seconds: self.frame_seconds,
             ..StudioSnapshot::default()
         };
         fill_scene_snapshot(engine, &mut snapshot);
@@ -132,6 +133,8 @@ impl StudioPlugin {
                 caustics: settings.is_some_and(|settings| settings.caustics),
                 supported: matches!(stats.status, RaytracingStatus::Disabled | RaytracingStatus::Active),
                 dlss: stats.dlss,
+                trace_us: stats.trace_us,
+                dlss_us: stats.dlss_us,
             };
         }
         #[cfg(feature = "render_2d")]

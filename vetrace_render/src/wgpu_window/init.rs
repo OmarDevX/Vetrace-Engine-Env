@@ -201,6 +201,8 @@ impl WgpuRenderer {
                 #[cfg(feature = "egui_render")]
                 egui_ctx,
                 #[cfg(feature = "egui_render")]
+                egui_started: Instant::now(),
+                #[cfg(feature = "egui_render")]
                 egui_renderer,
                 #[cfg(all(feature = "egui_render", feature = "profiler"))]
                 profiler_sort_mode: 0,

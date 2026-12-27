@@ -111,6 +111,9 @@ pub struct RayTracingView {
     pub supported: bool,
     pub dlss: DlssSupport,
     pub caustics: bool,
+    /// Recent times on the graphics card, in microseconds.
+    pub trace_us: Option<u32>,
+    pub dlss_us: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -140,6 +143,8 @@ pub struct StudioSnapshot {
     pub project_manifest: ProjectManifest,
     pub project_revision: u64,
     pub recovery_available: bool,
+    /// Recent average time of a frame.
+    pub frame_seconds: f32,
     #[cfg(feature = "raytracing")]
     pub ray_tracing: RayTracingView,
     #[cfg(feature = "render_2d")]

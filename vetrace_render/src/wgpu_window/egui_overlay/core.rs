@@ -35,7 +35,7 @@ impl WgpuRenderer {
         let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, screen_size);
         let mut raw_input = egui::RawInput {
             screen_rect: Some(screen_rect),
-            predicted_dt: 1.0 / 60.0,
+            time: Some(self.optional.egui_started.elapsed().as_secs_f64()),
             ..Default::default()
         };
 
@@ -55,11 +55,13 @@ impl WgpuRenderer {
             // egui keeps modifiers between passes, so report them every frame.
             raw_input.events.push(egui::Event::ModifiersChanged(modifiers));
 
-            // Egui is immediate-mode, but it still needs real pointer events.
-            // Feed the current pointer position every frame and frame-local
-            // button transitions from vetrace_core input.
+            // Egui is immediate-mode, but it still needs real pointer events,
+            // made here from vetrace_core input. Tooltips wait for the pointer
+            // to rest, so it only moves when it does.
             if screen_rect.contains(pointer_pos) {
-                raw_input.events.push(egui::Event::PointerMoved(pointer_pos));
+                if self.optional.egui_ctx.input(|input| input.pointer.latest_pos()) != Some(pointer_pos) {
+                    raw_input.events.push(egui::Event::PointerMoved(pointer_pos));
+                }
             } else {
                 raw_input.events.push(egui::Event::PointerGone);
             }

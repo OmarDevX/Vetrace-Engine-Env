@@ -98,6 +98,8 @@ pub struct StudioPlugin {
     views: SceneViews,
     debugger: StudioDebugger,
     last_update: Instant,
+    /// Recent average time between updates.
+    frame_seconds: f32,
 }
 
 impl StudioPlugin {
@@ -130,6 +132,7 @@ impl StudioPlugin {
             views,
             debugger,
             last_update: Instant::now(),
+            frame_seconds: 0.0,
         }
     }
 
