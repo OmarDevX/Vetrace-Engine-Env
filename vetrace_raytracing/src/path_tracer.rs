@@ -140,10 +140,23 @@ struct Lighting {
     changed: bool,
     /// How much of the total brightness appeared or vanished, 0 to 1.
     change: f32,
+    /// Position and direction of each light.
+    places: Vec<[[f32; 3]; 2]>,
+    /// Which of the first 32 lights are elsewhere than in the previous frame, as bits.
+    moved: u32,
 }
 
 impl Lighting {
     fn advance(&mut self, lights: &[GpuLight], objects: &[SceneObject], frame: &RenderFrame, settings: &RaytracingSettings) {
+        let places: Vec<_> = lights.iter().map(|light| [light.position, light.direction]).collect();
+        self.moved = 0;
+        // Otherwise one came or went, and which is which is anyone's guess.
+        if places.len() == self.places.len() {
+            for (index, _) in places.iter().zip(&self.places).enumerate().take(32).filter(|(_, (now, before))| now != before) {
+                self.moved |= 1 << index;
+            }
+        }
+        self.places = places;
         let mut signature = Signature::new();
         signature.mix_bytes(bytemuck::cast_slice(lights));
         let mut sources: Vec<f32> = lights.iter().map(|light| light.radiance.iter().sum()).collect();
@@ -576,7 +589,8 @@ impl PathTracer {
             clamp_indirect: firefly_clamp(settings, frame),
             environment_draw_sky: environment.is_some_and(|e| e.draw_sky) as u32,
             previous_view_proj: [[0.0; 4]; 4],
-            previous_camera: [0.0; 4],
+            previous_camera: [0.0; 3],
+            moved_lights: 0,
             jitter: [0.0; 2],
             fixed_jitter: 0,
             beam_count: 0,
@@ -622,7 +636,8 @@ impl PathTracer {
         let view = (view_projection, frame.camera.position);
         let (previous_view_proj, previous_camera) = self.previous_view.unwrap_or(view);
         globals.previous_view_proj = previous_view_proj.to_cols_array_2d();
-        globals.previous_camera = previous_camera.extend(f32::from(u8::from(self.lighting.changed))).to_array();
+        globals.previous_camera = previous_camera.to_array();
+        globals.moved_lights = self.lighting.moved;
         self.split_signals = settings.mode != RaytracingMode::Reference;
         if self.denoising {
             self.prepare_denoiser(&mut globals, view_projection);

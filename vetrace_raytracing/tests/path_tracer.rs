@@ -933,6 +933,30 @@ fn denoising_a_still_scene_approaches_the_reference() {
 }
 
 #[test]
+fn half_transparent_layers_add_no_noise_for_dlss() {
+    let Some(mut harness) = Harness::new() else { return };
+    let size = 32;
+    harness.tracer.set_upscaling(Some((size, size)));
+    let mut noise = |panes: &[(f32, f32)]| {
+        let mut scene = Scene::new(1.0, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 20.0);
+        scene.add(PrimitiveShape::Cube, Vec3::new(400.0, 400.0, 0.1), Vec3::new(0.0, 0.0, -100.0), Quat::IDENTITY, matte(0.2));
+        let mut color = 0.2;
+        for (z, pane_color) in panes {
+            let pane = Material { alpha: 0.25, alpha_mode: AlphaMode::Blend, double_sided: false, ..matte(*pane_color) };
+            scene.add(PrimitiveShape::Cube, Vec3::new(3.0, 3.0, 0.01), Vec3::new(0.0, 0.0, *z), Quat::IDENTITY, pane);
+            color = color * 0.75 + pane_color * 0.25;
+        }
+        let image = harness.render(&scene, &RaytracingSettings { mode: RaytracingMode::Dlss, ..exact(3) }, size, 1);
+        // The picture is divided by this, so it has to show the panes too.
+        for texel in harness.gbuffer(size) { assert_close(texel.albedo().x, color, 0.03, "blended color"); }
+        let average = mean(&image);
+        image.iter().map(|pixel| (pixel.x - average).abs()).sum::<f32>() / image.len() as f32 / average
+    };
+    let (without, with) = (noise(&[]), noise(&[(-1.0, 0.4), (0.0, 0.9), (1.0, 0.6)]));
+    assert!(with < without * 1.1, "noise {with}, and {without} without panes");
+}
+
+#[test]
 fn denoising_keeps_the_color_of_half_transparent_things() {
     let Some(mut harness) = Harness::new() else { return };
     for behind in [0.8, 0.0] {
@@ -1496,4 +1520,24 @@ fn dlss_is_told_where_a_shadow_has_just_been() {
     for step in 1..=20 { moving = frame(position, 1.0 - 0.02 * step as f32); }
     let turned = right - 3.0 * 0.4;
     assert!(at(&moving, turned + 0.2) > 0.9, "where it was before the light turned: {}", at(&moving, turned + 0.2));
+}
+
+#[test]
+fn shadows_that_stand_still_are_left_to_dlss_as_the_camera_moves() {
+    let Some(mut harness) = Harness::new() else { return };
+    let size = 128;
+    // A lamp flickers, which is no reason either.
+    let mut frame = |time: f32| {
+        let mut scene = Scene::new(0.0, Vec3::new(time * 0.05, 3.0, 6.0 - time * 0.03), Vec3::new(time * 0.02, 0.0, 0.0), 50.0);
+        scene.add(PrimitiveShape::Plane, Vec3::new(20.0, 0.0, 20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.8));
+        scene.add(PrimitiveShape::Cube, Vec3::new(1.0, 2.0, 1.0), Vec3::Y, Quat::from_rotation_y(0.4), matte(0.8));
+        scene.sun(Vec3::new(1.0, -1.0, -0.4), 3.0);
+        let light = PointLight { intensity: 1.0 + 0.5 * time.sin(), shadow_mode: ShadowMode::Soft, ..PointLight::default() };
+        scene.engine.spawn_actor("lamp").with(Transform { translation: Vec3::new(-3.0, 2.0, 1.0), ..Transform::default() }).with(light).build();
+        dlss_input(&mut harness, &scene, DlssView::Responsivity, size)
+    };
+    for step in 0..40 {
+        let marked = frame(step as f32).iter().filter(|value| **value > 0.0).count();
+        assert_eq!(marked, 0, "pixels marked in frame {step}");
+    }
 }

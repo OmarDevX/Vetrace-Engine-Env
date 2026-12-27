@@ -71,8 +71,9 @@ struct Globals {
     clamp_indirect: f32,
     environment_draw_sky: u32,
     previous_view_proj: mat4x4<f32>,
-    // w: whether lights changed, which can move any shadow.
-    previous_camera: vec4<f32>,
+    previous_camera: vec3<f32>,
+    // One bit for each of the first 32 lights.
+    moved_lights: u32,
     // Denoising: every sample and the G-buffer go through this point of the
     // pixel, and anti-aliasing comes from moving it between frames.
     jitter: vec2<f32>,
@@ -380,6 +381,11 @@ struct Hit {
 var<private> deterministic_alpha: bool;
 // Set when a ray had to choose.
 var<private> met_blend: bool;
+// Set to stop at every half transparent surface instead. Not at particles, of which
+// there may be very many.
+var<private> stop_at_layers: bool;
+
+fn is_layer(instance: Instance) -> bool { return (instance.flags & (FLAG_ALPHA_BLEND | FLAG_BILLBOARD)) == FLAG_ALPHA_BLEND; }
 
 fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
     var query: ray_query;
@@ -389,9 +395,11 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
         if (candidate.kind != KIND_TRIANGLE) { continue; }
         let instance = instances[candidate.instance_custom_data];
         met_blend = met_blend || (instance.flags & FLAG_ALPHA_BLEND) != 0u;
+        var bar = select(random(), 0.5, deterministic_alpha);
+        if (stop_at_layers && is_layer(instance)) { bar = 0.0; }
         // Glass is only non-opaque for shadow rays.
         if ((instance.flags & (FLAG_ALPHA_MASK | FLAG_ALPHA_BLEND)) == 0u
-            || select(random(), 0.5, deterministic_alpha) < candidate_opacity(instance, candidate.primitive_index, candidate.barycentrics)) {
+            || bar < candidate_opacity(instance, candidate.primitive_index, candidate.barycentrics)) {
             rayQueryConfirmIntersection(&query);
         }
     }
@@ -783,6 +791,7 @@ fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
     var chosen_diffuse = vec3<f32>(0.0);
     var chosen_weight = 0.0;
     var chosen: LightSample;
+    var chosen_index = 0u;
     for (var i = 0u; i < candidates; i++) {
         var index = i;
         if (count > candidates) { index = min(u32(random() * f32(count)), count - 1u); }
@@ -797,12 +806,14 @@ fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
             chosen_diffuse = bsdf.diffuse * light.radiance;
             chosen_weight = weight;
             chosen = light;
+            chosen_index = index;
         }
     }
     if (chosen_weight <= 0.0) { return Direct(); }
     let scale = total / chosen_weight * subset_scale;
     return Direct(chosen_value * scale, chosen_diffuse * scale, chosen.direction,
-        select(0.0, chosen.distance * 0.9999, chosen.casts_shadows), globals.previous_camera.w != 0.0);
+        select(0.0, chosen.distance * 0.9999, chosen.casts_shadows),
+        chosen_index < 32u && ((globals.moved_lights >> chosen_index) & 1u) != 0u);
 }
 
 // The first of some emissive triangles whose cumulative probability is above `pick`.
@@ -937,6 +948,8 @@ fn trace_camera(ray: Ray) -> Hit {
 var<private> seen_known: bool;
 var<private> seen_hit: Hit;
 var<private> seen_surface: Surface;
+// Whether the G-buffer describes something half transparent, rather than what is behind.
+var<private> guided_by_layer: bool;
 
 struct PathSample {
     // Diffuse light from the first surface, divided by its albedo.
@@ -1241,7 +1254,7 @@ struct Path {
 
 fn camera_path(ray: Ray, hit: Hit, surface: Surface) -> Path {
     let sides = basis(ray.direction);
-    let moved = globals.previous_camera.xyz - globals.camera_position.xyz;
+    let moved = globals.previous_camera - globals.camera_position.xyz;
     let still = vec3<f32>(0.0);
     return Path(hit, surface, ray.direction, hit.t, 0.0, mat3x3<f32>(moved, still, still), mat3x3<f32>(still, sides[0], sides[1]));
 }
@@ -1330,7 +1343,7 @@ fn seen_before(path: Path, first: vec3<f32>) -> vec3<f32> {
     // Where the image is bent beyond measure.
     turn *= min(1.0, 0.5 / max(length(turn), 1.0e-20));
     let start = basis(first);
-    return globals.previous_camera.xyz + (first + start[0] * turn.x + start[1] * turn.y) * distance;
+    return globals.previous_camera + (first + start[0] * turn.x + start[1] * turn.y) * distance;
 }
 
 fn mirrored(path: Path) -> Path { return follow(path, reflect(path.direction, path.surface.normal), 1.0); }
@@ -1368,6 +1381,12 @@ fn follow_guide(first: Path) -> Guide {
     return guide;
 }
 
+// The diffuse signal is divided by this.
+fn decoded_albedo(packed: u32) -> vec3<f32> {
+    let encoded = unpack4x8unorm(packed).rgb;
+    return max(encoded * encoded, vec3<f32>(1.0e-3));
+}
+
 // Traced through the pixel centre, so that it lines up with rasterized geometry
 // drawn on top and does not jitter.
 fn write_gbuffer(pixel: vec2<u32>, index: u32) {
@@ -1376,9 +1395,16 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
     deterministic_alpha = true;
     met_blend = false;
     cone_angle = globals.pixel_angle;
-    let hit = trace_camera(center);
-    // A path that meets something half transparent makes a choice of its own.
+    let solid = trace_camera(center);
+    // A path that meets something half transparent has more than this to see.
     seen_known = globals.fixed_jitter != 0u && !met_blend;
+    var hit = solid;
+    if (DENOISING && met_blend && hit.kind == KIND_NONE) {
+        // The sky has no edges or motion to go by, but what is in front of it does.
+        stop_at_layers = true;
+        hit = trace_camera(center);
+        stop_at_layers = false;
+    }
     seen_hit = hit;
 
     var texel: GBuffer;
@@ -1391,6 +1417,7 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
         texel.motion = screen_motion(globals.view_proj * direction, globals.previous_view_proj * direction);
     } else {
         seen_surface = load_surface(hit, center.direction, hit.t * globals.pixel_angle);
+        guided_by_layer = is_layer(instances[hit.instance]);
         let guide = follow_guide(camera_path(center, hit, seen_surface));
         let seen = guide.path;
         let first_position = center.origin + center.direction * hit.t;
@@ -1458,9 +1485,13 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
     deterministic_alpha = false;
     gbuffer[index] = texel;
     // Depth for what is drawn on top must not jitter.
-    if (globals.fixed_jitter != 0u) { depth = centre_depth(pixel, hit); }
+    if (globals.fixed_jitter != 0u) { depth = centre_depth(pixel, solid); }
     scene_depth[index] = depth;
 }
+
+// Half transparent surfaces that are lit one by one where the camera sees through them.
+// Beyond those, each path chooses at random whether to see one.
+const LAYERS: u32 = 4u;
 
 @compute @workgroup_size(8, 8, 1)
 fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -1478,57 +1509,85 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     var first_distance = 0.0;
     var mover = 0.0;
     var moving_shadow = 0.0;
-    // The diffuse signal is divided by the albedo in the G-buffer, which a path that
-    // meets something half transparent may not share. For pixels guided by what is seen
-    // through them, all light is filtered as that signal.
+    // For pixels guided by what is seen through them, all light is filtered as the
+    // diffuse signal.
     var through = false;
     var seen_albedo = vec3<f32>(1.0);
+    let layered = DENOISING && !seen_known;
+    var layers_albedo = vec3<f32>(0.0);
     if (DENOISING) {
         let texel = gbuffer[index];
         through = (texel.object_id & ID_THROUGH) != 0u;
-        let encoded = unpack4x8unorm(texel.albedo_roughness).rgb;
-        seen_albedo = max(encoded * encoded, vec3<f32>(1.0e-3));
+        seen_albedo = decoded_albedo(texel.albedo_roughness);
     }
     for (var i = 0u; i < globals.samples_per_frame; i++) {
         seed_rng(pixel, globals.sample_index + i);
         var offset = random2();
         if (globals.fixed_jitter != 0u) { offset = 0.5 + globals.jitter; }
         let ray = camera_ray(vec2<f32>(pixel) + offset);
-        var radiance = vec3<f32>(0.0);
-        var distance = -1.0;
-        // Glass is followed both ways, instead of picking one at random, when
-        // there is a denoiser to keep them apart.
-        for (var half = SPLIT_REFLECT; half <= select(SPLIT_REFLECT, SPLIT_TRANSMIT, DENOISING); half++) {
-            let path = path_radiance(ray, select(SPLIT_NONE, half, DENOISING));
-            distance = path.first_distance;
-            // A single NaN would stay in the running average forever.
-            if (all(path.radiance >= vec3<f32>(0.0)) && all(path.radiance < vec3<f32>(1.0e8))) {
-                radiance += path.radiance;
-                if (SPLIT_SIGNALS) {
-                    if (path.did_split && half == SPLIT_REFLECT) {
-                        specular += path.radiance;
-                        specular_distance += path.specular_distance;
-                    } else if (through) {
-                        diffuse += path.radiance / seen_albedo;
-                        if (!path.did_split) { specular_distance += path.specular_distance; }
-                    } else {
-                        diffuse += select(path.diffuse, path.diffuse * path.albedo / seen_albedo, DENOISING);
-                        emission += path.emission;
-                        specular += max(path.radiance - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
-                        specular_distance += path.specular_distance;
+        // How much of what is behind the layers so far still shows.
+        var share = 1.0;
+        var start = ray.origin;
+        for (var layer = 0u; layer <= LAYERS && share > 0.001; layer++) {
+            var cover = 1.0;
+            if (layered) {
+                cone_width = 0.0;
+                stop_at_layers = layer < LAYERS;
+                seen_hit = trace_camera(Ray(start, ray.direction));
+                stop_at_layers = false;
+                seen_known = true;
+                if (seen_hit.kind != KIND_NONE) {
+                    seen_hit.t += dot(start - ray.origin, ray.direction);
+                    seen_surface = load_surface(seen_hit, ray.direction, seen_hit.t * globals.pixel_angle);
+                    start = offset_origin(seen_surface.position, -seen_surface.geometric_normal);
+                    let instance = instances[seen_hit.instance];
+                    if (layer < LAYERS && is_layer(instance)) {
+                        cover = candidate_opacity(instance, seen_hit.primitive, seen_hit.barycentrics);
                     }
-                    mover = max(mover, path.mover);
-                    if (path.moving_shadow && !(path.did_split && half == SPLIT_REFLECT)) { moving_shadow += 1.0; }
                 }
             }
-            if (!path.did_split) { break; }
+            let weight = share * cover;
+            share -= weight;
+            var radiance = vec3<f32>(0.0);
+            var distance = -1.0;
+            // Glass is followed both ways, instead of picking one at random, when
+            // there is a denoiser to keep them apart.
+            for (var half = SPLIT_REFLECT; half <= select(SPLIT_REFLECT, SPLIT_TRANSMIT, DENOISING); half++) {
+                let path = path_radiance(ray, select(SPLIT_NONE, half, DENOISING));
+                distance = path.first_distance;
+                // A single NaN would stay in the running average forever.
+                if (all(path.radiance >= vec3<f32>(0.0)) && all(path.radiance < vec3<f32>(1.0e8))) {
+                    radiance += path.radiance;
+                    if (SPLIT_SIGNALS) {
+                        let reflected = path.did_split && half == SPLIT_REFLECT;
+                        if (reflected) {
+                            specular += weight * path.radiance;
+                        } else if (through) {
+                            diffuse += weight * path.radiance;
+                        } else {
+                            diffuse += weight * select(path.diffuse, path.diffuse * path.albedo, DENOISING);
+                            emission += weight * path.emission;
+                            specular += weight * max(path.radiance - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
+                        }
+                        if (reflected || !path.did_split) { specular_distance += weight * path.specular_distance; }
+                        mover = max(mover, path.mover);
+                        if (path.moving_shadow && !reflected) { moving_shadow += weight; }
+                        if (layered && !reflected) {
+                            // The G-buffer's does not change from frame to frame, as it
+                            // may here among particles.
+                            layers_albedo += weight * select(path.albedo, seen_albedo, cover >= 1.0 && !guided_by_layer);
+                        }
+                    }
+                }
+                if (!path.did_split) { break; }
+            }
+            if (distance >= 0.0) {
+                radiance = view_fog(radiance, ray.direction, distance,
+                    globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
+            }
+            first_distance += weight * max(distance, 0.0);
+            sum += weight * radiance;
         }
-        if (distance >= 0.0) {
-            radiance = view_fog(radiance, ray.direction, distance,
-                globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
-        }
-        first_distance += max(distance, 0.0);
-        sum += radiance;
     }
     var previous = vec4<f32>(0.0);
     if (globals.sample_index > 0u) { previous = accumulation[index]; }
@@ -1537,8 +1596,15 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (SPLIT_SIGNALS) {
         let scale = 1.0 / f32(globals.samples_per_frame);
         gbuffer[index].moving_shadow = moving_shadow * scale;
+        if (layered) {
+            // The layers' edges have to show in it.
+            let roughness = unpack4x8unorm(gbuffer[index].albedo_roughness).a;
+            let packed = pack4x8unorm(vec4<f32>(sqrt(max(layers_albedo * scale, vec3<f32>(0.02))), roughness));
+            gbuffer[index].albedo_roughness = packed;
+            seen_albedo = decoded_albedo(packed);
+        }
         signals[index] = Signals(
-            vec4<f32>(diffuse * scale, mover),
+            vec4<f32>(diffuse / seen_albedo * scale, mover),
             vec4<f32>(specular * scale, specular_distance * scale),
             vec4<f32>(emission * scale, first_distance * scale),
         );
