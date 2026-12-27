@@ -103,12 +103,14 @@ Paths start at the camera and practically never find a small lamp through curved
 With `caustics`, light is also followed the other way (photon mapping): from the lights
 at each object that focuses it, which is solid glass, or metal with a roughness below
 0.2, and through or off that to the first other surface. There a hash grid in world
-space collects it, in cells about two pixels wide. Diffuse surfaces look their light up
-in it, also when seen in mirrors and through glass, and that glass then stops ordinary
-shadow rays.
+space collects it, in cells two pixels wide or, where few photons arrive, larger.
+Diffuse surfaces look their light up in it, also when seen in mirrors and through glass,
+and that glass then stops ordinary shadow rays.
 
-- In motion, the grid keeps three quarters of the previous frame's light, to have less
-  noise. `Reference` averages separate frames instead, and shows finer detail.
+- Photons learn which part of an object sends light to something near the camera, and
+  most go there. Otherwise a mirror floor would send nearly all of them into the sky.
+- In motion, the grid keeps half of the previous frame's light, to have less noise.
+  `Reference` averages separate frames instead, and shows finer detail.
 - `caustics.rs` shares `photons` among the lights and objects, up to 256 pairs of
   them. Light through glass that is left out is missing.
 - Photons stop at the first surface that is not glass or polished metal. From there,

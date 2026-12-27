@@ -19,7 +19,10 @@ const MAX_BEAMS: usize = 256;
 /// Photons are sent in groups of this many.
 const GROUP: u32 = 64;
 /// Share of the light kept from the previous frame, in modes that show motion.
-const KEPT: f32 = 0.75;
+const KEPT: f32 = 0.5;
+/// `GUIDE_WORDS` and `UNGUIDED` in `caustics.wgsl`.
+const GUIDE_WORDS: u64 = 1364;
+const UNGUIDED: f32 = 0.3;
 
 #[derive(Clone, Copy)]
 struct Caster {
@@ -48,8 +51,8 @@ enum Source {
 }
 
 pub(crate) struct Caustics {
-    /// Made when they are first wanted.
-    cells: Option<wgpu::Buffer>,
+    /// The cells, and the guides of the beams. Made when they are first wanted.
+    buffers: Option<[wgpu::Buffer; 2]>,
     /// Stands in for them.
     none: wgpu::Buffer,
     beams: TableBuffer,
@@ -77,7 +80,7 @@ pub(crate) struct CausticView {
 impl Caustics {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
-            cells: None,
+            buffers: None,
             none: storage_buffer(device, "vetrace_raytracing no caustics", 16),
             beams: TableBuffer::new(device, "vetrace_raytracing photon beams", 4096),
             casters: Vec::new(),
@@ -89,7 +92,8 @@ impl Caustics {
         }
     }
 
-    pub fn cells(&self) -> &wgpu::Buffer { self.cells.as_ref().unwrap_or(&self.none) }
+    pub fn cells(&self) -> &wgpu::Buffer { self.buffers.as_ref().map_or(&self.none, |[cells, _]| cells) }
+    pub fn guides(&self) -> &wgpu::Buffer { self.buffers.as_ref().map_or(&self.none, |[_, guides]| guides) }
     pub fn beams(&self) -> &wgpu::Buffer { &self.beams.buffer }
     pub fn active(&self) -> bool { self.photons > 0 }
     pub fn photons(&self) -> u32 { self.photons }
@@ -167,6 +171,11 @@ impl Caustics {
         }
         wanted.sort_by(|a, b| b.0.total_cmp(&a.0));
         wanted.truncate(MAX_BEAMS);
+        // Each keeps its place from frame to frame, and with it its guide.
+        wanted.sort_by_key(|(_, caster, source)| match source {
+            Source::Light(index) => (caster.instance, 0, *index as u32),
+            Source::Glowing(emitter) => (caster.instance, 1, emitter.instance),
+        });
         self.photons = 0;
         if wanted.is_empty() {
             self.frames = 0.0;
@@ -174,14 +183,16 @@ impl Caustics {
         }
 
         let total: f32 = wanted.iter().map(|(weight, ..)| weight).sum();
-        let mut density = 0.0_f32;
+        // Enough that several fall into each cell, unless frames add up.
+        let (per_cell, pixels) = if view.refines { (1.0, 1.0) } else { (16.0, 2.0) };
+        let mut largest_cell = 0.0_f32;
         let beams: Vec<GpuBeam> = wanted
             .iter()
             .map(|&(weight, caster, source)| {
                 let share = (view.photons as f32 * weight / total / GROUP as f32).round().max(1.0) as u32 * GROUP;
                 let first_photon = self.photons;
                 self.photons += share;
-                density = density.max(share as f32 / (std::f32::consts::PI * caster.radius * caster.radius));
+                largest_cell = largest_cell.max(caster.radius * (std::f32::consts::PI * per_cell / (share as f32 * UNGUIDED)).sqrt());
                 let (light, emitter) = match source {
                     Source::Light(index) => (index as u32, None),
                     Source::Glowing(emitter) => (GLOWING, Some(emitter)),
@@ -201,25 +212,27 @@ impl Caustics {
             })
             .collect();
 
-        // Large enough that several photons fall into each, unless frames add up.
-        let (per_cell, pixels) = if view.refines { (1.0, 1.0) } else { (8.0, 2.0) };
         let kept = if view.refines || self.frames == 0.0 { 0.0 } else { KEPT };
         self.frames = self.frames * kept + 1.0;
         globals.beam_count = beams.len() as u32;
         globals.caustic_cell_angle = view.pixel_angle * pixels;
-        globals.caustic_cell_size = (per_cell / density).sqrt();
+        globals.caustic_cell_size = largest_cell;
+        globals.photons_per_cell = per_cell;
         globals.caustic_kept = kept;
         globals.caustic_scale = 1.0 / self.frames;
 
-        let created = self.cells.is_none();
-        self.cells.get_or_insert_with(|| storage_buffer(device, "vetrace_raytracing caustics", CELLS * 16));
+        let created = self.buffers.is_none();
+        self.buffers.get_or_insert_with(|| [
+            storage_buffer(device, "vetrace_raytracing caustics", CELLS * 16),
+            storage_buffer(device, "vetrace_raytracing photon guides", MAX_BEAMS as u64 * GUIDE_WORDS * 8),
+        ]);
         self.beams.write(device, queue, &beams) | created
     }
 
     /// Frees the cells once they are switched off. Returns whether there were any.
     pub fn stop(&mut self) -> bool {
         (self.photons, self.frames) = (0, 0.0);
-        self.cells.take().is_some()
+        self.buffers.take().is_some()
     }
 }
 

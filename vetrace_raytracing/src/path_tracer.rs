@@ -405,6 +405,7 @@ impl PathTracer {
                 signals: &self.image.signals,
                 caustic_cells: self.caustics.cells(),
                 beams: self.caustics.beams(),
+                guides: self.caustics.guides(),
                 light_cells: self.light_cache.cells(),
                 environment: self.environment.views(),
                 environment_sampler: &self.environment.sampler,
@@ -583,7 +584,7 @@ impl PathTracer {
             // Small pictures have too few rays to fill small cells.
             light_cell_angle: screen_angle / (size.1 as f32 / 8.0).clamp(8.0, 64.0),
             light_kept: light_cache::kept(self.lighting.changed, self.lighting.change),
-            _pad: 0.0,
+            photons_per_cell: 0.0,
         };
         self.plan_caustics(settings, screen_angle / size.1.max(1) as f32, &mut globals);
         // Everything else in the uniform changes the image, so it doubles as
@@ -904,6 +905,7 @@ pub(crate) struct SceneBindingSources<'a> {
     pub signals: &'a wgpu::Buffer,
     pub caustic_cells: &'a wgpu::Buffer,
     pub beams: &'a wgpu::Buffer,
+    pub guides: &'a wgpu::Buffer,
     pub light_cells: &'a wgpu::Buffer,
     pub environment: [&'a wgpu::TextureView; 2],
     pub environment_sampler: &'a wgpu::Sampler,
