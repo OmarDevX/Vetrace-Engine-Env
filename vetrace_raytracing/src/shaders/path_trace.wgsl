@@ -360,8 +360,10 @@ fn candidate_opacity(instance: Instance, primitive: u32, barycentrics: vec2<f32>
     let a = vertices[tri.x];
     let b = vertices[tri.y];
     let c = vertices[tri.z];
-    var alpha = instance.alpha * dot(w, vec3<f32>(
-        unpack4x8unorm(a.color).a, unpack4x8unorm(b.color).a, unpack4x8unorm(c.color).a));
+    let first = unpack4x8unorm(a.color).a;
+    let others = vec2<f32>(unpack4x8unorm(b.color).a, unpack4x8unorm(c.color).a);
+    // Exact where all three are the same: a mask's cutoff may be just that.
+    var alpha = instance.alpha * (first + dot(barycentrics, others - first));
     if (instance.base_texture >= 0) {
         let uv = (a.uv * w.x + b.uv * w.y + c.uv * w.z) * instance.uv_scale;
         let level = select(0.0, level_of_size(instance.base_texture, 512.0), is_blurred());

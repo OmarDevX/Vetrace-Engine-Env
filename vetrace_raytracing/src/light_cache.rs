@@ -10,17 +10,22 @@ const CELLS: u64 = 1 << 19;
 const KEPT: f32 = 0.97;
 /// The same while lights change.
 const KEPT_IN_CHANGE: f32 = 0.8;
+/// Frames until all of [`KEPT`] is kept again.
+const SETTLING: f32 = 60.0;
 
 pub(crate) struct LightCache {
     /// Made when they are first wanted.
     cells: Option<wgpu::Buffer>,
     /// Stands in for them.
     none: wgpu::Buffer,
+    /// How new the light in the cells is, 0 to 1. What they learn first lacks the light
+    /// that bounces more often than paths do, and has to go soon.
+    fresh: f32,
 }
 
 impl LightCache {
     pub fn new(device: &wgpu::Device) -> Self {
-        Self { cells: None, none: storage_buffer(device, "vetrace_raytracing no light cache", 16) }
+        Self { cells: None, none: storage_buffer(device, "vetrace_raytracing no light cache", 16), fresh: 1.0 }
     }
 
     pub fn cells(&self) -> &wgpu::Buffer { self.cells.as_ref().unwrap_or(&self.none) }
@@ -30,13 +35,18 @@ impl LightCache {
     /// Makes or frees the cells. Returns whether that replaced the buffer.
     pub fn set_active(&mut self, device: &wgpu::Device, active: bool) -> bool {
         if active == self.active() { return false; }
+        self.fresh = 1.0;
         self.cells = active.then(|| storage_buffer(device, "vetrace_raytracing light cache", CELLS * 20));
         true
     }
-}
 
-/// How much to keep when `change` of the light in the scene came or went. After most of
-/// it has, next to nothing: what is left would mix with what is learned anew.
-pub(crate) fn kept(changed: bool, change: f32) -> f32 {
-    if changed { KEPT_IN_CHANGE * (1.0 - change.clamp(0.0, 1.0)).powi(3) } else { KEPT }
+    /// How much to keep in this frame, when `change` of the light in the scene came or
+    /// went. After most of it has, next to nothing: what is left would mix with what is
+    /// learned anew.
+    pub fn kept(&mut self, changed: bool, change: f32) -> f32 {
+        let change = change.clamp(0.0, 1.0);
+        self.fresh = (self.fresh - 1.0 / SETTLING).max(change);
+        if changed { return KEPT_IN_CHANGE * (1.0 - change).powi(3); }
+        KEPT + (KEPT_IN_CHANGE - KEPT) * self.fresh
+    }
 }
