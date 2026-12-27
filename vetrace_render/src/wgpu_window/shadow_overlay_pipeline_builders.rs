@@ -132,7 +132,7 @@ pub(super) fn object_pipeline_kind(object: &RenderObject) -> PipelineKind {
         return PipelineKind::Soft;
     }
     let transparent = material.alpha_mode == AlphaMode::Blend
-        || (material.alpha_mode == AlphaMode::Opaque && material.alpha < 0.999);
+        || (material.alpha_mode == AlphaMode::Opaque && (material.alpha < 0.999 || material.is_glass));
     match (transparent, material.double_sided) {
         (true, true) => PipelineKind::TransparentDoubleSided,
         (true, false) => PipelineKind::Transparent,

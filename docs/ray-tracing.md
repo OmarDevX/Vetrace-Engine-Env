@@ -74,7 +74,8 @@ lamps and the sun light directly, and what mirrors show, stays exact.
 
 Glass is a material with **Is Glass** ticked. Set its roughness to 0 to make it clear;
 `base_color` tints it, `ior` is how strongly it bends light (1.5 for glass, 1.33 for
-water), and **Thin Glass** is for windows that are a single sheet.
+water), and **Thin Glass** is for windows that are a single sheet. The normal renderer
+only draws it see-through, without bending what is behind it.
 
 Light that glass or polished metal focuses, such as the bright spot under a glass ball,
 is called a caustic. It is experimental, and off unless you ask for it:
