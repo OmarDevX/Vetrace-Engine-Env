@@ -1294,13 +1294,14 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
             roughness = sqrt(guide.surface.alpha);
             f0 = mix(vec3<f32>(0.04), guide.surface.base_color, guide.surface.metallic) * guide.tint;
             if (guide.through) {
-                // Light seen through is divided by this, so it must not vanish.
                 albedo *= guide.tint;
                 if (max_component(guide.surface.emissive) > 0.0 || max_component(albedo) < 0.02) {
                     albedo = vec3<f32>(1.0);
                 }
-                albedo = max(albedo, vec3<f32>(0.02));
             }
+            // The denoiser keeps light divided by this, also that of half transparent
+            // things in front, which a black surface must not swallow.
+            if (DENOISING) { albedo = max(albedo, vec3<f32>(0.02)); }
             texel.object_id = motion[guide.hit.instance].object_id | flags;
         }
         texel.depth = clip.w;
@@ -1331,8 +1332,9 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
     var specular_distance = 0.0;
     var first_distance = 0.0;
     var mover = 0.0;
-    // For pixels guided by what is seen through them, that light is filtered
-    // as the diffuse signal, divided by the albedo seen.
+    // The diffuse signal is divided by the albedo in the G-buffer, which a path that
+    // meets something half transparent may not share. For pixels guided by what is seen
+    // through them, all light is filtered as that signal.
     var through = false;
     var seen_albedo = vec3<f32>(1.0);
     if (DENOISING) {
@@ -1364,7 +1366,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                         diffuse += path.radiance / seen_albedo;
                         if (!path.did_split) { specular_distance += path.specular_distance; }
                     } else {
-                        diffuse += path.diffuse;
+                        diffuse += select(path.diffuse, path.diffuse * path.albedo / seen_albedo, DENOISING);
                         emission += path.emission;
                         specular += max(path.radiance - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
                         specular_distance += path.specular_distance;
