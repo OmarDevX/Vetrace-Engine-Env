@@ -7,6 +7,8 @@ struct Meter {
     gamma: f32,
     // Exposure doesn't change this colour, so it says nothing. Negative for none.
     background: vec4<f32>,
+    // Edges of what to measure, as parts of the picture.
+    area: vec4<f32>,
 };
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -46,12 +48,12 @@ fn exposed_radiance(color: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) f32 {
-    let cell = vec2<f32>(textureDimensions(picture)) / meter.cells;
+    let size = vec2<f32>(textureDimensions(picture));
     var sum = 0.0;
     var count = 0.0;
     for (var i = 0u; i < 16u; i++) {
         let at = floor(position.xy) + (vec2<f32>(f32(i % 4u), f32(i / 4u)) + 0.5) / 4.0;
-        let color = textureLoad(picture, vec2<i32>(at * cell), 0).rgb;
+        let color = textureLoad(picture, vec2<i32>(mix(meter.area.xy, meter.area.zw, at / meter.cells) * size), 0).rgb;
         let difference = abs(sqrt(color) - sqrt(max(meter.background.rgb, vec3<f32>(0.0))));
         if (meter.background.x >= 0.0 && max(difference.r, max(difference.g, difference.b)) < 0.004) { continue; }
         count += 1.0;

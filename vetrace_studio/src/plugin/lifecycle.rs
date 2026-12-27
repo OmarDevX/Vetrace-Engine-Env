@@ -96,6 +96,10 @@ impl Plugin for StudioPlugin {
         } else {
             engine.insert_resource(EditorViewportBounds(viewport_rect));
         }
+        if let (Some(rect), Some(settings)) = (viewport_rect, engine.get_resource_mut::<RenderSettings>()) {
+            let (width, height) = (settings.width.max(1) as f32, settings.height.max(1) as f32);
+            settings.visible_area = [rect.min_x / width, rect.min_y / height, rect.max_x / width, rect.max_y / height];
+        }
         let pointer_outside_viewport = EditorViewportBounds(viewport_rect)
             .blocks_pointer(mouse_position.0, mouse_position.1);
         if let Some(capture) = engine.get_resource_mut::<EditorPointerCapture>() {

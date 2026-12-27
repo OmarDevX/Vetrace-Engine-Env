@@ -127,13 +127,15 @@ impl ExposureMeter {
         self.adaptation.advance(seconds, post)
     }
 
-    /// Records the measurement of a finished picture, if a buffer is free. `background`
-    /// is the colour of what has none of the scene in it.
+    /// Records the measurement of a finished picture, if a buffer is free. `area` is
+    /// `RenderSettings::visible_area`, and `background` the colour of what has none of
+    /// the scene in it.
     pub fn measure(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         picture: &wgpu::TextureView,
+        area: [f32; 4],
         background: Option<[f32; 4]>,
         post: &PostProcessing,
     ) {
@@ -141,6 +143,7 @@ impl ExposureMeter {
         let uniform = [
             [CELLS.0 as f32, CELLS.1 as f32, f32::from_bits(post.tone_mapper.shader_value() as u32), post.gamma],
             background.unwrap_or([-1.0; 4]),
+            area,
         ];
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("vetrace exposure meter uniform"),

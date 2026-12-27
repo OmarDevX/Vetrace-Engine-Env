@@ -120,6 +120,11 @@ pub struct RenderSettings {
     pub width: u32,
     pub height: u32,
     pub title: String,
+    /// Left, top, right and bottom edge of the part of the window that shows the scene,
+    /// from 0 to 1. Editors set it when panels cover the rest, so that it isn't ray
+    /// traced and doesn't count for auto exposure.
+    #[serde(skip, default = "whole_window")]
+    pub visible_area: [f32; 4],
     pub draw_bounds: bool,
     pub draw_names: bool,
     /// Whether window render targets should lock/grab the cursor for FPS/gameplay input.
@@ -255,6 +260,8 @@ pub struct RenderSettings {
     pub shadow_cache_geometry: bool,
 }
 
+fn whole_window() -> [f32; 4] { [0.0, 0.0, 1.0, 1.0] }
+
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
@@ -262,6 +269,7 @@ impl Default for RenderSettings {
             width: 1280,
             height: 720,
             title: "Vetrace".to_string(),
+            visible_area: whole_window(),
             draw_bounds: true,
             draw_names: false,
             cursor_grab: true,
