@@ -4,7 +4,7 @@ use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
 use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
 use crate::caustics::{CausticView, Caustics, MOST_PHOTONS};
-use crate::light_cache::{self, LightCache};
+use crate::light_cache::LightCache;
 use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
 use crate::pipelines::{Pipelines, SceneBindings, TraceKind};
 use crate::scene::*;
@@ -632,7 +632,7 @@ impl PathTracer {
         }
 
         // Set after the signature: these are not a change of view by themselves.
-        globals.light_kept = light_cache::kept(self.lighting.changed, self.lighting.change);
+        globals.light_kept = self.light_cache.kept(self.lighting.changed, self.lighting.change);
         let view = (view_projection, frame.camera.position);
         let (previous_view_proj, previous_camera) = self.previous_view.unwrap_or(view);
         globals.previous_view_proj = previous_view_proj.to_cols_array_2d();
