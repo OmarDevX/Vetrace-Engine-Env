@@ -36,22 +36,28 @@ const CELLS_PER_BUCKET: u32 = 4u;
 // Light is counted in whole numbers of this fraction.
 const CELL_UNIT: f32 = 1.0 / 4096.0;
 
-// A point on a surface seen along the axis that the surface faces most.
+// A point on a surface as seen along an axis.
 struct Projected {
     position: vec2<f32>,
-    // Of the plane through the point, so that all of it shares cells.
-    distance: f32,
+    height: f32,
+    // How the surface's height changes across.
+    slope: vec2<f32>,
     face: u32,
     // How much larger surfaces are than they look from there, inverted.
     cosine: f32,
 };
 
-fn project(position: vec3<f32>, normal: vec3<f32>) -> Projected {
+fn project(position: vec3<f32>, normal: vec3<f32>, axis: u32) -> Projected {
+    let p = vec3<f32>(position[axis], position[(axis + 1u) % 3u], position[(axis + 2u) % 3u]);
+    let n = vec3<f32>(normal[axis], normal[(axis + 1u) % 3u], normal[(axis + 2u) % 3u]);
+    return Projected(p.yz, p.x, -n.yz / n.x, axis * 2u + select(0u, 1u, n.x < 0.0), abs(n.x));
+}
+
+// The axis that a surface faces most.
+fn main_axis(normal: vec3<f32>) -> u32 {
     let a = abs(normal);
-    let distance = dot(position, normal);
-    if (a.x >= a.y && a.x >= a.z) { return Projected(position.yz, distance, select(0u, 1u, normal.x < 0.0), a.x); }
-    if (a.y >= a.z) { return Projected(position.xz, distance, select(2u, 3u, normal.y < 0.0), a.y); }
-    return Projected(position.xy, distance, select(4u, 5u, normal.z < 0.0), a.z);
+    if (a.x >= a.y && a.x >= a.z) { return 0u; }
+    return select(2u, 1u, a.y >= a.z);
 }
 
 // Cells are 2^level wide.
@@ -60,10 +66,13 @@ fn cell_level(position: vec3<f32>) -> f32 {
     return log2(max(away * globals.caustic_cell_angle, globals.caustic_cell_size));
 }
 
-// The first word of a cell's bucket, and its key.
-fn cell_place(level: f32, point: Projected, cell: vec2<f32>) -> vec2<u32> {
-    // Offset, because surfaces often lie at round distances.
-    let layer = floor(point.distance / (4.0 * exp2(level)) + 0.37);
+// The first word of a cell's bucket, and its key. Cells are twice as high as wide, and
+// `up` is how many of them to look above the surface.
+fn cell_place(level: f32, point: Projected, cell: vec2<f32>, up: f32) -> vec2<u32> {
+    let size = exp2(level);
+    // At the middle of the cell, so that all of a sloped surface shares it.
+    let height = point.height + dot(point.slope, (cell + 0.5) * size - point.position);
+    let layer = floor(height / (2.0 * size) + up);
     var hash = pcg(bitcast<u32>(i32(cell.x)));
     hash = pcg(hash ^ bitcast<u32>(i32(cell.y)));
     hash = pcg(hash ^ bitcast<u32>(i32(layer)));
@@ -73,7 +82,7 @@ fn cell_place(level: f32, point: Projected, cell: vec2<f32>) -> vec2<u32> {
 }
 
 fn cell_light(level: f32, point: Projected, cell: vec2<f32>) -> vec3<f32> {
-    let place = cell_place(level, point, cell);
+    let place = cell_place(level, point, cell, 0.0);
     var light = vec3<f32>(0.0);
     for (var i = 0u; i < CELLS_PER_BUCKET; i++) {
         let word = place.x + i * CELL_WORDS;
@@ -87,8 +96,8 @@ fn cell_light(level: f32, point: Projected, cell: vec2<f32>) -> vec3<f32> {
     return light;
 }
 
-fn add_to_cell(level: f32, point: Projected, light: vec3<f32>) {
-    let place = cell_place(level, point, floor(point.position / exp2(level)));
+fn add_to_cell(level: f32, point: Projected, up: f32, light: vec3<f32>) {
+    let place = cell_place(level, point, floor(point.position / exp2(level)), up);
     var word = 0xffffffffu;
     for (var i = 0u; i < CELLS_PER_BUCKET; i++) {
         if (atomicLoad(&caustic_cells[place.x + i * CELL_WORDS]) == place.y) {
@@ -111,7 +120,7 @@ fn add_to_cell(level: f32, point: Projected, light: vec3<f32>) {
 // Focused light that arrives at a surface. `exact` blends the cells around it;
 // otherwise it is one of them, picked at random.
 fn caustic_light(surface: Surface, exact: bool) -> vec3<f32> {
-    let point = project(surface.position, surface.geometric_normal);
+    let point = project(surface.position, surface.geometric_normal, main_axis(surface.geometric_normal));
     let level = cell_level(surface.position);
     let lower = floor(level);
     let blend = level - lower;
@@ -266,11 +275,19 @@ fn trace_photons(@builtin(global_invocation_id) id: vec3<u32>) {
             // Light that came straight is not this pass's to add.
             if (!bent) { return; }
             if (beam.light != GLOWING) { energy *= range_attenuation(travelled, lights[beam.light].range); }
-            let point = project(surface.position, surface.geometric_normal);
+            let normal = abs(surface.geometric_normal);
             let level = floor(cell_level(surface.position));
-            for (var j = 0u; j < 2u; j++) {
-                let size = exp2(level + f32(j));
-                add_to_cell(level + f32(j), point, energy * point.cosine / (size * size));
+            // Curved surfaces go on in the cells above or below, and in those of another
+            // axis. Light near there is added to both, or dark lines would show.
+            for (var axis = 0u; axis < 3u; axis++) {
+                if (normal[axis] < 0.7 * max_component(normal)) { continue; }
+                let point = project(surface.position, surface.geometric_normal, axis);
+                for (var j = 0u; j < 2u; j++) {
+                    let size = exp2(level + f32(j));
+                    let light = energy * point.cosine / (size * size);
+                    add_to_cell(level + f32(j), point, -0.5, light);
+                    add_to_cell(level + f32(j), point, 0.5, light);
+                }
             }
             return;
         }
