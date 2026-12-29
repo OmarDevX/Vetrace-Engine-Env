@@ -230,12 +230,12 @@ Measured at 1920x1080 output on the machine below, against a converged reference
 | Room, moving | PSNR / SSIM | 35.0 / 0.967 | 38.5 / 0.972 |
 | Town, still | PSNR / SSIM | 40.4 / 0.982 | 41.7 / 0.984 |
 | Town, moving | PSNR / SSIM | 38.5 / 0.978 | 40.0 / 0.982 |
-| Room, moving | fps | 32 | 69 |
-| Room, moving | GPU: trace + denoise or DLSS | 17.5 + 12.8 ms | 8.1 + 5.2 ms |
+| Room, moving | fps | 33 | 68 |
+| Room, moving | GPU: trace + denoise or DLSS | 17.3 + 12.6 ms | 8.2 + 5.4 ms |
 | Town, moving | fps (1% low) | 27 (8) | 53 (43) |
 | Town, moving | GPU: trace + denoise or DLSS | 23.7 + 10.7 ms | 10.2 + 5.2 ms |
 
-The room was measured on 2026-12-29, with references of 4096 samples and the ball, the
+The room's quality was measured on 2026-12-29 and its speed on 2026-12-30, with references of 4096 samples and the ball, the
 tall box and the camera moving. The town, Last Lantern's menu scene, was measured on
 2026-12-25 and has not been since. Outlines drawn by custom shaders are
 rasterized at the output resolution over depth traced below it, so they are a
@@ -244,23 +244,23 @@ little more stair-stepped at object edges than in `Denoised` mode.
 ## Performance
 
 The example room on an RTX 4050 Laptop GPU (NVIDIA 620.85, Vulkan, release
-build), one sample per pixel and six bounces, 1470 frames a run, on 2026-12-29. Runs
+build), one sample per pixel and six bounces, 1470 frames a run, on 2026-12-30. Runs
 vary by about 1% with the driver's shader cache off (`__GL_SHADER_DISK_CACHE=0`). With
 it on, the same program can be a quarter faster or slower, depending on what is cached.
 
 | Size | Scene | Mode | fps | Path trace | Resolve |
 | --- | --- | --- | --- | --- | --- |
-| 1280x720 | still | reference | 171 | 5.64 ms | 0.05 ms |
-| 1280x720 | camera and object moving | reference | 153 | 6.14 ms | 0.13 ms |
-| 1280x720 | still | raw | 143 | 6.70 ms | 0.14 ms |
-| 1280x720 | camera and object moving | raw | 142 | 6.70 ms | 0.14 ms |
-| 1920x1080 | still | reference | 77 | 12.49 ms | 0.31 ms |
-| 1920x1080 | camera and object moving | reference | 70 | 13.69 ms | 0.34 ms |
-| 1920x1080 | still | raw | 65 | 14.86 ms | 0.34 ms |
-| 1920x1080 | camera and object moving | raw | 64 | 14.85 ms | 0.34 ms |
+| 1280x720 | still | reference | 183 | 5.28 ms | 0.05 ms |
+| 1280x720 | camera and object moving | reference | 164 | 5.77 ms | 0.13 ms |
+| 1280x720 | still | raw | 156 | 6.13 ms | 0.14 ms |
+| 1280x720 | camera and object moving | raw | 154 | 6.10 ms | 0.14 ms |
+| 1920x1080 | still | reference | 81 | 11.76 ms | 0.31 ms |
+| 1920x1080 | camera and object moving | reference | 74 | 12.83 ms | 0.34 ms |
+| 1920x1080 | still | raw | 71 | 13.59 ms | 0.33 ms |
+| 1920x1080 | camera and object moving | raw | 70 | 13.57 ms | 0.33 ms |
 
-Denoised mode at 1920x1080 with the camera and an object moving runs at about 32
-fps: 17.5 ms of path tracing and 12.8 ms of denoising. At 1280x720 it runs at 71
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 33
+fps: 17.3 ms of path tracing and 12.6 ms of denoising. At 1280x720 it runs at 72
 fps. Add `--denoised` to measure.
 
 Raw mode does what a denoised frame will need before filtering: it rewrites the
