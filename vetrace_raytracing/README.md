@@ -212,7 +212,9 @@ checks that turn every feature on (`cargo check --all-features`).
 `--view N` in the example, or the N key, shows the inputs: noisy colour, diffuse
 and specular albedo, normals, roughness, depth, motion, specular motion and
 responsivity. Glass and mirrors give DLSS the denoiser's guides, which describe what is
-seen in them.
+seen in them. Metal with a roughness below 0.2 gives it the depth and motion of what it
+reflects, because DLSS hardly minds the specular motion there, and things that move in a
+still reflection would leave a trail.
 
 Responsivity is where a shadow has just come or gone. Nothing on the surface moved, so
 without it DLSS would keep the old light for a while, as a trail. The border itself is

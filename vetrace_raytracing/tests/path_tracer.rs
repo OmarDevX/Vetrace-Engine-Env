@@ -1451,6 +1451,38 @@ fn reflections_and_glass_are_followed_as_everything_moves() {
     }
 }
 
+#[test]
+fn dlss_follows_what_polished_metal_reflects() {
+    let Some(mut harness) = Harness::new() else { return };
+    let size = 32;
+    // A still slab, and in it a wall behind the camera that slides to the right.
+    let mut centre = |mode, roughness, metallic| {
+        harness.tracer.set_upscaling((mode == RaytracingMode::Dlss).then_some((size, size)));
+        for x in [0.0, 0.1] {
+            let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 3.0), Vec3::ZERO, 40.0);
+            let slab = Material { base_color: Vec3::new(1.0, 0.8, 0.3), metallic, roughness, ..Material::default() };
+            scene.add(PrimitiveShape::Cube, Vec3::new(4.0, 4.0, 1.0), Vec3::new(0.0, 0.0, -0.5), Quat::IDENTITY, slab);
+            scene.add(PrimitiveShape::Cube, Vec3::new(30.0, 30.0, 1.0), Vec3::new(x, 0.0, 5.5), Quat::IDENTITY, matte(0.8));
+            harness.render(&scene, &RaytracingSettings { mode, ..exact(2) }, size, 1);
+        }
+        harness.gbuffer(size)[(size / 2 * size + size / 2) as usize]
+    };
+    // 3 to the slab, and 5 from there to the wall.
+    let polished = centre(RaytracingMode::Dlss, 0.15, 1.0);
+    assert_close(polished.depth, 8.0, 0.01, "depth of the reflection");
+    assert_close(polished.previous_depth, 8.0, 0.01, "previous depth of the reflection");
+    assert_motion(&polished, [-pixels(0.1, 8.0, size, 40.0), 0.0], "reflection");
+    for (what, mode, roughness, metallic) in [
+        ("rougher metal", RaytracingMode::Dlss, 0.25, 1.0),
+        ("polished plastic", RaytracingMode::Dlss, 0.15, 0.0),
+        ("metal for the denoiser", RaytracingMode::Denoised, 0.15, 1.0),
+    ] {
+        let surface = centre(mode, roughness, metallic);
+        assert_close(surface.depth, 3.0, 0.01, what);
+        assert_motion(&surface, [0.0, 0.0], what);
+    }
+}
+
 /// One of the textures for DLSS, from a frame traced at `size`.
 fn dlss_input(harness: &mut Harness, scene: &Scene, view: DlssView, size: u32) -> Vec<f32> {
     let settings = RaytracingSettings { mode: RaytracingMode::Dlss, dlss_view: view, ..exact(2) };
