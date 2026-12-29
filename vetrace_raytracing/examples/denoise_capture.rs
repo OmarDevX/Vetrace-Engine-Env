@@ -95,6 +95,9 @@ enum Script {
 }
 
 impl Script {
+    /// Whether photons bring focused light, as in the playground.
+    fn caustics(self) -> bool { self == Self::Dlss(Scene::Caustics) }
+
     fn frames(self) -> u32 { if self == Self::Still { STILL_FRAMES } else { FRAMES } }
 }
 
@@ -302,7 +305,12 @@ fn reference(gpu: &Gpu, target: &Target, script: Script, frame: u32, path: &Path
     shot.pose(frame);
     gpu.textures.borrow_mut().clear();
     let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);
-    let settings = RaytracingSettings { samples_per_frame: 16, ..RaytracingSettings::default() };
+    let settings = RaytracingSettings {
+        samples_per_frame: 16,
+        caustics: script.caustics(),
+        photons: 4_000_000,
+        ..RaytracingSettings::default()
+    };
     for _ in 0..192 { render(gpu, &mut tracer, &shot, &settings, target); }
     assert_eq!(tracer.stats().accumulated_samples, 3072, "the reference must not restart");
     let reference = read(gpu, target)?;
@@ -314,14 +322,15 @@ fn reference(gpu: &Gpu, target: &Target, script: Script, frame: u32, path: &Path
 const CAPTURES: [u32; 5] = [96, 102, 108, 114, 120];
 
 fn capture_dlss(gpu: &Gpu, target: &Target, directory: &Path, reuse: bool) -> Result<(), Box<dyn Error>> {
-    let settings = RaytracingSettings {
-        mode: RaytracingMode::Dlss,
-        dlss_quality: DlssQuality::Balanced,
-        light_cache: true,
-        ..RaytracingSettings::default()
-    };
     for (name, scene) in Scene::ALL {
         let script = Script::Dlss(scene);
+        let settings = RaytracingSettings {
+            mode: RaytracingMode::Dlss,
+            dlss_quality: DlssQuality::Balanced,
+            light_cache: true,
+            caustics: script.caustics(),
+            ..RaytracingSettings::default()
+        };
         let mut shot = Shot::new(script)?;
         gpu.textures.borrow_mut().clear();
         let mut tracer = PathTracer::new(&gpu.device, &gpu.queue, 16);

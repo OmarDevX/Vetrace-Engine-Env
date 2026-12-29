@@ -12,6 +12,7 @@ const YELLOW: Vec3 = Vec3::new(0.9, 0.65, 0.1);
 const GREEN: Vec3 = Vec3::new(0.12, 0.6, 0.18);
 const BLUE: Vec3 = Vec3::new(0.1, 0.25, 0.8);
 const WHITE: Vec3 = Vec3::new(0.7, 0.7, 0.68);
+const GOLD: Vec3 = Vec3::new(1.0, 0.76, 0.33);
 
 /// Linear color of the sky.
 pub const SKY: [f32; 4] = [0.35, 0.5, 0.8, 1.0];
@@ -26,14 +27,18 @@ pub enum Scene {
     SeeThrough,
     /// The mirrors and some of the glass of their booths, with the ball that moves there.
     Mirrors,
+    /// The glass balls and the gold ring of the booth "Caustics", in the sun. One ball
+    /// moves, and the light it focuses with it.
+    Caustics,
 }
 
 impl Scene {
-    pub const ALL: [(&str, Self); 4] = [
+    pub const ALL: [(&str, Self); 5] = [
         ("moving_shadow", Self::MovingShadow),
         ("still_shadow", Self::StillShadow),
         ("see_through", Self::SeeThrough),
         ("mirrors", Self::Mirrors),
+        ("caustics", Self::Caustics),
     ];
 
     /// Spawns the scene. Returns what [`Self::pose`] moves.
@@ -48,6 +53,8 @@ impl Scene {
         let ball = |engine: &mut Engine, size: f32, at: [f32; 3], material: Material| {
             spawn(engine, "Ball", PrimitiveShape::Sphere, Vec3::splat(size), at.into(), Quat::IDENTITY, material)
         };
+        let metal = |roughness| Material { base_color: Vec3::splat(0.95), metallic: 1.0, roughness, ..Material::default() };
+        let glass = |color: [f32; 3]| Material { base_color: color.into(), is_glass: true, ior: 1.5, roughness: 0.0, ..Material::default() };
         let ground = Material { base_color: WHITE, roughness: 0.75, ..Material::default() };
         cube(engine, [60.0, 0.2, 60.0], [0.0, -0.1, 0.0], 0.0, ground);
         match self {
@@ -79,8 +86,6 @@ impl Scene {
                 falling
             }
             Self::Mirrors => {
-                let metal = |roughness| Material { base_color: Vec3::splat(0.95), metallic: 1.0, roughness, ..Material::default() };
-                let glass = |color: [f32; 3]| Material { base_color: color.into(), is_glass: true, ior: 1.5, roughness: 0.0, ..Material::default() };
                 cube(engine, [5.0, 2.8, 0.08], [-2.2, 1.7, -3.2], 0.0, metal(0.0));
                 ball(engine, 1.8, [3.4, 1.4, -2.2], metal(0.01));
                 cube(engine, [1.3; 3], [1.4, 0.66, 0.4], 30.0, metal(0.28));
@@ -88,6 +93,16 @@ impl Scene {
                 ball(engine, 1.4, [-0.6, 0.71, 1.4], glass([1.0; 3]));
                 cube(engine, [1.4, 1.8, 0.03], [-2.4, 0.91, 1.2], -20.0, Material { thin_glass: true, ..glass([0.75, 0.9, 1.0]) });
                 vec![ball(engine, 0.7, [0.0; 3], Material { roughness: 0.4, ..matte(YELLOW) })]
+            }
+            Self::Caustics => {
+                ball(engine, 1.3, [-2.6, 0.9, 0.6], glass([1.0; 3]));
+                // A ring of flat pieces, which throws a fan of light.
+                for i in 0..24 {
+                    let angle = i as f32 * 15.0;
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    cube(engine, [0.28, 0.5, 0.03], [2.9 + sin * 0.95, 0.25, 0.6 + cos * 0.95], angle, Material { base_color: GOLD, ..metal(0.03) });
+                }
+                vec![ball(engine, 0.9, [0.0; 3], glass([1.0, 0.55, 0.15]))]
             }
         }
     }
@@ -105,6 +120,7 @@ impl Scene {
                     transform.translation.y = 0.3 + 4.0 * (1.0 - fallen * fallen);
                     transform.rotation = Quat::from_rotation_y(i as f32) * Quat::from_rotation_x(time * 2.0);
                 }
+                Self::Caustics => transform.translation = Vec3::new((time * 1.1).sin() * 0.9, 0.9, 0.4),
                 Self::Mirrors => {
                     transform.translation = Vec3::new(-2.2 + (time * 1.1).sin() * 1.8, 0.8 + (time * 2.4).sin().abs() * 0.7, -1.2);
                 }

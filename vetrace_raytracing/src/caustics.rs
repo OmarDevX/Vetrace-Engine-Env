@@ -9,7 +9,8 @@ use vetrace_render::extension::wgpu;
 use crate::path_tracer::{storage_buffer, TableBuffer};
 use crate::scene::*;
 
-/// Collects the light: 16 bytes for each of about a million cells.
+/// Collects the light: 16 bytes for each of about a million cells. `BUCKETS` in
+/// `caustics.wgsl` hold four each.
 const CELLS: u64 = 1 << 20;
 /// What the beams of glowing objects have for a light.
 const GLOWING: u32 = u32::MAX;
