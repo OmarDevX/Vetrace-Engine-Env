@@ -909,9 +909,23 @@ fn direct_light(surface: Surface, v: vec3<f32>, first: bool, brought: f32) -> Di
             }
         }
     }
-    a = add_shadow(a, surface);
-    b = add_shadow(b, surface);
-    return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0, false);
+    // A loop, so that the shader has the code for shadow rays only once here: written out
+    // for each, scenes take up to a quarter longer.
+    var sum = Direct();
+    var light = a;
+    if (max_component(a.value) <= 0.0) {
+        light = b;
+        b = Direct();
+    }
+    loop {
+        light = add_shadow(light, surface);
+        sum.value += light.value;
+        sum.diffuse += light.diffuse;
+        if (b.distance <= 0.0) { break; }
+        light = b;
+        b = Direct();
+    }
+    return sum;
 }
 
 // ---- Integrator ----------------------------------------------------------
