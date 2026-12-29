@@ -887,27 +887,31 @@ fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
 }
 
 // Lamps and glowing surfaces. Both get a shadow ray where the camera sees the result.
-// Further along only one does, picked by how bright it would be without shadows. Photons
-// have `brought` this share of what lamps send off a mirror already.
+// Further along, if there is light from both, only one does, picked by how bright it would
+// be without shadows. Photons have `brought` this share of what lamps send off a mirror
+// already.
 fn direct_light(surface: Surface, v: vec3<f32>, first: bool, brought: f32) -> Direct {
-    if (first) {
-        let a = add_shadow(direct_analytic(surface, v), surface);
-        let b = add_shadow(direct_emissive(surface, v), surface);
-        return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0, false);
-    }
     var a = direct_analytic(surface, v);
-    if (a.distance > 0.0) { a.value = mix(a.value, a.diffuse, brought); }
-    let b = direct_emissive(surface, v);
-    let weights = vec2<f32>(luminance(a.value), luminance(b.value));
-    let total = weights.x + weights.y;
-    if (total <= 0.0) { return Direct(); }
-    let pick_b = random() * total < weights.y;
-    var light = a;
-    if (pick_b) { light = b; }
-    let scale = total / select(weights.x, weights.y, pick_b);
-    light.value *= scale;
-    light.diffuse *= scale;
-    return add_shadow(light, surface);
+    var b = direct_emissive(surface, v);
+    if (!first) {
+        if (a.distance > 0.0) { a.value = mix(a.value, a.diffuse, brought); }
+        let weights = vec2<f32>(luminance(a.value), luminance(b.value));
+        if (all(weights > vec2<f32>(0.0))) {
+            let share = weights.y / (weights.x + weights.y);
+            if (random() < share) {
+                a = Direct();
+                b.value /= share;
+                b.diffuse /= share;
+            } else {
+                b = Direct();
+                a.value /= 1.0 - share;
+                a.diffuse /= 1.0 - share;
+            }
+        }
+    }
+    a = add_shadow(a, surface);
+    b = add_shadow(b, surface);
+    return Direct(a.value + b.value, a.diffuse + b.diffuse, vec3<f32>(0.0), 0.0, false);
 }
 
 // ---- Integrator ----------------------------------------------------------
@@ -956,7 +960,8 @@ fn trace_camera(ray: Ray) -> Hit {
     return none;
 }
 
-// What the G-buffer's ray hit, for paths that start with the same ray.
+// What the G-buffer's ray hit, for paths that start with the same ray. Only when DENOISING:
+// asking for that where it is read lets the other modes leave it out, which is far quicker.
 var<private> seen_known: bool;
 var<private> seen_hit: Hit;
 var<private> seen_surface: Surface;
@@ -1026,7 +1031,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         var hit: Hit;
         if (bounce > 0u) {
             hit = trace(ray.origin, ray.direction, MASK_ALL);
-        } else if (seen_known) {
+        } else if (DENOISING && seen_known) {
             hit = seen_hit;
         } else {
             hit = trace_camera(ray);
@@ -1055,7 +1060,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
 
         cone_width += cone_angle * hit.t;
         var surface: Surface;
-        if (bounce == 0u && seen_known) { surface = seen_surface; } else { surface = load_surface(hit, ray.direction, cone_width); }
+        if (DENOISING && bounce == 0u && seen_known) { surface = seen_surface; } else { surface = load_surface(hit, ray.direction, cone_width); }
         let v = -ray.direction;
 
         if (max_component(surface.emissive) > 0.0) {
