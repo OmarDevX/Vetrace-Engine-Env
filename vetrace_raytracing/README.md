@@ -230,8 +230,8 @@ Measured at 1920x1080 output on the machine below, against a converged reference
 | Room, moving | PSNR / SSIM | 35.0 / 0.967 | 38.5 / 0.972 |
 | Town, still | PSNR / SSIM | 40.4 / 0.982 | 41.7 / 0.984 |
 | Town, moving | PSNR / SSIM | 38.5 / 0.978 | 40.0 / 0.982 |
-| Room, moving | fps | 29 | 63 |
-| Room, moving | GPU: trace + denoise or DLSS | 21.1 + 12.7 ms | 9.4 + 5.2 ms |
+| Room, moving | fps | 32 | 69 |
+| Room, moving | GPU: trace + denoise or DLSS | 17.5 + 12.8 ms | 8.1 + 5.2 ms |
 | Town, moving | fps (1% low) | 27 (8) | 53 (43) |
 | Town, moving | GPU: trace + denoise or DLSS | 23.7 + 10.7 ms | 10.2 + 5.2 ms |
 
@@ -250,17 +250,17 @@ it on, the same program can be a quarter faster or slower, depending on what is 
 
 | Size | Scene | Mode | fps | Path trace | Resolve |
 | --- | --- | --- | --- | --- | --- |
-| 1280x720 | still | reference | 158 | 6.13 ms | 0.06 ms |
-| 1280x720 | camera and object moving | reference | 138 | 6.89 ms | 0.13 ms |
-| 1280x720 | still | raw | 134 | 7.15 ms | 0.14 ms |
-| 1280x720 | camera and object moving | raw | 133 | 7.16 ms | 0.14 ms |
-| 1920x1080 | still | reference | 66 | 14.61 ms | 0.31 ms |
-| 1920x1080 | camera and object moving | reference | 63 | 15.17 ms | 0.34 ms |
-| 1920x1080 | still | raw | 62 | 15.55 ms | 0.34 ms |
-| 1920x1080 | camera and object moving | raw | 62 | 15.59 ms | 0.34 ms |
+| 1280x720 | still | reference | 171 | 5.64 ms | 0.05 ms |
+| 1280x720 | camera and object moving | reference | 153 | 6.14 ms | 0.13 ms |
+| 1280x720 | still | raw | 143 | 6.70 ms | 0.14 ms |
+| 1280x720 | camera and object moving | raw | 142 | 6.70 ms | 0.14 ms |
+| 1920x1080 | still | reference | 77 | 12.49 ms | 0.31 ms |
+| 1920x1080 | camera and object moving | reference | 70 | 13.69 ms | 0.34 ms |
+| 1920x1080 | still | raw | 65 | 14.86 ms | 0.34 ms |
+| 1920x1080 | camera and object moving | raw | 64 | 14.85 ms | 0.34 ms |
 
-Denoised mode at 1920x1080 with the camera and an object moving runs at about 29
-fps: 21 ms of path tracing and 12.7 ms of denoising. At 1280x720 it runs at 64
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 32
+fps: 17.5 ms of path tracing and 12.8 ms of denoising. At 1280x720 it runs at 71
 fps. Add `--denoised` to measure.
 
 Raw mode does what a denoised frame will need before filtering: it rewrites the
