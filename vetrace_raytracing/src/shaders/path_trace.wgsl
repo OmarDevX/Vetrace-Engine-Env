@@ -79,6 +79,7 @@ struct Globals {
     // Denoising: every sample and the G-buffer go through this point of the
     // pixel, and anti-aliasing comes from moving it between frames.
     jitter: vec2<f32>,
+    // 1 for our denoiser, 2 for DLSS, 0 for neither.
     fixed_jitter: u32,
     beam_count: u32,
     // Width of the smallest cells that collect photons, at a distance of 1, and of the
@@ -1262,6 +1263,12 @@ fn is_mirror(surface: Surface) -> bool {
     return (surface.flags & FLAG_GLASS) == 0u && surface.metallic > 0.9 && surface.alpha < 0.0025;
 }
 
+// Metal that shows nothing but a reflection, sharp enough to follow. DLSS hardly minds the
+// motion of reflections, and would leave a trail of those that move over a still surface.
+fn is_guided_by_reflection(surface: Surface) -> bool {
+    return globals.fixed_jitter == 2u && surface.metallic > 0.9 && surface.alpha < 0.04;
+}
+
 // ---- Motion in mirrors and through glass ---------------------------------
 
 // A sharp path from the camera, and what it leads to.
@@ -1505,8 +1512,15 @@ fn write_gbuffer(pixel: vec2<u32>, index: u32) {
             if (shiny.hit.kind != KIND_NONE && shiny.surface.alpha < 0.09) {
                 let image = mirrored(shiny);
                 let place = center.origin + center.direction * image.distance;
-                reflected = screen_motion(globals.view_proj * vec4<f32>(place, 1.0),
-                    globals.previous_view_proj * vec4<f32>(seen_before(image, center.direction), 1.0));
+                let now = globals.view_proj * vec4<f32>(place, 1.0);
+                let before = globals.previous_view_proj * vec4<f32>(seen_before(image, center.direction), 1.0);
+                reflected = screen_motion(now, before);
+                if (!glass && !guide.through && is_guided_by_reflection(shiny.surface)) {
+                    // The depth tells what the reflection has just uncovered.
+                    texel.motion = reflected;
+                    texel.depth = now.w;
+                    texel.previous_depth = before.w;
+                }
             }
             texel.specular_motion = pack2x16float(clamp(reflected, vec2<f32>(-6.0e4), vec2<f32>(6.0e4)));
         }

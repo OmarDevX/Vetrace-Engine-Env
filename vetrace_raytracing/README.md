@@ -212,7 +212,9 @@ checks that turn every feature on (`cargo check --all-features`).
 `--view N` in the example, or the N key, shows the inputs: noisy colour, diffuse
 and specular albedo, normals, roughness, depth, motion, specular motion and
 responsivity. Glass and mirrors give DLSS the denoiser's guides, which describe what is
-seen in them.
+seen in them. Metal with a roughness below 0.2 gives it the depth and motion of what it
+reflects, because DLSS hardly minds the specular motion there, and things that move in a
+still reflection would leave a trail.
 
 Responsivity is where a shadow has just come or gone. Nothing on the surface moved, so
 without it DLSS would keep the old light for a while, as a trail. The border itself is
@@ -224,38 +226,41 @@ Measured at 1920x1080 output on the machine below, against a converged reference
 
 | Scene | | Denoised | DLSS |
 | --- | --- | --- | --- |
-| Room, still | PSNR / SSIM | 40.0 / 0.958 | 41.3 / 0.960 |
-| Room, moving | PSNR / SSIM | 36.0 / 0.914 | 38.2 / 0.919 |
+| Room, still | PSNR / SSIM | 39.3 / 0.972 | 41.7 / 0.974 |
+| Room, moving | PSNR / SSIM | 35.0 / 0.967 | 38.5 / 0.972 |
 | Town, still | PSNR / SSIM | 40.4 / 0.982 | 41.7 / 0.984 |
 | Town, moving | PSNR / SSIM | 38.5 / 0.978 | 40.0 / 0.982 |
-| Room | fps | 36 | 74 |
-| Room | GPU: trace + denoise or DLSS | 15.7 + 11.5 ms | 7.4 + 5.2 ms |
+| Room, moving | fps | 29 | 63 |
+| Room, moving | GPU: trace + denoise or DLSS | 21.1 + 12.7 ms | 9.4 + 5.2 ms |
 | Town, moving | fps (1% low) | 27 (8) | 53 (43) |
 | Town, moving | GPU: trace + denoise or DLSS | 23.7 + 10.7 ms | 10.2 + 5.2 ms |
 
-The town is Last Lantern's menu scene. Outlines drawn by custom shaders are
+The room was measured on 2026-12-29, with references of 4096 samples and the ball, the
+tall box and the camera moving. The town, Last Lantern's menu scene, was measured on
+2026-12-25 and has not been since. Outlines drawn by custom shaders are
 rasterized at the output resolution over depth traced below it, so they are a
 little more stair-stepped at object edges than in `Denoised` mode.
 
 ## Performance
 
 The example room on an RTX 4050 Laptop GPU (NVIDIA 620.85, Vulkan, release
-build), one sample per pixel and six bounces, 1470 frames a run. Runs vary by
-about 5%.
+build), one sample per pixel and six bounces, 1470 frames a run, on 2026-12-29. Runs
+vary by about 1% with the driver's shader cache off (`__GL_SHADER_DISK_CACHE=0`). With
+it on, the same program can be a quarter faster or slower, depending on what is cached.
 
 | Size | Scene | Mode | fps | Path trace | Resolve |
 | --- | --- | --- | --- | --- | --- |
-| 1280x720 | still | reference | 181 | 5.37 ms | 0.06 ms |
-| 1280x720 | camera and object moving | reference | 162 | 5.91 ms | 0.13 ms |
-| 1280x720 | still | raw | 157 | 6.14 ms | 0.14 ms |
-| 1280x720 | camera and object moving | raw | 148 | 6.48 ms | 0.14 ms |
-| 1920x1080 | still | reference | 84 | 11.45 ms | 0.31 ms |
-| 1920x1080 | camera and object moving | reference | 81 | 11.85 ms | 0.33 ms |
-| 1920x1080 | still | raw | 75 | 12.88 ms | 0.34 ms |
-| 1920x1080 | camera and object moving | raw | 71 | 13.59 ms | 0.34 ms |
+| 1280x720 | still | reference | 158 | 6.13 ms | 0.06 ms |
+| 1280x720 | camera and object moving | reference | 138 | 6.89 ms | 0.13 ms |
+| 1280x720 | still | raw | 134 | 7.15 ms | 0.14 ms |
+| 1280x720 | camera and object moving | raw | 133 | 7.16 ms | 0.14 ms |
+| 1920x1080 | still | reference | 66 | 14.61 ms | 0.31 ms |
+| 1920x1080 | camera and object moving | reference | 63 | 15.17 ms | 0.34 ms |
+| 1920x1080 | still | raw | 62 | 15.55 ms | 0.34 ms |
+| 1920x1080 | camera and object moving | raw | 62 | 15.59 ms | 0.34 ms |
 
-Denoised mode at 1920x1080 with the camera and an object moving runs at about 36
-fps: 16 ms of path tracing and 11.6 ms of denoising. At 1280x720 it runs at 75
+Denoised mode at 1920x1080 with the camera and an object moving runs at about 29
+fps: 21 ms of path tracing and 12.7 ms of denoising. At 1280x720 it runs at 64
 fps. Add `--denoised` to measure.
 
 Raw mode does what a denoised frame will need before filtering: it rewrites the
@@ -266,7 +271,7 @@ reference mode ran at 191 and 188 fps (720p, still and moving) and 87 and 84 fps
 To repeat a row, with `--pan --moving` for the moving ones and `--raw` for raw:
 
 ```bash
-cargo run --release -p vetrace_raytracing --example path_traced_room -- \
+__GL_SHADER_DISK_CACHE=0 cargo run --release -p vetrace_raytracing --example path_traced_room -- \
     --immediate --width 1920 --height 1080 --frames 1500
 ```
 

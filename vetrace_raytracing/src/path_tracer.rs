@@ -724,7 +724,7 @@ impl PathTracer {
         // At least 32 jitter positions, as the integration guide asks.
         let step = self.frame_number % 32 + 1;
         globals.jitter = [halton(step, 2) - 0.5, halton(step, 3) - 0.5];
-        globals.fixed_jitter = 1;
+        globals.fixed_jitter = 2;
         self.history_valid = false;
 
         let camera = Vec3::from_slice(&globals.camera_position);

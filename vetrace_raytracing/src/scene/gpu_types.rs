@@ -48,6 +48,7 @@ pub(crate) struct GpuGlobals {
     pub previous_camera: [f32; 3],
     pub moved_lights: u32,
     pub jitter: [f32; 2],
+    /// 1 for the denoiser, 2 for DLSS.
     pub fixed_jitter: u32,
     pub beam_count: u32,
     pub caustic_cell_angle: f32,
