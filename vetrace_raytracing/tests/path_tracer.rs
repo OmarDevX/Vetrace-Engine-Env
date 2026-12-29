@@ -1411,7 +1411,9 @@ fn motion_error(scene: &dyn Fn(f32, f32) -> Scene, roughness: Option<f32>) -> f3
         // From coordinates to pixels.
         let (Some(left), Some(right), Some(up), Some(down)) = (at(x - 3.0, y), at(x + 3.0, y), at(x, y - 3.0), at(x, y + 3.0)) else { continue };
         let pixels = (glam::Mat2::from_cols(right - left, down - up) * (1.0 / 6.0)).inverse();
-        errors.push((pixels * (found - now)).length());
+        // Where glass folds the image, the coordinates hardly tell pixels apart, and noise
+        // would count as hundreds of them.
+        errors.push((pixels * (found - now)).length().min(10.0));
     }
     assert!(errors.len() > 100, "the card shows on {} pixels", errors.len());
     errors.iter().sum::<f32>() / errors.len() as f32
