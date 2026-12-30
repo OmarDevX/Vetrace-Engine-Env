@@ -1,0 +1,53 @@
+format_version = 1
+
+[project]
+id = "e0ffbf0e-84ce-444c-8830-79f336583d05"
+name = "Effects Lab"
+version = "0.1.0"
+engine_version = "0.1.0"
+
+[application]
+title = "Effects Lab"
+width = 1280
+height = 720
+resizable = true
+fullscreen = false
+cursor_grab = true
+cursor_visible = false
+
+[runtime]
+main_scene = "assets/scenes/lab.vscene"
+autoload_scripts = ["assets/scripts/lab.lua"]
+
+[features]
+rendering = true
+physics = true
+audio = false
+animation = false
+networking = false
+ui = true
+scripting = true
+
+[scripting]
+language = "lua"
+hot_reload = true
+fail_fast = true
+max_errors_per_frame = 16
+
+[rendering]
+backend = "auto"
+vsync = false
+anti_aliasing = "fxaa"
+ambient_occlusion = "ssao"
+shadow_quality = "high"
+shadow_max_distance = 60.0
+gi_mode = "none"
+ray_tracing = "off"
+dlss_quality = "balanced"
+light_cache = true
+caustics = true
+
+[physics]
+gravity = [0.0, -9.81, 0.0]
+fixed_timestep = 0.016666668
+max_substeps = 8

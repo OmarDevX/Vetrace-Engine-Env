@@ -1,9 +1,12 @@
-//! Runs `examples/playground` without a window until its own checks are through.
+//! Runs `examples/playground` without a window until its own checks are through, and
+//! presses the keys of `examples/effects_lab`.
 #![cfg(all(feature = "gltf", feature = "render_2d", feature = "physics_2d"))]
 
 use std::path::Path;
 
 use vetrace_core::storage::UserStorage;
+use vetrace_core::InputState;
+use vetrace_render::PostProcessing;
 use vetrace_project::VetraceProject;
 use vetrace_runtime::{RuntimeMode, VetraceRuntime};
 
@@ -30,4 +33,24 @@ fn everything_in_the_playground_works() {
         .collect();
     assert!(checks.len() > 20, "only {} checks ran", checks.len());
     assert!(broken.is_empty(), "{} of {} checks failed: {broken:#?}", broken.len(), checks.len());
+}
+
+#[test]
+fn every_key_of_the_effects_lab_works() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/effects_lab");
+    // Its scripts stop at the first error.
+    let mut runtime = VetraceRuntime::load(VetraceProject::load(root).unwrap(), RuntimeMode::Test).unwrap();
+    runtime.start().unwrap();
+    for key in ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "V", "H"] {
+        // At least once through all of the choices.
+        for down in [true, false].repeat(4) {
+            let input = runtime.engine_mut().get_resource_mut::<InputState>().unwrap();
+            input.begin_frame();
+            input.set_key_down(key, down);
+            runtime.run_frames(1, 1.0 / 60.0).unwrap();
+        }
+    }
+    // The second of three choices.
+    let post = PostProcessing::current(runtime.engine());
+    assert!(post.depth_of_field.enabled && post.motion_blur.enabled, "the keys change nothing");
 }
