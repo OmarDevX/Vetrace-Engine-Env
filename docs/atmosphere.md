@@ -30,7 +30,33 @@ one already. It is an entity with two components:
 | `night_color` | The light of the night sky. Add a dim Directional Light for a moon |
 | `ground_color` | The ground beyond the scene, below the horizon |
 
-The sky doesn't add mist between things. **Volumetric Fog** does that.
+The sky doesn't add mist between things. Fog does that.
+
+## Fog and light shafts
+
+The component **Volumetric Fog**, on anything in the scene, fills the air of all of it.
+Lights shine into it: the sun leaves shafts below windows and between trees, and lamps have
+a glow around them or a beam.
+
+| | |
+| --- | --- |
+| `enabled` | Off is clear air |
+| `density` | How much there is. With 0.01, two thirds of the light of things 100 meters away are lost, and with 0.1 at 10 meters |
+| `color` | The color, and how much light it turns towards the camera |
+| `anisotropy` | How much brighter it is when looking towards the light, from 0 to 1. Real mist has about 0.7 |
+
+The sky counts as 100 meters away, so thick fog hides it.
+
+The normal renderer only has shadows of the sun, so lamps shine through walls into fog as
+they do onto things. It also gives fog a glow of its own, even in the dark, in place of
+light from the sky and the surroundings. With [ray tracing](ray-tracing.md), everything has
+shadows, and fog is only as bright as the light that reaches it, also from glowing
+materials, the sky and bright walls. So dark places are darker than without.
+
+Fog is lit in 160 by 90 by 64 cells up to 100 meters from the camera, so shafts are soft,
+and those of thin things such as wires don't show. It takes a few frames to follow lights
+that change suddenly. What other cameras film has fog without shafts, and so has what is
+further away.
 
 ## Day and night from Lua
 

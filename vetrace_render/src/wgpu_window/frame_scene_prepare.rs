@@ -69,22 +69,7 @@ impl WgpuRenderer {
             }
             let custom_material = if pending.use_custom_material { pending.object.custom_shader.as_ref() } else { None };
             let mut uniform = material_uniform_from_material(&pending.object.material, custom_material, frame);
-            uniform.set_shadow_cascades(
-                shadow_info.view_proj,
-                shadow_info.cascade_splits,
-                shadow_info.cascade_count,
-                shadow_info.enabled,
-                self.shadows.shadow_target.size as f32,
-                shadow_info.bias,
-                shadow_info.soft_radius,
-                shadow_info.pcf_quality,
-                shadow_info.filter_mode.shader_value(),
-                shadow_info.pcss_light_radius,
-                shadow_info.slope_bias,
-                shadow_info.normal_bias,
-                shadow_info.evsm_blur_radius,
-                shadow_info.evsm_exponent,
-            );
+            shadow_info.write_to(&mut uniform, self.shadows.shadow_target.size);
             uniform.set_model(object_model_matrix(pending.object));
             if let Some(batch) = pending.object.particle_batch.as_ref().filter(|_| custom_material.is_none()) {
                 uniform.tint_emission();

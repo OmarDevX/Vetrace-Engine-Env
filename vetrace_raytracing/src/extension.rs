@@ -1,6 +1,6 @@
 use glam::{Mat4, Vec3};
 use vetrace_core::Engine;
-use vetrace_render::extension::{wgpu, DeviceRequest, SceneContext, SceneGeometry};
+use vetrace_render::extension::{wgpu, DeviceRequest, FogVolume, SceneContext, SceneGeometry};
 use vetrace_render::{RenderExtension, RenderFrame, RenderObject, TextureHandle};
 
 use crate::dlss::Dlss;
@@ -111,6 +111,8 @@ impl RenderExtension for PathTracerExtension {
     }
 
     fn has_lens(&self) -> bool { self.settings.mode == RaytracingMode::Reference }
+
+    fn fog(&self) -> Option<&FogVolume> { self.tracer.as_ref().map(PathTracer::fog) }
 
     fn draws_object(&self, object: &RenderObject) -> bool {
         !crate::scene::drawn_on_top(object, self.settings.mode)

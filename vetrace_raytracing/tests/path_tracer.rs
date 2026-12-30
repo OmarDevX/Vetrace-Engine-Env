@@ -1631,6 +1631,43 @@ fn windows_dim_neither_lamps_nor_fog() {
 }
 
 #[test]
+fn only_light_that_reaches_fog_makes_it_bright() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut render = |roof: bool, sky: f32, bounces: u32| {
+        let mut scene = Scene::new(sky, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 6.0);
+        scene.sun(Vec3::NEG_Y, 4.0);
+        if roof { scene.add(PrimitiveShape::Cube, Vec3::new(400.0, 0.1, 400.0), Vec3::new(0.0, 5.0, 0.0), Quat::IDENTITY, glow(0.0)); }
+        let mut frame = build_render_frame(&scene.engine);
+        frame.fog = Some(VolumetricFog { enabled: true, density: 0.2, color: Vec3::ONE, anisotropy: 0.0 });
+        center(&harness.render_frame(&scene, &frame, &exact(bounces), 9, 256), 9)
+    };
+    // Thick enough that nothing behind it shows. Then it is as bright as the light it turns.
+    assert_close(render(false, 0.0, 4), 4.0 * 0.18, 0.03, "fog in the sun");
+    let dark = render(true, 0.0, 4);
+    assert!(dark < 0.01, "fog under a roof: {dark}");
+    assert_close(render(false, 0.5, 4), 4.0 * 0.18 + 0.5, 0.05, "fog in the sun, under a sky");
+    assert_close(render(false, 0.5, 0), 4.0 * 0.18 + 0.5, 0.05, "the same without bounces");
+}
+
+#[test]
+fn fog_in_a_glowing_room_gets_all_of_its_light() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::ZERO, Vec3::NEG_Z, 6.0);
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        for side in [-10.0, 10.0] {
+            let wall = Material { base_color: Vec3::splat(0.5), emissive: Vec3::ONE, roughness: 1.0, ..Material::default() };
+            scene.add(PrimitiveShape::Cube, Vec3::splat(20.0) - axis * 19.0, axis * side, Quat::IDENTITY, wall);
+        }
+    }
+    let mut frame = build_render_frame(&scene.engine);
+    frame.fog = Some(VolumetricFog { enabled: true, density: 2.0, color: Vec3::ONE, anisotropy: 0.0 });
+    let seen = center(&harness.render_frame(&scene, &frame, &exact(6), 9, 1024), 9);
+    // What the walls send, and what they pass on of that four times.
+    let expected = 4.0 * std::f32::consts::PI * 0.18 + 0.5 + 0.25 + 0.125 + 0.0625;
+    assert_close(seen, expected, 0.1, "fog in a glowing room");
+}
+
+#[test]
 fn objects_turned_inside_out_by_their_scale_look_the_same() {
     let Some(mut harness) = Harness::new() else { return };
     for (name, material) in [("matte", matte(0.7)), ("glass", solid_glass(Vec3::new(0.9, 0.5, 0.3))), ("metal", metal(0.1)), ("lamp", glow(2.0))] {

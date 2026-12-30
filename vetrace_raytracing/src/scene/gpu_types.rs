@@ -28,9 +28,6 @@ pub(crate) struct GpuGlobals {
     pub camera_position: [f32; 4],
     pub background: [f32; 4],
     pub environment: [f32; 4],
-    pub fog: [f32; 4],
-    pub fog_sun_direction: [f32; 4],
-    pub fog_sun_color: [f32; 4],
     pub sun_direction: [f32; 4],
     pub sun_radiance: [f32; 4],
     pub size: [u32; 2],
@@ -216,7 +213,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes_match_wgsl() {
-        assert_eq!(size_of::<GpuGlobals>(), 464);
+        assert_eq!(size_of::<GpuGlobals>(), 416);
         assert_eq!(size_of::<GpuBeam>(), 48);
         assert_eq!(size_of::<GpuMotion>(), 64);
         assert_eq!(size_of::<GpuInstance>(), 96);

@@ -111,6 +111,14 @@ impl WgpuRenderer {
                 pass.draw(0..3, 0..1);
             }
 
+            // An extension's picture has its fog already.
+            if let Some(fog) = self.environment.fog_background.as_ref().filter(|_| matches!(start, SceneStart::Clear(_))) {
+                pass.set_pipeline(fog);
+                pass.set_bind_group(0, scene_camera_bind_group, &[]);
+                pass.set_bind_group(2, &self.environment.environment_bind_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+
             // What samples the depth needs a pass that does not write it, so
             // the pass ends at each change between the two.
             for draws in [&mut *transparent_draws, &mut *overlay_draws] {

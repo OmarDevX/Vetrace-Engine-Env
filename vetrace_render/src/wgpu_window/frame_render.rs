@@ -20,7 +20,7 @@ impl WgpuRenderer {
             format: None,
             ..Default::default()
         });
-        let background = clear_color_for_frame(frame);
+        let background = frame.settings.clear_color;
         let clear = light_for_background(frame, background);
         // An extension may draw every object that has no custom shader. The
         // remaining raster work is only needed for what it leaves to the engine.
@@ -73,6 +73,7 @@ impl WgpuRenderer {
             );
         }
         self.render_directional_shadow_passes(&mut encoder, frame, assets, &pending_draws, &shadow_info, &shadow_candidates);
+        self.light_fog(&mut encoder, frame, &shadow_info, !scene_replaced);
         self.render_texture_views_for_frame(
             &mut encoder,
             frame,
@@ -95,6 +96,7 @@ impl WgpuRenderer {
         if let Some(index) = scene_extension {
             self.render_scene_extension(index, &mut encoder, frame, assets, scene_output, background);
         }
+        self.show_fog(scene_extension);
         if !scene_replaced || !(opaque_draws.is_empty() && transparent_draws.is_empty() && overlay_draws.is_empty()) {
             let start = if scene_replaced { SceneStart::Continue } else { SceneStart::Clear(clear) };
             self.render_scene_draws(&mut encoder, scene_output, start, &opaque_draws, &mut transparent_draws, &mut overlay_draws);

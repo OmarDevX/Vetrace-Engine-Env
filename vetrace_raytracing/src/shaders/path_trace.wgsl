@@ -56,9 +56,6 @@ struct Globals {
     camera_position: vec4<f32>,
     background: vec4<f32>,          // rgb, w: sky light scale for bounces
     environment: vec4<f32>,         // x transition, y intensity, z rotation, w mode
-    fog: vec4<f32>,                 // rgb, density
-    fog_sun_direction: vec4<f32>,   // xyz to sun, w anisotropy
-    fog_sun_color: vec4<f32>,       // rgb, w ambient
     sun_direction: vec4<f32>,       // xyz to the sun of the sky, w radius
     sun_radiance: vec4<f32>,
     size: vec2<u32>,
@@ -1014,7 +1011,7 @@ struct PathSample {
     // moving shadow.
     moving_shadow: bool,
     // Length of the path to what the camera sees, if need be in a mirror or through glass.
-    // For sky in those, to them. Negative for sky.
+    // Sky is where the fog's cells end.
     seen_distance: f32,
     did_split: bool,
 };
@@ -1076,7 +1073,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             var seen = sky_radiance(ray.direction, bounce == 0u);
             if (!sampled) { seen += sun_disc(ray.direction) * (1.0 - brought); }
             let sky = clamp_radiance(throughput * seen, bounce);
-            if (bounce == 0u) { seen_distance = -1.0; }
+            if (seen_directly) { seen_distance = max(seen_distance, FOG_REACH / dot(primary.direction, fog.forward.xyz)); }
             radiance += sky;
             taught += taught_share * seen;
             if (SPLIT_SIGNALS) {
@@ -1633,12 +1630,9 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                 let path = path_radiance(ray, select(SPLIT_NONE, half, DENOISING));
                 // A single NaN would stay in the running average forever.
                 if (all(path.radiance >= vec3<f32>(0.0)) && all(path.radiance < vec3<f32>(1.0e8))) {
-                    var radiance = path.radiance;
-                    if (path.seen_distance >= 0.0) {
-                        radiance = view_fog(radiance, ray.direction, path.seen_distance,
-                            globals.fog, globals.fog_sun_direction, globals.fog_sun_color);
-                    }
-                    sum += weight * radiance;
+                    let radiance = path.radiance;
+                    let seen = fog_to(globals.camera_position.xyz, ray.origin + ray.direction * path.seen_distance);
+                    sum += weight * (radiance * seen.a + seen.rgb);
                     if (SPLIT_SIGNALS) {
                         let reflected = path.did_split && half == SPLIT_REFLECT;
                         if (reflected) {
@@ -1651,7 +1645,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
                             specular += weight * max(path.radiance - path.emission - path.diffuse * path.albedo, vec3<f32>(0.0));
                         }
                         if (reflected || !path.did_split) { specular_distance += weight * path.specular_distance; }
-                        if (!reflected) { seen_distance += weight * max(path.seen_distance, 0.0); }
+                        if (!reflected) { seen_distance += weight * path.seen_distance; }
                         mover = max(mover, path.mover);
                         if (path.moving_shadow && !reflected) { moving_shadow += weight; }
                         if (layered && !reflected) {

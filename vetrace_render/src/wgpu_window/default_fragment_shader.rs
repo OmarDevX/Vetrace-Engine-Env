@@ -7,6 +7,7 @@ use super::*;
 // WGSL permits functions to be defined later than their call sites.
 pub(super) const DEFAULT_FRAGMENT_WGSL: &str = concat!(
     include_str!("environment_bindings.wgsl"),
+    include_str!("fog.wgsl"),
     include_str!("default_material_bindings.wgsl"),
     include_str!("default_material_lighting.wgsl"),
     include_str!("default_material_fragment.wgsl"),
