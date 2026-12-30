@@ -15,16 +15,12 @@ fn validate_shader(label: &str, source: &str) {
 #[test]
 fn active_external_wgsl_modules_validate() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/wgpu_window");
-    for file in [
-        "fxaa.wgsl",
-        "bloom.wgsl",
-        "exposure_meter.wgsl",
-        "screen_space_reflections.wgsl",
-        "environment_prefilter.wgsl",
-        "canvas_2d/sprite_2d.wgsl",
-    ] {
-        let source = fs::read_to_string(root.join(file)).expect("read active WGSL shader");
-        validate_shader(file, &source);
+    let read = |file: &str| fs::read_to_string(root.join(file)).expect("read active WGSL shader");
+    for file in ["exposure_meter.wgsl", "environment_prefilter.wgsl", "canvas_2d/sprite_2d.wgsl"] {
+        validate_shader(file, &read(file));
+    }
+    for file in ["fxaa.wgsl", "bloom.wgsl", "screen_space_reflections.wgsl"] {
+        validate_shader(file, &(read("post_process.wgsl") + &read(file)));
     }
 }
 

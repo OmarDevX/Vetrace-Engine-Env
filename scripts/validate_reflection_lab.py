@@ -39,7 +39,7 @@ for required in ("depth_continuity", "distance_confidence", "facing", "post.p2.x
 for forbidden in ("directions[i]", "array<vec2<f32>, 8>"):
     if forbidden in bloom:
         raise SystemExit(f"generic bloom contains unsupported dynamic local-array indexing: {forbidden}")
-if "built_in_bloom_pass" not in (ROOT / "vetrace_render/src/frame_extraction/post_processing.rs").read_text(encoding="utf-8"):
+if "fn bloom_pass" not in (ROOT / "vetrace_render/src/frame_extraction/post_processing.rs").read_text(encoding="utf-8"):
     raise SystemExit("PostProcessing::bloom is not routed into a generic renderer pass")
 
 print("reflection lab generic-integration validation passed")

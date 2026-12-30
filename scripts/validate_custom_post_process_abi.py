@@ -6,7 +6,8 @@ root = Path(__file__).resolve().parents[1]
 rust = (root / 'vetrace_render/src/wgpu_window/gpu_uniform_types.rs').read_text()
 pack_root = root / 'vetrace_render/src/wgpu_window/custom_post_process'
 pack = '\n'.join(path.read_text() for path in sorted(pack_root.glob('*.rs')))
-ssr = (root / 'vetrace_render/src/wgpu_window/screen_space_reflections.wgsl').read_text()
+shared = (root / 'vetrace_render/src/wgpu_window/post_process.wgsl').read_text()
+ssr = shared + (root / 'vetrace_render/src/wgpu_window/screen_space_reflections.wgsl').read_text()
 fxaa = (root / 'vetrace_render/src/wgpu_window/fxaa.wgsl').read_text()
 
 required_rust = [
