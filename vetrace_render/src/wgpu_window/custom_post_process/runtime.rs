@@ -151,7 +151,7 @@ impl WgpuRenderer {
             );
             self.encode_post_process_pass(encoder, &format!("vetrace post-process pass: {}", pass.pass_id), pipeline, &bind_group, target);
 
-            if pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID {
+            if pass_index < frame.effects.len() && pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID {
                 if let (Some(source), Some(history)) = (self.picture(output), self.post_process.ssr_history.as_ref()) {
                     encoder.copy_texture_to_texture(source._texture.as_image_copy(), history._texture.as_image_copy(), source._texture.size());
                     self.post_process.ssr_history_valid = true;
