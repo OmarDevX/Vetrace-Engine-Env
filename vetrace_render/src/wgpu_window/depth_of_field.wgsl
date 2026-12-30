@@ -123,7 +123,7 @@ fn fs_far(input: VsOut) -> @location(0) vec4<f32> {
             let found = gathered(here, offset, reach);
             let radius = min(found.a, reach);
             // A disc spreads its light over its area.
-            let share = reach * reach / max(radius * radius, 1.0) * clamp(radius - length(offset) + 1.0, 0.0, 1.0);
+            let share = reach * reach / max(radius * radius, 1.0) * clamp(radius - length(offset) + 0.5, 0.0, 1.0);
             sum += vec4<f32>(found.rgb, 1.0) * select(share, clamp(found.a + 1.0, 0.0, 1.0), hidden);
         }
     }
@@ -144,7 +144,7 @@ fn fs_near(input: VsOut) -> @location(0) vec4<f32> {
             let found = gathered(here, offset, reach);
             let radius = max(-found.a, 0.0);
             let share = reach * reach / max(radius * radius, 1.0);
-            sum += vec4<f32>(found.rgb, 1.0) * share * clamp(radius - length(offset) + 1.0, 0.0, 1.0) * step(0.25, radius);
+            sum += vec4<f32>(found.rgb, 1.0) * share * clamp(radius - length(offset) + 0.5, 0.0, 1.0) * step(0.25, radius);
         }
     }
     sum /= f32(1u + 4u * RINGS * (RINGS + 1u));
