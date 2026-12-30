@@ -20,7 +20,9 @@ impl WgpuRenderer {
             format: None,
             ..Default::default()
         });
-        let clear = clear_color_for_frame(frame);
+        let background = clear_color_for_frame(frame);
+        // It is meant as a colour on screen, but goes where tone mapping still follows.
+        let clear = frame.post_processing.light_for(Vec3::from_slice(&background)).extend(background[3]).to_array();
         // An extension may draw every object that has no custom shader. The
         // remaining raster work is only needed for what it leaves to the engine.
         let scene_extension = self.scene_extension_for(frame);
@@ -28,7 +30,7 @@ impl WgpuRenderer {
         let raster_needed = !scene_replaced
             || frame.objects.iter().any(|object| !self.drawn_by_extension(scene_extension, object));
         let shadow_light = primary_shadow_light(frame).filter(|_| raster_needed);
-        let (ssao_enabled, post_process_enabled, mut encoder) =
+        let (ssao_enabled, mut encoder) =
             self.prepare_transient_frame_targets(frame, shadow_light.is_some(), scene_replaced);
         let scene_frame = self.sync_frame_gpu_resources(frame, assets);
         let shadow_vertex_limit = frame.settings.shadow_max_vertices as usize;
@@ -82,16 +84,10 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.prepare_scene_draws", started.elapsed());
 
-        let scene_output = if ssao_enabled {
-            SceneOutputTarget::SsaoSceneColor
-        } else if post_process_enabled {
-            SceneOutputTarget::PostProcessTargetA
-        } else {
-            SceneOutputTarget::Surface(&view)
-        };
+        let scene_output = if ssao_enabled { SceneOutputTarget::SsaoSceneColor } else { SceneOutputTarget::LightPicture };
 
         if let Some(index) = scene_extension {
-            self.render_scene_extension(index, &mut encoder, frame, assets, scene_output, clear);
+            self.render_scene_extension(index, &mut encoder, frame, assets, scene_output, background);
         }
         if !scene_replaced || !(opaque_draws.is_empty() && transparent_draws.is_empty() && overlay_draws.is_empty()) {
             let start = if scene_replaced { SceneStart::Continue } else { SceneStart::Clear(clear) };
@@ -100,7 +96,7 @@ impl WgpuRenderer {
         // Before outlines, whose colours say nothing about the scene.
         if let Some(mut meter) = self.post_process.exposure_meter.take() {
             let has_sky = scene_replaced || self.environment.environment_sky_enabled;
-            if let Some(picture) = self.scene_output_view(scene_output).filter(|_| post_process_enabled) {
+            if let Some(picture) = self.scene_output_view(scene_output) {
                 meter.measure(&self.core.device, &mut encoder, picture, frame.settings.visible_area, (!has_sky).then_some(clear), &frame.post_processing);
             }
             self.post_process.exposure_meter = Some(meter);
@@ -117,23 +113,16 @@ impl WgpuRenderer {
         if ssao_enabled {
             #[cfg(feature = "profiler")]
             let ssao_started = Instant::now();
-            let ssao_output = if post_process_enabled {
-                SsaoCompositeOutput::PostProcessTargetA
-            } else {
-                SsaoCompositeOutput::Surface(&view)
-            };
-            self.run_ssao_and_composite(&mut encoder, frame, ssao_output);
+            self.run_ssao_and_composite(&mut encoder, frame);
             #[cfg(feature = "profiler")]
             vetrace_profiler::record_timing("wgpu.game.ssao_cpu_encode", ssao_started.elapsed());
         }
 
-        if post_process_enabled {
-            #[cfg(feature = "profiler")]
-            let post_process_started = Instant::now();
-            self.run_post_process_chain(&mut encoder, frame, assets, &view);
-            #[cfg(feature = "profiler")]
-            vetrace_profiler::record_timing("wgpu.game.post_process_cpu_encode", post_process_started.elapsed());
-        }
+        #[cfg(feature = "profiler")]
+        let post_process_started = Instant::now();
+        self.run_post_process_chain(&mut encoder, frame, assets, &view);
+        #[cfg(feature = "profiler")]
+        vetrace_profiler::record_timing("wgpu.game.post_process_cpu_encode", post_process_started.elapsed());
 
         #[cfg(feature = "render_2d")]
         self.render_canvas_2d(frame, assets, &mut encoder, &view);

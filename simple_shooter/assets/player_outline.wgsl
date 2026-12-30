@@ -23,5 +23,5 @@ var<uniform> vetrace_custom: VetraceCustomParams;
 fn fs_main(_input: MaterialFragmentInput) -> @location(0) vec4<f32> {
     let color = clamp(vetrace_custom.color_a.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     let alpha = clamp(vetrace_custom.params[0].w, 0.0, 1.0);
-    return vec4<f32>(color, alpha);
+    return vec4<f32>(screen_color(color), alpha);
 }

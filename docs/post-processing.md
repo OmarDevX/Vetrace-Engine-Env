@@ -31,7 +31,22 @@ Auto exposure can't add light. Shade that is black without it needs some: from t
 | --- | --- |
 | `tone_mapper` | How bright light becomes screen colours: `Aces` has contrast like film, `Neutral` and `Reinhard` are softer, `Off` cuts off what is too bright |
 | `gamma` | 2.2 leaves the picture as it is |
-| `bloom` | Glow around bright things: `enabled`, how bright they must be (`threshold`), how strong (`intensity`) and how wide (`radius`) |
+| `bloom` | Glow around bright things: `enabled`, how bright they must be (`threshold`, where 1 is about as bright as white paper in the light), how strong (`intensity`) and how wide (`radius`) |
+
+## The order of things
+
+The scene is drawn as light, which can be any amount brighter than white. Reflections
+(`ssr`), ink outlines and bloom work on that. Then the tone mapper turns it into the
+colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
+come after that and see the same colours as the player, and FXAA is last.
+
+The shader of a `CustomShaderMaterial` returns light too, and what it returns is tone
+mapped with everything else. To get exactly the colour that you ask for, whatever the
+exposure and the tone mapper are, use `screen_color`, which every such shader has:
+
+```wgsl
+return vec4<f32>(screen_color(vec3<f32>(1.0, 0.5, 0.1)), 1.0);
+```
 
 ## Depth of field
 

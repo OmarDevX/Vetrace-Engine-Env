@@ -67,9 +67,9 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         let glass = 0.5 + 0.5 * sin(p.y * 83.0 + (p.x + p.z) * 22.0);
         let drift = 1.0 + 0.035 * sin(cfg.time_health.x * 2.2 + p.x * 0.8);
         let emission = mix(cfg.color_b.rgb, cfg.color_a.rgb, 0.57 + 0.30 * glass);
-        return vec4<f32>(emission * drift * cfg.params[0].y, 1.0);
+        return vec4<f32>(screen_color(emission * drift * cfg.params[0].y), 1.0);
     }
 
     let base = mix(cfg.color_a.rgb, cfg.color_b.rgb, clamp(pattern, 0.0, 1.0));
-    return vec4<f32>(base * illumination(p, n), 1.0);
+    return vec4<f32>(screen_color(base * illumination(p, n)), 1.0);
 }

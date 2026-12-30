@@ -69,38 +69,6 @@ fn sample_slot(slot: u32, direction: vec3<f32>) -> vec3<f32> {
     return textureSampleLevel(environment_cubemaps, environment_sampler, direction, i32(slot), 0.0).rgb;
 }
 
-fn aces_filmic(color: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((color * (a * color + vec3<f32>(b))) / (color * (c * color + vec3<f32>(d)) + vec3<f32>(e)), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn neutral_filmic(color: vec3<f32>) -> vec3<f32> {
-    let x = max(color - vec3<f32>(0.004), vec3<f32>(0.0));
-    return clamp((x * (6.2 * x + vec3<f32>(0.5))) / (x * (6.2 * x + vec3<f32>(1.7)) + vec3<f32>(0.06)), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn apply_tonemap(color: vec3<f32>) -> vec3<f32> {
-    if (environment.params1.w >= 0.5) {
-        return max(color, vec3<f32>(0.0));
-    }
-    let exposed = max(color * max(environment.post_process.x, 0.0001), vec3<f32>(0.0));
-    let mode = i32(clamp(environment.post_process.z, 0.0, 3.0));
-    var mapped = exposed;
-    if (mode == 1) {
-        mapped = aces_filmic(exposed);
-    } else if (mode == 2) {
-        mapped = neutral_filmic(exposed);
-    } else if (mode == 3) {
-        mapped = exposed / (vec3<f32>(1.0) + exposed);
-    }
-    let gamma_adjust = 2.2 / clamp(environment.post_process.y, 1.0, 3.0);
-    return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(gamma_adjust));
-}
-
 // The sun, cut off where it has set.
 fn sun_disc(direction: vec3<f32>) -> vec3<f32> {
     let radius = environment.sun_direction.w;
@@ -121,7 +89,9 @@ fn fs_main(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     let primary = sample_slot(environment.slots_counts.x, direction);
     let secondary = sample_slot(environment.slots_counts.y, direction);
     let radiance = mix(primary, secondary, smooth_transition(environment.params0.x)) * max(environment.params0.y, 0.0);
-    return vec4<f32>(apply_tonemap(radiance + sun_disc(view)), 1.0);
+    // Reflection probes keep light as it is.
+    let exposure = select(max(environment.post_process.x, 0.0001), 1.0, environment.params1.w >= 0.5);
+    return vec4<f32>(clamp((radiance + sun_disc(view)) * exposure, vec3<f32>(0.0), vec3<f32>(60000.0)), 1.0);
 }
 "#;
 

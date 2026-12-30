@@ -4,9 +4,8 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum SceneOutputTarget<'a> {
-    Surface(&'a wgpu::TextureView),
     SsaoSceneColor,
-    PostProcessTargetA,
+    LightPicture,
     RenderTexture {
         color: &'a wgpu::TextureView,
         depth: &'a DepthTarget,
@@ -231,17 +230,12 @@ impl WgpuRenderer {
         output: SceneOutputTarget<'a>,
     ) -> Option<&'a wgpu::TextureView> {
         match output {
-            SceneOutputTarget::Surface(view) => Some(view),
             SceneOutputTarget::SsaoSceneColor => self
                 .post_process
                 .ao_target
                 .as_ref()
                 .map(|target| &target.scene_color.view),
-            SceneOutputTarget::PostProcessTargetA => self
-                .post_process
-                .post_process_target_a
-                .as_ref()
-                .map(|target| &target.view),
+            SceneOutputTarget::LightPicture => self.post_process.light_pictures[0].as_ref().map(|target| &target.view),
             SceneOutputTarget::RenderTexture { color, .. } => Some(color),
         }
     }

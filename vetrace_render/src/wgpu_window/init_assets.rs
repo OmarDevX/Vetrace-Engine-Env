@@ -12,7 +12,6 @@ pub(super) struct InitialGpuAssets {
     pub(super) neutral_normal_texture: GpuTextureResource,
     pub(super) dummy_evsm_moments: EvsmMomentTarget,
     pub(super) ssao_uniform_buffer: wgpu::Buffer,
-    pub(super) custom_post_process_uniform_buffer: wgpu::Buffer,
 }
 
 pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Queue) -> InitialGpuAssets {
@@ -75,12 +74,6 @@ pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Que
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let custom_post_process_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("vetrace custom post-process uniform"),
-        size: std::mem::size_of::<CustomPostProcessUniform>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("vetrace directional shadow comparison sampler"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -103,6 +96,5 @@ pub(super) fn create_initial_gpu_assets(device: &wgpu::Device, queue: &wgpu::Que
         neutral_normal_texture,
         dummy_evsm_moments,
         ssao_uniform_buffer,
-        custom_post_process_uniform_buffer,
     }
 }

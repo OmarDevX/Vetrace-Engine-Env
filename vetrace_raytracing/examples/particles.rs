@@ -237,7 +237,7 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     let film = 0.5 + 0.5 * cos(phase + vec3<f32>(0.0, 2.1, 4.2));
     let shine = smoothstep(0.2, 0.0, length(place - vec2<f32>(-0.4, -0.45)));
     let edge = smoothstep(1.0, 0.96, distance);
-    return vec4<f32>(film * (0.3 + rim) + shine, (0.06 + rim * 0.75 + shine) * edge * input.color.a);
+    return vec4<f32>(screen_color(film * (0.3 + rim) + shine), (0.06 + rim * 0.75 + shine) * edge * input.color.a);
 }
 "#;
 

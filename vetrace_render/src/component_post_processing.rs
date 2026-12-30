@@ -102,6 +102,48 @@ impl Default for PostProcessing {
     }
 }
 
+/// The curves of `Aces` and `Neutral`: (a x² + b x) / (c x² + d x + e).
+const ACES: [f32; 5] = [2.51, 0.03, 2.43, 0.59, 0.14];
+const NEUTRAL: [f32; 5] = [6.2, 0.5, 6.2, 1.7, 0.06];
+
+/// As in `tone_mapping.wgsl`.
+impl PostProcessing {
+    /// The colour on screen, before sRGB, of light that has the exposure in it already.
+    pub fn shown(&self, light: Vec3) -> Vec3 {
+        let curve = |x: f32, [a, b, c, d, e]: [f32; 5]| x * (a * x + b) / (x * (c * x + d) + e);
+        let channel = |light: f32| {
+            let x = light.clamp(0.0, 65000.0);
+            let color = match self.tone_mapper {
+                ToneMapper::Off => x,
+                ToneMapper::Aces => curve(x, ACES),
+                ToneMapper::Neutral => curve((x - 0.004).max(0.0), NEUTRAL),
+                ToneMapper::Reinhard => x / (1.0 + x),
+            };
+            color.clamp(0.0, 1.0).powf(2.2 / self.gamma.clamp(1.0, 3.0))
+        };
+        Vec3::from_array(light.to_array().map(channel))
+    }
+
+    /// The light that is [`Self::shown`] as this colour. White could be anything, so it
+    /// stops just short of it.
+    pub fn light_for(&self, color: Vec3) -> Vec3 {
+        let undo = |y: f32, [a, b, c, d, e]: [f32; 5]| {
+            let (p, q) = (a - c * y, b - d * y);
+            ((q * q + 4.0 * p * e * y).sqrt() - q) / (2.0 * p)
+        };
+        let channel = |color: f32| {
+            let y = color.max(0.0).powf(self.gamma.clamp(1.0, 3.0) / 2.2).min(0.99);
+            match self.tone_mapper {
+                ToneMapper::Off => y,
+                ToneMapper::Aces => undo(y, ACES),
+                ToneMapper::Neutral => undo(y, NEUTRAL) + 0.004,
+                ToneMapper::Reinhard => y / (1.0 - y),
+            }
+        };
+        Vec3::from_array(color.to_array().map(channel))
+    }
+}
+
 impl PostProcessing {
     fn in_scene(engine: &Engine) -> Option<Entity> {
         engine.raw_world().query::<Self>().into_iter().map(|(entity, _)| entity).min_by_key(|entity| entity.0)
@@ -134,6 +176,19 @@ pub struct AutoExposure(pub f32);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_can_be_turned_into_light_and_back() {
+        for tone_mapper in [ToneMapper::Off, ToneMapper::Aces, ToneMapper::Neutral, ToneMapper::Reinhard] {
+            for gamma in [1.8, 2.2] {
+                let post = PostProcessing { tone_mapper, gamma, ..PostProcessing::default() };
+                for color in [Vec3::new(0.0, 0.02, 0.2), Vec3::new(0.5, 0.8, 0.97)] {
+                    let shown = post.shown(post.light_for(color));
+                    assert!(shown.abs_diff_eq(color, 0.001), "{tone_mapper:?}: {color} came back as {shown}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_scene_decides_before_the_game_and_the_project_about_gi() {

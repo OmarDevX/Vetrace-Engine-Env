@@ -50,36 +50,26 @@ pub(super) fn sun_disc(sun: SkySun, light: Option<(Vec3, Vec3)>) -> Option<Rende
     })
 }
 
-pub(super) fn extract_custom_post_process_passes(
-    engine: &Engine,
-    post_processing: &PostProcessing,
-) -> Vec<CustomPostProcessPass> {
+/// The engine's own effects, in order.
+pub(super) fn extract_effects(engine: &Engine, post_processing: &PostProcessing) -> Vec<CustomPostProcessPass> {
+    let reflections = engine.get_resource::<ScreenSpaceReflections>().filter(|ssr| ssr.enabled);
+    let outlines = engine.get_resource::<ScreenSpaceOutlines>().filter(|outlines| outlines.enabled);
+    let mut effects: Vec<_> = reflections
+        .map(ScreenSpaceReflections::as_custom_post_process_pass)
+        .into_iter()
+        .chain(outlines.map(ScreenSpaceOutlines::as_custom_post_process_pass))
+        .collect();
+    effects.sort_by_key(|pass| pass.order);
+    if post_processing.bloom.enabled { effects.push(bloom_pass(&post_processing.bloom)); }
+    effects
+}
+
+pub(super) fn extract_custom_post_process_passes(engine: &Engine) -> Vec<CustomPostProcessPass> {
+    let single = engine.get_resource::<CustomPostProcessPass>();
+    let stack = engine.get_resource::<CustomPostProcessStack>();
     let mut passes = Vec::new();
-    if let Some(ssr) = engine.get_resource::<ScreenSpaceReflections>() {
-        if ssr.enabled {
-            upsert_custom_post_process_pass(&mut passes, ssr.as_custom_post_process_pass());
-        }
-    }
-    if let Some(outlines) = engine.get_resource::<ScreenSpaceOutlines>() {
-        if outlines.enabled {
-            upsert_custom_post_process_pass(&mut passes, outlines.as_custom_post_process_pass());
-        }
-    }
-    if post_processing.bloom.enabled {
-        upsert_custom_post_process_pass(
-            &mut passes,
-            built_in_bloom_pass(&post_processing.bloom),
-        );
-    }
-    if let Some(pass) = engine.get_resource::<CustomPostProcessPass>() {
-        if pass.enabled {
-            upsert_custom_post_process_pass(&mut passes, pass.clone());
-        }
-    }
-    if let Some(stack) = engine.get_resource::<CustomPostProcessStack>() {
-        for pass in stack.passes.iter().filter(|pass| pass.enabled) {
-            upsert_custom_post_process_pass(&mut passes, pass.clone());
-        }
+    for pass in single.into_iter().chain(stack.iter().flat_map(|stack| &stack.passes)).filter(|pass| pass.enabled) {
+        upsert_custom_post_process_pass(&mut passes, pass.clone());
     }
     passes.sort_by_key(|pass| pass.order);
     passes

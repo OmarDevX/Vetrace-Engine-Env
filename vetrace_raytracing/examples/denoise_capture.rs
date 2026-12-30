@@ -31,9 +31,9 @@ use vetrace_core::systems::hierarchy::propagate_global_transforms;
 use vetrace_core::{Actor, Engine, Plugin, Transform};
 use vetrace_raytracing::{required_features, required_limits, Dlss, DlssQuality, PathTracer, RaytracingMode, RaytracingSettings, SceneResources, TraceTarget};
 use vetrace_render::extension::{scene_geometry, wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
-use vetrace_render::{build_render_frame, Camera, Material, RenderAssets, RenderObject, RenderPlugin, TextureHandle};
+use vetrace_render::{build_render_frame, Camera, Material, PostProcessing, RenderAssets, RenderObject, RenderPlugin, TextureHandle};
 
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const STEP: f32 = 1.0 / 60.0;
 
 struct Gpu {
@@ -218,10 +218,10 @@ fn render(gpu: &Gpu, tracer: &mut PathTracer, shot: &Shot, settings: &Raytracing
     gpu.queue.submit([encoder.finish()]);
 }
 
-/// RGB bytes of the finished image.
+/// RGB bytes of the finished image, tone mapped as by default.
 fn read(gpu: &Gpu, target: &Target) -> Result<Vec<u8>, Box<dyn Error>> {
     let (width, height) = target.size;
-    let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let row = (width * 16).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(row) * u64::from(height),
@@ -241,9 +241,14 @@ fn read(gpu: &Gpu, target: &Target) -> Result<Vec<u8>, Box<dyn Error>> {
     staging.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map"));
     gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
     let mapped = staging.slice(..).get_mapped_range()?;
+    let post = PostProcessing::default();
     Ok(mapped
         .chunks_exact(row as usize)
-        .flat_map(|line| line[..width as usize * 4].chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]))
+        .flat_map(|line| line[..width as usize * 16].chunks_exact(16))
+        .flat_map(|pixel| {
+            let light = bytemuck::pod_read_unaligned::<[f32; 4]>(pixel);
+            (post.shown(Vec3::from_slice(&light)) * 255.0).round().to_array().map(|channel| channel as u8)
+        })
         .collect())
 }
 

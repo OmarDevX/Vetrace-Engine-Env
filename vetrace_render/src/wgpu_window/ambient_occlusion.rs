@@ -2,11 +2,6 @@ use super::*;
 
 // Split-out implementation details for `wgpu_window.rs`.
 
-pub(super) enum SsaoCompositeOutput<'a> {
-    Surface(&'a wgpu::TextureView),
-    PostProcessTargetA,
-}
-
 impl WgpuRenderer {
     pub(super) fn ao_enabled_for_frame(frame: &RenderFrame) -> bool {
         frame.settings.ambient_occlusion_mode == AmbientOcclusionMode::Ssao
@@ -14,17 +9,17 @@ impl WgpuRenderer {
             && frame.settings.ssao_sample_count > 0
     }
 
-    pub(super) fn ensure_ao_target_size(&mut self, width: u32, height: u32, surface_format: wgpu::TextureFormat) {
+    pub(super) fn ensure_ao_target_size(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
         let recreate = self
             .post_process
             .ao_target
             .as_ref()
-            .map(|target| target.width != width || target.height != height || target.surface_format != surface_format)
+            .map(|target| target.width != width || target.height != height)
             .unwrap_or(true);
         if recreate {
-            self.post_process.ao_target = Some(AmbientOcclusionTarget::new(&self.core.device, width, height, surface_format));
+            self.post_process.ao_target = Some(AmbientOcclusionTarget::new(&self.core.device, width, height));
         }
     }
 
@@ -56,16 +51,9 @@ impl WgpuRenderer {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &RenderFrame,
-        output: SsaoCompositeOutput<'_>,
     ) {
         let Some(target) = self.post_process.ao_target.as_ref() else { return; };
-        let output_view = match output {
-            SsaoCompositeOutput::Surface(view) => view,
-            SsaoCompositeOutput::PostProcessTargetA => {
-                let Some(target) = self.post_process.post_process_target_a.as_ref() else { return; };
-                &target.view
-            }
-        };
+        let Some(output) = self.post_process.light_pictures[0].as_ref() else { return; };
         let uniform = self.ssao_uniform_for_frame(frame);
         self.core.queue.write_buffer(&self.post_process.ssao_uniform_buffer, 0, bytemuck::bytes_of(&uniform));
 
@@ -157,7 +145,7 @@ impl WgpuRenderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace SSAO composite pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: output_view,
+                    view: &output.view,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }), store: wgpu::StoreOp::Store },

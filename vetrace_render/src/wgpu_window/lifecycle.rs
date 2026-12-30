@@ -33,7 +33,6 @@ impl WgpuRenderer {
         self.core.depth = DepthTarget::new(&self.core.device, width, height);
         self.post_process.ssr_history_valid = false;
         self.post_process.previous_post_process_view_proj = Mat4::IDENTITY;
-        self.recreate_pipelines_for_surface();
     }
 
     pub(super) fn sync_surface_size_resource(&self, engine: &mut Engine) {

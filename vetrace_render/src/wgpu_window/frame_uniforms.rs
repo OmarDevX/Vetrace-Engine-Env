@@ -48,11 +48,7 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
     uniform.set_lighting(direction, color, intensity, ambient);
     set_scene_lights_on_uniform(&mut uniform, frame, ambient);
     set_fog_on_uniform(&mut uniform, frame);
-    uniform.set_post_process(
-        frame.post_processing.exposure,
-        frame.post_processing.gamma,
-        frame.post_processing.tone_mapper.shader_value(),
-    );
+    uniform.set_exposure(frame.post_processing.exposure);
     if custom.is_none() {
         let s = &frame.settings;
         uniform.set_toon(s.toon_shading, s.toon_bands, s.toon_softness, s.toon_rim, s.toon_shadow_tint);

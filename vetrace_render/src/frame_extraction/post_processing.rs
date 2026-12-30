@@ -1,18 +1,11 @@
 use super::*;
+use crate::resources::BLOOM_PASS_ID;
 
-pub(super) fn built_in_bloom_pass(bloom: &Bloom) -> CustomPostProcessPass {
+pub(super) fn bloom_pass(bloom: &Bloom) -> CustomPostProcessPass {
     CustomPostProcessPass {
-        pass_id: "vetrace_bloom".to_string(),
-        wgsl_source: Some(include_str!("../wgpu_window/bloom.wgsl").to_string()),
-        params: vec![
-            bloom.threshold.max(0.0),
-            bloom.intensity.max(0.0),
-            bloom.radius.max(0.5),
-            if bloom.enabled { 1.0 } else { 0.0 },
-        ],
-        order: 20,
-        enabled: bloom.enabled,
-        input: crate::resources::PostProcessInput::SceneColor,
+        pass_id: BLOOM_PASS_ID.to_string(),
+        wgsl_source: Some(concat!(include_str!("../wgpu_window/post_process.wgsl"), include_str!("../wgpu_window/bloom.wgsl")).to_string()),
+        params: vec![bloom.threshold, bloom.intensity, bloom.radius],
         ..CustomPostProcessPass::default()
     }
 }

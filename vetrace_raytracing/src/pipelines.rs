@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use vetrace_render::extension::{wgpu, SCENE_DEPTH_FORMAT};
+use vetrace_render::extension::{wgpu, SCENE_DEPTH_FORMAT, TONE_MAPPING_WGSL};
 
 use crate::path_tracer::SceneBindingSources;
+
+pub(crate) fn resolve_source() -> String { [include_str!("shaders/resolve.wgsl"), TONE_MAPPING_WGSL].concat() }
 
 /// Compute and resolve pipelines with their layouts.
 pub(crate) struct Pipelines {
@@ -79,7 +81,7 @@ impl Pipelines {
             resolve_layout: resolve_layout(device),
             resolve_shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("vetrace_raytracing resolve"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/resolve.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(resolve_source().into()),
             }),
             resolve: HashMap::new(),
             material_sampler: device.create_sampler(&wgpu::SamplerDescriptor {

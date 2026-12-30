@@ -82,7 +82,7 @@ pub struct CustomShaderUniform {
     pub baked_probe_sh6: [f32; 4],
     pub baked_probe_sh7: [f32; 4],
     pub baked_probe_sh8: [f32; 4],
-    /// x = exposure multiplier, y = output gamma, z = tone mapper mode, w reserved.
+    /// x = exposure multiplier, yzw reserved.
     pub post_process_params: [f32; 4],
     /// Up to four scene reflection-probe indices. `u32::MAX` marks an unused lane.
     pub reflection_probe_indices: [u32; 4],
@@ -142,7 +142,7 @@ impl CustomShaderUniform {
             baked_probe_sh6: [0.0; 4],
             baked_probe_sh7: [0.0; 4],
             baked_probe_sh8: [0.0; 4],
-            post_process_params: [1.0, 2.2, 1.0, 0.0],
+            post_process_params: [1.0, 0.0, 0.0, 0.0],
             reflection_probe_indices: [u32::MAX; 4],
             reflection_probe_params: [0.0; 4],
             toon_params: [0.0, 2.0, 0.06, 0.0],
@@ -207,13 +207,8 @@ impl CustomShaderUniform {
         self.fog_params = [if enabled && density > 0.0 { 1.0 } else { 0.0 }, anisotropy.clamp(-0.95, 0.95), 80.0, 0.0];
     }
 
-    pub fn set_post_process(&mut self, exposure: f32, gamma: f32, tone_mapper: f32) {
-        self.post_process_params = [
-            exposure.max(0.0001),
-            gamma.clamp(1.0, 3.0),
-            tone_mapper.clamp(0.0, 3.0),
-            0.0,
-        ];
+    pub fn set_exposure(&mut self, exposure: f32) {
+        self.post_process_params = [exposure.max(0.0001), 0.0, 0.0, 0.0];
     }
 
     pub fn set_reflection_probes(&mut self, indices: [u32; 4], count: usize) {

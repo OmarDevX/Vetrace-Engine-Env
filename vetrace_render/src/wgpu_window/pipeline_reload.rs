@@ -2,105 +2,10 @@ use super::*;
 
 // Split-out implementation details for `wgpu_window.rs`.
 
-impl WgpuRenderer {
-    pub(super) fn recreate_pipelines_for_surface(&mut self) {
-        let info = GpuSurfaceConfig { format: self.core.surface_view_format };
-        self.pipelines.default_pipeline = create_object_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-            &self.environment.environment_layout,
-            DEFAULT_FRAGMENT_WGSL,
-            "vetrace default object pipeline",
-            true,
-            wgpu::CompareFunction::LessEqual,
-            Some(wgpu::Face::Back),
-        );
-        self.pipelines.default_double_sided_pipeline = create_object_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-            &self.environment.environment_layout,
-            DEFAULT_FRAGMENT_WGSL,
-            "vetrace default double-sided object pipeline",
-            true,
-            wgpu::CompareFunction::LessEqual,
-            None,
-        );
-        self.pipelines.transparent_pipeline = create_object_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-            &self.environment.environment_layout,
-            DEFAULT_FRAGMENT_WGSL,
-            "vetrace transparent object pipeline",
-            false,
-            wgpu::CompareFunction::LessEqual,
-            Some(wgpu::Face::Back),
-        );
-        self.pipelines.transparent_double_sided_pipeline = create_object_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-            &self.environment.environment_layout,
-            DEFAULT_FRAGMENT_WGSL,
-            "vetrace transparent double-sided object pipeline",
-            false,
-            wgpu::CompareFunction::LessEqual,
-            None,
-        );
-        self.pipelines.soft_pipelines = SoftPipelines::new(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-            &self.environment.environment_layout,
-        );
-        self.pipelines.sky_pipeline = create_sky_pipeline(&self.core.device, info, &self.scene.camera_layout, &self.environment.environment_layout);
-        self.shadows.shadow_pipeline = create_shadow_pipeline(&self.core.device, &self.shadows.shadow_material_layout, &self.scene.camera_layout);
-        self.shadows.evsm_moment_pipeline = create_evsm_moment_pipeline(&self.core.device, &self.shadows.evsm_moment_layout);
-        self.shadows.evsm_blur_pipeline = create_evsm_blur_pipeline(&self.core.device, &self.shadows.evsm_blur_layout);
-        self.post_process.ssao_pipeline = create_ssao_pipeline(&self.core.device, &self.post_process.ssao_layout);
-        self.post_process.ssao_blur_pipeline = create_ssao_blur_pipeline(&self.core.device, &self.post_process.ssao_blur_layout);
-        self.post_process.ssao_composite_pipeline = create_ssao_composite_pipeline(&self.core.device, &self.post_process.ssao_composite_layout, info);
-        self.post_process.fxaa_pipeline = create_custom_post_process_pipeline(
-            &self.core.device,
-            &self.post_process.custom_post_process_layout,
-            FXAA_WGSL,
-            "vetrace FXAA pipeline",
-            info.format,
-        );
-        self.post_process.post_process_copy_pipeline = create_custom_post_process_pipeline(
-            &self.core.device,
-            &self.post_process.custom_post_process_layout,
-            DEFAULT_CUSTOM_POST_PROCESS_WGSL,
-            "vetrace post-process copy pipeline",
-            info.format,
-        );
-        self.pipelines.outline_mask_pipeline = create_outline_mask_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-        );
-        self.pipelines.outline_overlay_pipeline = create_outline_overlay_pipeline(
-            &self.core.device,
-            info,
-            &self.scene.material_layout,
-            &self.scene.camera_layout,
-        );
-        self.pipelines.overlay_pipeline = create_overlay_pipeline(&self.core.device, info);
-        self.pipelines.custom_pipelines.clear();
-        self.pipelines.custom_capture_pipelines.clear();
-        self.post_process.custom_post_process_pipelines.clear();
-        self.post_process.ssr_history_valid = false;
-        self.post_process.previous_post_process_view_proj = Mat4::IDENTITY;
-    }
+/// Goes after every custom object shader, to give it `screen_color`.
+pub(super) const SCREEN_COLOR_WGSL: &str = concat!("\n", include_str!("tone_mapping.wgsl"), include_str!("screen_color.wgsl"));
 
+impl WgpuRenderer {
     pub(super) fn ensure_custom_pipeline(&mut self, material: &CustomShaderMaterial, assets: Option<&RenderAssets>) -> String {
         let shader_id = material.shader_id.clone();
         let pipeline_key = custom_pipeline_key(material);
@@ -113,7 +18,7 @@ impl WgpuRenderer {
             .unwrap_or_else(|| DEFAULT_FRAGMENT_WGSL.to_string());
             let module = self.core.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(&format!("vetrace custom fragment module: {shader_id}")),
-                source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
+                source: wgpu::ShaderSource::Wgsl(Cow::Owned(source + SCREEN_COLOR_WGSL)),
             });
             self.pipelines.custom_modules.insert(shader_id.clone(), module);
         }
@@ -132,7 +37,7 @@ impl WgpuRenderer {
             };
             let pipeline = create_object_pipeline_from_modules(
                 &self.core.device,
-                GpuSurfaceConfig { format: self.core.surface_view_format },
+                GpuSurfaceConfig { format: LIGHT_FORMAT },
                 &self.scene.material_layout,
                 &self.scene.camera_layout,
                 &self.environment.environment_layout,
@@ -168,7 +73,7 @@ impl WgpuRenderer {
         if !self.pipelines.custom_capture_pipelines.contains_key(&pipeline_key) {
             let fragment = self.core.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(&format!("vetrace custom reflection capture fragment: {}", material.shader_id)),
-                source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
+                source: wgpu::ShaderSource::Wgsl(Cow::Owned(source + SCREEN_COLOR_WGSL)),
             });
             let vertex = match material.vertex_interface {
                 CustomShaderVertexInterface::Legacy => create_legacy_vertex_module(&self.core.device),
@@ -177,7 +82,7 @@ impl WgpuRenderer {
             };
             let pipeline = create_object_pipeline_from_modules(
                 &self.core.device,
-                GpuSurfaceConfig { format: ENVIRONMENT_TEXTURE_FORMAT },
+                GpuSurfaceConfig { format: LIGHT_FORMAT },
                 &self.scene.material_layout,
                 &self.scene.camera_layout,
                 &self.environment.environment_layout,

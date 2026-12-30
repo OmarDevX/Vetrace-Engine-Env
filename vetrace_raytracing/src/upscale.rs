@@ -7,6 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use vetrace_render::extension::{wgpu, SCENE_DEPTH_FORMAT};
 
 use crate::path_tracer::storage_buffer;
+use crate::pipelines::resolve_source;
 use crate::DlssView;
 
 #[repr(C)]
@@ -172,7 +173,7 @@ impl UpscalePipelines {
             show_layout,
             shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("vetrace_raytracing resolve"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/resolve.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(resolve_source().into()),
             }),
             show: HashMap::new(),
         }

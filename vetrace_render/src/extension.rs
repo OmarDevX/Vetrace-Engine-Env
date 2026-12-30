@@ -31,6 +31,9 @@ pub use wgpu;
 /// Depth format of [`SceneContext::depth_view`].
 pub const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = crate::wgpu_window::DEPTH_FORMAT;
 
+/// WGSL functions that turn light into the colours of the screen, and back.
+pub const TONE_MAPPING_WGSL: &str = include_str!("wgpu_window/tone_mapping.wgsl");
+
 /// Device features and limits an extension would like. If the adapter refuses
 /// the combined request, the renderer starts without them, so extensions must
 /// check `device.features()` in [`RenderExtension::attach`].
@@ -145,7 +148,7 @@ impl SceneContext<'_> {
     pub fn queue(&self) -> wgpu::Queue { self.renderer.queue().clone() }
     /// Output size in physical pixels.
     pub fn size(&self) -> (u32, u32) { self.renderer.dimensions() }
-    /// Display-referred colour target. Tone mapping happens before writing it.
+    /// Takes light, multiplied by the frame's exposure. Tone mapping comes after.
     pub fn color_view(&self) -> &wgpu::TextureView { &self.color_view }
     pub fn color_format(&self) -> wgpu::TextureFormat { self.renderer.scene_color_format() }
     pub fn depth_view(&self) -> &wgpu::TextureView { &self.depth_view }

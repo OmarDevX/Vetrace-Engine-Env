@@ -1,9 +1,10 @@
 // Writes the averaged path-traced image and its depth into the engine's scene
-// targets, using the same display transform as the raster materials.
+// targets, as light with the exposure in it.
 
 struct Resolve {
     size: vec2<u32>,
-    tone_mapper: u32,
+    // Only for textures that are shown as they are, in spite of tone mapping.
+    tone_mapper: i32,
     exposure: f32,
     gamma: f32,
     // Used by `fs_texture`: what the texture holds, and the size of the traced
@@ -24,29 +25,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn aces_filmic(c: vec3<f32>) -> vec3<f32> {
-    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn neutral_filmic(c: vec3<f32>) -> vec3<f32> {
-    let x = max(c - 0.004, vec3<f32>(0.0));
-    return clamp((x * (6.2 * x + 0.5)) / (x * (6.2 * x + 1.7) + 0.06), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-// The display transform of the raster materials.
-fn display(radiance: vec3<f32>) -> vec3<f32> {
-    let exposed = radiance * max(resolve.exposure, 0.0001);
-    var mapped = exposed;
-    if (resolve.tone_mapper == 1u) {
-        mapped = aces_filmic(exposed);
-    } else if (resolve.tone_mapper == 2u) {
-        mapped = neutral_filmic(exposed);
-    } else if (resolve.tone_mapper == 3u) {
-        mapped = exposed / (1.0 + exposed);
-    }
-    // The surface applies sRGB; gamma 2.2 therefore means "leave as is".
-    let gamma = 2.2 / clamp(resolve.gamma, 1.0, 3.0);
-    return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(gamma));
+fn exposed(radiance: vec3<f32>) -> vec3<f32> {
+    return clamp(radiance * max(resolve.exposure, 0.0001), vec3<f32>(0.0), vec3<f32>(60000.0));
 }
 
 struct Output {
@@ -60,7 +40,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> Output {
     let index = pixel.y * resolve.size.x + pixel.x;
     let value = accumulation[index];
     var output: Output;
-    output.color = vec4<f32>(display(value.rgb / max(value.a, 1.0)), 1.0);
+    output.color = vec4<f32>(exposed(value.rgb / max(value.a, 1.0)), 1.0);
     output.depth = scene_depth[index];
     return output;
 }
@@ -110,9 +90,7 @@ fn fs_texture(@builtin(position) position: vec4<f32>) -> Output {
     let texel = min(vec2<u32>(uv * vec2<f32>(textureDimensions(source))), textureDimensions(source) - 1u);
     let value = textureLoad(source, texel, 0);
     var color = value.rgb;
-    if (resolve.view == SHOW_COLOUR) {
-        color = display(value.rgb);
-    } else if (resolve.view == SHOW_NORMALS) {
+    if (resolve.view == SHOW_NORMALS) {
         color = value.rgb * 0.5 + 0.5;
     } else if (resolve.view == SHOW_ROUGHNESS) {
         color = vec3<f32>(value.a);
@@ -125,7 +103,8 @@ fn fs_texture(@builtin(position) position: vec4<f32>) -> Output {
         color = vec3<f32>(value.r);
     }
     var output: Output;
-    output.color = vec4<f32>(color, 1.0);
+    let shown = undo_tone_mapping(color, resolve.tone_mapper, resolve.gamma);
+    output.color = vec4<f32>(select(shown, exposed(color), resolve.view == SHOW_COLOUR), 1.0);
     output.depth = upscaled_depth(uv);
     return output;
 }

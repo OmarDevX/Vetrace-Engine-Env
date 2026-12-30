@@ -22,12 +22,13 @@ impl Default for PostProcessInput {
     fn default() -> Self { Self::SceneColor }
 }
 
-/// Public, renderer-neutral description of a custom full-screen post-process pass.
+/// Public, renderer-neutral description of a custom full-screen post-process pass. It
+/// comes after tone mapping, and works on the colours that the player sees.
 ///
 /// The WGPU backend expects a WGSL module with `vs_main` and `fs_main` entry
 /// points. Bind group 0 uses this ABI:
 ///
-/// - binding 0: `texture_2d<f32>` current scene color
+/// - binding 0: `texture_2d<f32>` the picture so far
 /// - binding 1: `sampler` screen sampler
 /// - binding 2: `texture_depth_2d` scene depth
 /// - binding 3: `CustomPostProcessUniform` uniform buffer
@@ -68,6 +69,8 @@ impl Default for CustomPostProcessPass {
 pub struct CustomPostProcessStack {
     pub passes: Vec<CustomPostProcessPass>,
 }
+
+pub(crate) const BLOOM_PASS_ID: &str = "vetrace_bloom";
 
 /// Stable pass identifier used by the built-in screen-space reflection layer.
 pub const SCREEN_SPACE_REFLECTIONS_PASS_ID: &str = "vetrace_screen_space_reflections";
@@ -139,7 +142,7 @@ impl ScreenSpaceReflections {
     pub fn as_custom_post_process_pass(&self) -> CustomPostProcessPass {
         CustomPostProcessPass {
             pass_id: SCREEN_SPACE_REFLECTIONS_PASS_ID.to_string(),
-            wgsl_source: Some(include_str!("../wgpu_window/screen_space_reflections.wgsl").to_string()),
+            wgsl_source: Some(concat!(include_str!("../wgpu_window/post_process.wgsl"), include_str!("../wgpu_window/screen_space_reflections.wgsl")).to_string()),
             params: vec![
                 self.intensity.max(0.0),
                 self.max_distance.max(0.1),
@@ -215,7 +218,7 @@ impl ScreenSpaceOutlines {
     pub fn as_custom_post_process_pass(&self) -> CustomPostProcessPass {
         CustomPostProcessPass {
             pass_id: SCREEN_SPACE_OUTLINES_PASS_ID.to_string(),
-            wgsl_source: Some(include_str!("../wgpu_window/screen_space_outlines.wgsl").to_string()),
+            wgsl_source: Some(concat!(include_str!("../wgpu_window/post_process.wgsl"), include_str!("../wgpu_window/screen_space_outlines.wgsl")).to_string()),
             params: vec![
                 self.thickness.clamp(0.25, 6.0),
                 self.darkness.clamp(0.0, 1.0),

@@ -1,88 +1,68 @@
 use super::*;
+use crate::components::PostProcessing;
 
 // Split-out implementation details for `wgpu_window.rs`.
 
+/// A picture between two full-screen passes.
+#[derive(Clone, Copy)]
+enum Picture {
+    /// Before tone mapping.
+    Light(usize),
+    /// After it.
+    Screen(usize),
+}
+
+fn engine_pass(pass_id: &str, wgsl: &str, params: Vec<f32>) -> CustomPostProcessPass {
+    CustomPostProcessPass { pass_id: pass_id.to_string(), wgsl_source: Some(wgsl.to_string()), params, ..CustomPostProcessPass::default() }
+}
+
+fn tone_mapping_pass(post: &PostProcessing) -> CustomPostProcessPass {
+    engine_pass("vetrace_tone_mapping", TONE_MAP_PASS_WGSL, vec![post.tone_mapper.shader_value(), post.gamma])
+}
+
+fn fxaa_pass() -> CustomPostProcessPass {
+    engine_pass("vetrace_fxaa", FXAA_WGSL, Vec::new())
+}
+
 impl WgpuRenderer {
-    pub(super) fn fxaa_enabled_for_frame(frame: &RenderFrame) -> bool {
+    fn fxaa_enabled_for_frame(frame: &RenderFrame) -> bool {
         frame.settings.anti_aliasing_mode == AntiAliasingMode::Fxaa
     }
 
     pub(super) fn ssr_enabled_for_frame(frame: &RenderFrame) -> bool {
-        frame.custom_post_process_passes.iter().any(|pass| {
-            pass.enabled && pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID
-        })
+        frame.effects.iter().any(|pass| pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID)
     }
 
-    /// Any enabled pass that reads the surface buffer (normals, roughness).
+    /// Any pass that reads the surface buffer (normals, roughness).
     pub(super) fn surface_buffer_needed_for_frame(frame: &RenderFrame) -> bool {
-        frame.custom_post_process_passes.iter().any(|pass| pass.enabled && pass.input.needs_surface_buffer())
+        frame.effects.iter().chain(&frame.custom_post_process_passes).any(|pass| pass.input.needs_surface_buffer())
     }
 
-    /// Reflections keep the picture for the next frame and auto exposure measures it,
-    /// so it can't go straight to the screen.
-    pub(super) fn needs_final_copy(frame: &RenderFrame) -> bool {
-        if Self::fxaa_enabled_for_frame(frame) { return false; }
-        match frame.custom_post_process_passes.iter().filter(|pass| pass.enabled).last() {
-            Some(pass) => pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID,
-            None => frame.post_processing.auto_exposure,
-        }
-    }
-
-    pub(super) fn post_process_pass_count(frame: &RenderFrame) -> usize {
-        frame.custom_post_process_passes.iter().filter(|pass| pass.enabled).count()
-            + if Self::fxaa_enabled_for_frame(frame) { 1 } else { 0 }
-            + if Self::needs_final_copy(frame) { 1 } else { 0 }
-    }
-
-    pub(super) fn ensure_post_process_targets_size(
-        &mut self,
-        width: u32,
-        height: u32,
-        surface_format: wgpu::TextureFormat,
-        needs_ping_pong: bool,
-    ) {
-        let recreate = |target: &Option<GpuTextureResource>| {
-            target
-                .as_ref()
-                .map(|target| target.width != width.max(1) || target.height != height.max(1) || target.format != surface_format)
-                .unwrap_or(true)
-        };
-        if recreate(&self.post_process.post_process_target_a) {
-            self.post_process.post_process_target_a = Some(GpuTextureResource::new_render_target(
-                &self.core.device,
-                "vetrace post-process target A",
-                width,
-                height,
-                surface_format,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-            ));
-        }
-        if needs_ping_pong {
-            if recreate(&self.post_process.post_process_target_b) {
-                self.post_process.post_process_target_b = Some(GpuTextureResource::new_render_target(
-                    &self.core.device,
-                    "vetrace post-process target B",
-                    width,
-                    height,
-                    surface_format,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-                ));
+    /// Makes the pictures that this frame's passes need, and lets go of the others.
+    pub(super) fn ensure_pictures(&mut self, frame: &RenderFrame) {
+        let after_tone_mapping = frame.custom_post_process_passes.len() + usize::from(Self::fxaa_enabled_for_frame(frame));
+        let (width, height) = (self.core.config.width.max(1), self.core.config.height.max(1));
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let device = &self.core.device;
+        let ensure = |picture: &mut Option<GpuTextureResource>, needed: bool, label: &str, format| {
+            if !needed {
+                *picture = None;
+            } else if picture.as_ref().is_none_or(|picture| (picture.width, picture.height) != (width, height)) {
+                *picture = Some(GpuTextureResource::new_render_target(device, label, width, height, format, usage));
             }
-        } else {
-            self.post_process.post_process_target_b = None;
-        }
+        };
+        let [scene, other] = &mut self.post_process.light_pictures;
+        ensure(scene, true, "vetrace light picture", LIGHT_FORMAT);
+        ensure(other, !frame.effects.is_empty(), "vetrace second light picture", LIGHT_FORMAT);
+        let [first, second] = &mut self.post_process.screen_pictures;
+        ensure(first, after_tone_mapping > 0, "vetrace screen picture", self.core.surface_view_format);
+        ensure(second, after_tone_mapping > 1, "vetrace second screen picture", self.core.surface_view_format);
+        self.ensure_bloom_targets(frame);
     }
 
-    pub(super) fn ensure_ssr_history_size(
-        &mut self,
-        width: u32,
-        height: u32,
-        surface_format: wgpu::TextureFormat,
-    ) {
-        let recreate = self.post_process.ssr_history.as_ref().map_or(true, |target| {
-            target.width != width.max(1)
-                || target.height != height.max(1)
-                || target.format != surface_format
+    pub(super) fn ensure_ssr_history_size(&mut self, width: u32, height: u32) {
+        let recreate = self.post_process.ssr_history.as_ref().is_none_or(|target| {
+            target.width != width.max(1) || target.height != height.max(1)
         });
         if recreate {
             self.post_process.ssr_history = Some(GpuTextureResource::new_render_target(
@@ -90,7 +70,7 @@ impl WgpuRenderer {
                 "vetrace SSR temporal history",
                 width,
                 height,
-                surface_format,
+                LIGHT_FORMAT,
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             ));
             self.post_process.ssr_history_valid = false;
@@ -103,49 +83,42 @@ impl WgpuRenderer {
         self.post_process.previous_post_process_view_proj = Mat4::IDENTITY;
     }
 
-    pub(super) fn release_post_process_targets_if_unused(&mut self) {
-        self.post_process.post_process_target_a = None;
-        self.post_process.post_process_target_b = None;
+    fn picture(&self, picture: Picture) -> Option<&GpuTextureResource> {
+        match picture {
+            Picture::Light(index) => self.post_process.light_pictures[index].as_ref(),
+            Picture::Screen(index) => self.post_process.screen_pictures[index].as_ref(),
+        }
     }
 
+    /// Turns the scene's light into what the window shows: the engine's effects, tone
+    /// mapping, the game's own passes, and FXAA.
     pub(super) fn run_post_process_chain(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &RenderFrame,
         assets: Option<&RenderAssets>,
-        final_output_view: &wgpu::TextureView,
+        window: &wgpu::TextureView,
     ) {
-        let custom_passes: Vec<&CustomPostProcessPass> = frame
-            .custom_post_process_passes
+        let (tone_mapping, fxaa) = (tone_mapping_pass(&frame.post_processing), fxaa_pass());
+        let passes: Vec<&CustomPostProcessPass> = frame
+            .effects
             .iter()
-            .filter(|pass| pass.enabled)
+            .chain([&tone_mapping])
+            .chain(&frame.custom_post_process_passes)
+            .chain(Self::fxaa_enabled_for_frame(frame).then_some(&fxaa))
             .collect();
-        let fxaa_enabled = Self::fxaa_enabled_for_frame(frame);
-        let needs_final_copy = Self::needs_final_copy(frame);
-        let total_passes = custom_passes.len()
-            + if fxaa_enabled { 1 } else { 0 }
-            + if needs_final_copy { 1 } else { 0 };
-        if total_passes == 0
-            || self.post_process.post_process_target_a.is_none()
-            || (total_passes > 1 && self.post_process.post_process_target_b.is_none())
-        {
-            return;
-        }
-
-        self.ensure_custom_post_process_uniform_buffers(custom_passes.len());
+        self.ensure_custom_post_process_uniform_buffers(passes.len());
         let history_valid_at_frame_start = self.post_process.ssr_history_valid;
-        let mut wrote_ssr_history = false;
-        let mut input_is_a = true;
-        for (pass_index, pass) in custom_passes.iter().enumerate() {
-            let pipeline_key = self.ensure_custom_post_process_pipeline(pass, assets);
-            let Some(pipeline) = self
-                .post_process
-                .custom_post_process_pipelines
-                .get(&pipeline_key)
-            else {
-                eprintln!("WGPU: custom post-process pipeline `{pipeline_key}` was not cached");
-                return;
+        let mut input = Picture::Light(0);
+        for (pass_index, pass) in passes.iter().enumerate() {
+            let output = match input {
+                Picture::Light(index) if pass_index < frame.effects.len() => Picture::Light(1 - index),
+                Picture::Light(_) => Picture::Screen(0),
+                Picture::Screen(index) => Picture::Screen(1 - index),
             };
+            let format = if matches!(output, Picture::Light(_)) { LIGHT_FORMAT } else { self.core.surface_view_format };
+            let pipeline_key = self.ensure_custom_post_process_pipeline(pass, assets, format);
+            let pipeline = &self.post_process.custom_post_process_pipelines[&pipeline_key];
 
             let uniform = custom_post_process_uniform_for_pass(
                 pass,
@@ -160,147 +133,37 @@ impl WgpuRenderer {
             let uniform_buffer = &self.post_process.custom_post_process_uniform_buffers[pass_index];
             self.core.queue.write_buffer(uniform_buffer, 0, bytemuck::bytes_of(&uniform));
 
-            let last = pass_index + 1 == total_passes;
-            let Some(input_view) = self.post_process_input_view(input_is_a) else {
-                return;
-            };
-            let output_is_a = !input_is_a;
-            let target_view = if last {
-                final_output_view
-            } else {
-                let Some(target_view) = self.post_process_ping_pong_target_view(input_is_a) else {
-                    return;
-                };
-                target_view
-            };
-            let history_view = self
+            let Some(input_picture) = self.picture(input) else { return; };
+            let target = if pass_index + 1 == passes.len() { Some(window) } else { self.picture(output).map(|picture| &picture.view) };
+            let Some(target) = target else { return; };
+            let glow = if pass.pass_id == crate::resources::BLOOM_PASS_ID { self.spread_glow(encoder, &input_picture.view, uniform_buffer) } else { None };
+            let history_view = glow.unwrap_or_else(|| self
                 .post_process
                 .ssr_history
                 .as_ref()
                 .filter(|_| history_valid_at_frame_start)
-                .map(|history| &history.view)
-                .unwrap_or(&self.scene.black_linear_texture.view);
+                .map_or(&self.scene.black_linear_texture.view, |history| &history.view));
             let bind_group = self.create_post_process_bind_group(
-                &format!("vetrace custom post-process bind group: {}", pass.pass_id),
-                input_view,
+                &format!("vetrace post-process bind group: {}", pass.pass_id),
+                &input_picture.view,
                 history_view,
                 uniform_buffer,
             );
-            self.encode_post_process_pass(
-                encoder,
-                &format!("vetrace custom post-process pass: {}", pass.pass_id),
-                pipeline,
-                &bind_group,
-                target_view,
-                "wgpu.gpu.custom_post_process",
-            );
+            self.encode_post_process_pass(encoder, &format!("vetrace post-process pass: {}", pass.pass_id), pipeline, &bind_group, target);
 
-            if pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID && !last {
-                if let (Some(source), Some(history)) = (
-                    self.post_process_resource(output_is_a),
-                    self.post_process.ssr_history.as_ref(),
-                ) {
-                    encoder.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &source._texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &history._texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::Extent3d {
-                            width: self.core.config.width.max(1),
-                            height: self.core.config.height.max(1),
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                    wrote_ssr_history = true;
+            if pass.pass_id == crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID {
+                if let (Some(source), Some(history)) = (self.picture(output), self.post_process.ssr_history.as_ref()) {
+                    encoder.copy_texture_to_texture(source._texture.as_image_copy(), history._texture.as_image_copy(), source._texture.size());
+                    self.post_process.ssr_history_valid = true;
                 }
             }
-
-            if !last {
-                input_is_a = output_is_a;
-            }
-        }
-
-        if fxaa_enabled {
-            let Some(input_view) = self.post_process_input_view(input_is_a) else {
-                return;
-            };
-            let history_view = self
-                .post_process
-                .ssr_history
-                .as_ref()
-                .filter(|_| history_valid_at_frame_start)
-                .map(|history| &history.view)
-                .unwrap_or(&self.scene.black_linear_texture.view);
-            let bind_group = self.create_post_process_bind_group(
-                "vetrace FXAA bind group",
-                input_view,
-                history_view,
-                &self.post_process.custom_post_process_uniform_buffer,
-            );
-            self.encode_post_process_pass(
-                encoder,
-                "vetrace FXAA pass",
-                &self.post_process.fxaa_pipeline,
-                &bind_group,
-                final_output_view,
-                "wgpu.gpu.fxaa",
-            );
-        } else if needs_final_copy {
-            let Some(input_view) = self.post_process_input_view(input_is_a) else {
-                return;
-            };
-            let bind_group = self.create_post_process_bind_group(
-                "vetrace final copy bind group",
-                input_view,
-                &self.scene.black_linear_texture.view,
-                &self.post_process.custom_post_process_uniform_buffer,
-            );
-            self.encode_post_process_pass(
-                encoder,
-                "vetrace final copy",
-                &self.post_process.post_process_copy_pipeline,
-                &bind_group,
-                final_output_view,
-                "wgpu.gpu.final_copy",
-            );
-        }
-
-        if wrote_ssr_history {
-            self.post_process.ssr_history_valid = true;
+            input = output;
         }
         self.post_process.previous_post_process_view_proj = camera_matrix_for_surface(
             frame,
             self.core.config.width,
             self.core.config.height,
         );
-    }
-
-    pub(super) fn post_process_input_view(
-        &self,
-        input_is_a: bool,
-    ) -> Option<&wgpu::TextureView> {
-        self.post_process_resource(input_is_a)
-            .map(|target| &target.view)
-    }
-
-    pub(super) fn post_process_ping_pong_target_view(
-        &self,
-        input_is_a: bool,
-    ) -> Option<&wgpu::TextureView> {
-        self.post_process_resource(!input_is_a)
-            .map(|target| &target.view)
-    }
-
-    pub(super) fn post_process_resource(&self, is_a: bool) -> Option<&GpuTextureResource> {
-        if is_a { self.post_process.post_process_target_a.as_ref() } else { self.post_process.post_process_target_b.as_ref() }
     }
 
     pub(super) fn ensure_custom_post_process_uniform_buffers(&mut self, count: usize) {
@@ -345,7 +208,6 @@ impl WgpuRenderer {
         pipeline: &wgpu::RenderPipeline,
         bind_group: &wgpu::BindGroup,
         target_view: &wgpu::TextureView,
-        _profiler_label: &'static str,
     ) {
         // Keep this helper borrow-only so pipelines and ping-pong texture views can
         // be borrowed from `self` without cloning handles. CPU timings still cover
@@ -369,13 +231,13 @@ impl WgpuRenderer {
         render_pass.draw(0..3, 0..1);
     }
 
-    pub(super) fn ensure_custom_post_process_pipeline(&mut self, pass: &CustomPostProcessPass, assets: Option<&RenderAssets>) -> String {
+    pub(super) fn ensure_custom_post_process_pipeline(&mut self, pass: &CustomPostProcessPass, assets: Option<&RenderAssets>, format: wgpu::TextureFormat) -> String {
         let source = resolve_text_source(pass.wgsl_source.as_deref(), pass.asset_path.as_deref(), assets)
             .unwrap_or_else(|| DEFAULT_CUSTOM_POST_PROCESS_WGSL.to_string());
         let key = format!(
             "{}|fmt={:?}|shader={:016x}",
             pass.pass_id,
-            self.core.surface_view_format,
+            format,
             stable_hash(source.as_bytes())
         );
         if !self.post_process.custom_post_process_pipelines.contains_key(&key) {
@@ -383,8 +245,9 @@ impl WgpuRenderer {
                 &self.core.device,
                 &self.post_process.custom_post_process_layout,
                 &source,
+                "fs_main",
                 &format!("vetrace custom post-process pipeline: {}", pass.pass_id),
-                self.core.surface_view_format,
+                format,
             );
             self.post_process.custom_post_process_pipelines.insert(key.clone(), pipeline);
         }

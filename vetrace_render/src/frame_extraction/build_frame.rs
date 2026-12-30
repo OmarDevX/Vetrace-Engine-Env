@@ -22,8 +22,8 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         profile_scope!("frame.environment");
         extract_environment(engine, assets)
     };
-    let custom_post_process_passes =
-        extract_custom_post_process_passes(engine, &post_processing);
+    let effects = extract_effects(engine, &post_processing);
+    let custom_post_process_passes = extract_custom_post_process_passes(engine);
     let mut scene = {
         profile_scope!("frame.extract_scene");
         extract_scene(engine, assets, baked_lighting, max_reflection_capture_resolution)
@@ -95,6 +95,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         reflection_layer_signatures,
         fog: scene.fog,
         post_processing,
+        effects,
         custom_post_process_passes,
         egui_overlay,
         egui_input,

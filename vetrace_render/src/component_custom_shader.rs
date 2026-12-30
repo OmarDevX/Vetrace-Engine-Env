@@ -75,6 +75,10 @@ impl Default for CustomShaderReflectionCaptureMode {
 
 /// Backend-agnostic custom shader hook.
 ///
+/// The fragment shader returns light, times the exposure, which is tone mapped with the
+/// rest of the picture. `screen_color(rgb)`, added to every such shader, gives the light
+/// that shows on screen as a colour.
+///
 /// GPU renderers can compile `wgsl_source`/`asset_path` and bind `params`;
 /// fallback/software renderers use `fallback_color_a/b` so games can still
 /// exercise the same material ownership path without changing core.

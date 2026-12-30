@@ -102,6 +102,7 @@ pub(super) fn create_custom_post_process_pipeline(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
     wgsl: &str,
+    fragment_entry: &str,
     label: &str,
     target_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
@@ -133,7 +134,7 @@ pub(super) fn create_custom_post_process_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment_entry),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target_format,
                 blend: None,
@@ -155,57 +156,12 @@ pub(super) fn stable_hash(bytes: &[u8]) -> u64 {
     hash
 }
 
-pub(super) const FXAA_WGSL: &str = include_str!("../fxaa.wgsl");
+pub(super) const TONE_MAP_PASS_WGSL: &str =
+    concat!(include_str!("../post_process.wgsl"), include_str!("../tone_mapping.wgsl"), include_str!("../tone_map_pass.wgsl"));
+pub(super) const FXAA_WGSL: &str = concat!(include_str!("../post_process.wgsl"), include_str!("../fxaa.wgsl"));
 
-pub(super) const DEFAULT_CUSTOM_POST_PROCESS_WGSL: &str = r#"
-struct CustomPostProcessUniform {
-    p0: vec4<f32>,
-    p1: vec4<f32>,
-    p2: vec4<f32>,
-    p3: vec4<f32>,
-    p4: vec4<f32>,
-    p5: vec4<f32>,
-    p6: vec4<f32>,
-    p7: vec4<f32>,
-    screen_time: vec4<f32>, // width, height, time_seconds, pass_index
-    info: vec4<f32>,        // param_count, input_mode, history_valid, surface_buffer_valid
-};
-
-@group(0) @binding(0)
-var scene_color: texture_2d<f32>;
-
-@group(0) @binding(1)
-var scene_sampler: sampler;
-
-@group(0) @binding(2)
-var scene_depth: texture_depth_2d;
-
-@group(0) @binding(3)
-var<uniform> post: CustomPostProcessUniform;
-
-struct VsOut {
-    @builtin(position) position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-fn fullscreen_triangle_position(vertex_index: u32) -> vec2<f32> {
-    var p = vec2<f32>(-1.0, -3.0);
-    if (vertex_index == 1u) { p = vec2<f32>(3.0, 1.0); }
-    if (vertex_index == 2u) { p = vec2<f32>(-1.0, 1.0); }
-    return p;
-}
-
-@vertex
-fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VsOut {
-    var out: VsOut;
-    let p = fullscreen_triangle_position(vertex_index);
-    out.position = vec4<f32>(p, 0.0, 1.0);
-    out.uv = p * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
-    return out;
-}
-
-@fragment
-fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
-    return textureSample(scene_color, scene_sampler, input.uv);
-}
-"#;
+/// For passes whose shader can't be found: leaves the picture as it is.
+pub(super) const DEFAULT_CUSTOM_POST_PROCESS_WGSL: &str = concat!(
+    include_str!("../post_process.wgsl"),
+    "@fragment fn fs_main(input: VsOut) -> @location(0) vec4<f32> { return textureSample(scene_color, scene_sampler, input.uv); }",
+);

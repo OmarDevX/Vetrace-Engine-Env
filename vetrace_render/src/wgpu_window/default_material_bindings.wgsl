@@ -166,15 +166,6 @@ fn normal_from_map(input: FragmentInput) -> vec3<f32> {
     return mapped;
 }
 
-fn aces_filmic(color: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((color * (a * color + vec3<f32>(b))) / (color * (c * color + vec3<f32>(d)) + vec3<f32>(e)), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 fn range_attenuation(distance: f32, range: f32) -> f32 {
     if (range <= 0.0) {
         return 1.0;

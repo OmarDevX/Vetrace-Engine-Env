@@ -15,9 +15,7 @@ impl WgpuRenderer {
                 .render_texture_targets
                 .get(&view.target_name)
                 .map(|target| {
-                    target.color.width != view.width
-                        || target.color.height != view.height
-                        || target.color.format != self.core.surface_view_format
+                    target.color.width != view.width || target.color.height != view.height
                 })
                 .unwrap_or(true);
             if needs_recreate {
@@ -29,7 +27,6 @@ impl WgpuRenderer {
                         &view.target_name,
                         view.width,
                         view.height,
-                        self.core.surface_view_format,
                     ),
                 );
                 changed = true;
@@ -40,7 +37,7 @@ impl WgpuRenderer {
         changed |= before != self.scene.render_texture_targets.len();
         if changed {
             // Cached bind groups hold concrete texture views. Recreate them when
-            // a named target is added, removed, resized, or changes format.
+            // a named target is added, removed or resized.
             self.scene.scene_draw_cache.clear();
         }
     }

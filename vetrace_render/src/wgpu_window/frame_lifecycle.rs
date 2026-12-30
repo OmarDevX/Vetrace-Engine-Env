@@ -39,7 +39,7 @@ impl WgpuRenderer {
         frame: &RenderFrame,
         has_shadow_light: bool,
         scene_replaced: bool,
-    ) -> (bool, bool, wgpu::CommandEncoder) {
+    ) -> (bool, wgpu::CommandEncoder) {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
 
@@ -54,34 +54,14 @@ impl WgpuRenderer {
 
         let ssao_enabled = Self::ao_enabled_for_frame(frame) && !scene_replaced;
         if ssao_enabled {
-            self.ensure_ao_target_size(
-                self.core.config.width,
-                self.core.config.height,
-                self.core.surface_view_format,
-            );
+            self.ensure_ao_target_size(self.core.config.width, self.core.config.height);
         } else {
             self.release_ao_target_if_unused();
         }
 
-        let post_process_pass_count = Self::post_process_pass_count(frame);
-        let post_process_enabled = post_process_pass_count > 0;
-        if post_process_enabled {
-            self.ensure_post_process_targets_size(
-                self.core.config.width,
-                self.core.config.height,
-                self.core.surface_view_format,
-                post_process_pass_count > 1,
-            );
-        } else {
-            self.release_post_process_targets_if_unused();
-        }
-
+        self.ensure_pictures(frame);
         if Self::ssr_enabled_for_frame(frame) {
-            self.ensure_ssr_history_size(
-                self.core.config.width,
-                self.core.config.height,
-                self.core.surface_view_format,
-            );
+            self.ensure_ssr_history_size(self.core.config.width, self.core.config.height);
         } else {
             self.release_ssr_history_if_unused();
         }
@@ -102,7 +82,7 @@ impl WgpuRenderer {
             "wgpu.game.setup_targets_and_encoder",
             started.elapsed(),
         );
-        (ssao_enabled, post_process_enabled, encoder)
+        (ssao_enabled, encoder)
     }
 
     pub(super) fn sync_frame_gpu_resources(
