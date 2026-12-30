@@ -98,7 +98,7 @@ Rendering.set("ray_tracing", "denoised")  -- or "off", "dlss"
 
 | Key | Values |
 | --- | --- |
-| `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode |
+| `ray_tracing` | `off`, `denoised` or `dlss`. `reference` keeps refining a picture in which nothing moves, for a photo mode, and has [depth of field](post-processing.md#depth-of-field) |
 | `dlss_quality` | `quality`, `balanced` or `performance`, see [above](#dlss-quality) |
 | `light_cache` | `true` or `false`, see [above](#faster-bounced-light) |
 | `caustics` | `true` or `false`, see [above](#glass-and-caustics) |

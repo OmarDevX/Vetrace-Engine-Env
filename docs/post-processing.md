@@ -33,6 +33,22 @@ Auto exposure can't add light. Shade that is black without it needs some: from t
 | `gamma` | 2.2 leaves the picture as it is |
 | `bloom` | Glow around bright things: `enabled`, how bright they must be (`threshold`), how strong (`intensity`) and how wide (`radius`) |
 
+## Depth of field
+
+A camera's lens is only sharp at one distance. **Depth Of Field** blurs what is in front
+of and behind it, the way a real lens does: small bright things become discs, and mirrors
+and glass are blurred by how far away what they show is.
+
+| | |
+| --- | --- |
+| `enabled` | Off is sharp everywhere |
+| `focus_distance` | How far in front of the camera things are sharp |
+| `lens_width` | Width of the lens in meters. Wider blurs more. A real 50 mm f/1.4 lens has 0.036; games often want more, such as the 0.1 that it starts with |
+
+So far this is only for photo modes: it needs [ray tracing](ray-tracing.md) in `reference`
+mode, which averages many frames of a still picture. Other modes and the normal renderer
+stay sharp.
+
 ## Lua
 
 `Rendering.set` changes the component of the scene, if it has one:

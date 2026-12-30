@@ -159,7 +159,7 @@ fn set_ray_tracing(_: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()>
 /// Keys that live on `PostProcessing` rather than `RenderSettings`.
 pub(super) const POST_KEYS: &[&str] = &[
     "bloom", "bloom_threshold", "bloom_intensity", "bloom_radius", "exposure", "auto_exposure",
-    "min_exposure", "max_exposure", "tone_mapper",
+    "min_exposure", "max_exposure", "tone_mapper", "depth_of_field", "focus_distance", "lens_width",
 ];
 
 pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -> mlua::Result<Value> {
@@ -178,6 +178,9 @@ pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -
             ToneMapper::Neutral => "neutral",
             ToneMapper::Reinhard => "reinhard",
         })?),
+        "depth_of_field" => Value::Boolean(post.depth_of_field.enabled),
+        "focus_distance" => Value::Number(post.depth_of_field.focus_distance.into()),
+        "lens_width" => Value::Number(post.depth_of_field.lens_width.into()),
         _ => Value::Nil,
     })
 }
@@ -201,6 +204,9 @@ pub(super) fn set_post_setting(post: &mut PostProcessing, key: &str, value: Valu
                 other => return Err(mlua::Error::external(format!("unsupported tone mapper '{other}'"))),
             }
         }
+        "depth_of_field" => post.depth_of_field.enabled = expect_bool(value, key)?,
+        "focus_distance" => post.depth_of_field.focus_distance = expect_number(value, key)?.max(0.01),
+        "lens_width" => post.depth_of_field.lens_width = expect_number(value, key)?.max(0.0),
         other => return Err(mlua::Error::external(format!("unknown post-processing setting '{other}'"))),
     }
     Ok(())
@@ -442,7 +448,11 @@ mod tests {
         assert!(matches!(post.tone_mapper, ToneMapper::Neutral));
         assert!(matches!(post_setting_to_lua(&lua, &post, "bloom").unwrap(), Value::Boolean(true)));
         assert!(set_post_setting(&mut post, "tone_mapper", Value::String(lua.create_string("filmic").unwrap())).is_err());
-        assert!(POST_KEYS.iter().all(|key| !matches!(post_setting_to_lua(&lua, &post, key).unwrap(), Value::Nil)));
+        for key in POST_KEYS {
+            let value = post_setting_to_lua(&lua, &post, key).unwrap();
+            assert!(!matches!(value, Value::Nil), "{key} can't be read");
+            set_post_setting(&mut post, key, value).unwrap();
+        }
     }
 
     #[test]

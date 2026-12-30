@@ -564,8 +564,9 @@ impl PathTracer {
         let environment = frame.environment.as_ref();
         let (fog, fog_sun_direction, fog_sun_color) = fog_terms(frame);
         let sun = environment.and_then(|environment| environment.sun).filter(|_| environment.is_some_and(|e| e.draw_sky));
-        let [_, _, up] = screen_rays(view_projection, frame.camera.position);
+        let [_, right, up] = screen_rays(view_projection, frame.camera.position);
         let screen_angle = 2.0 * up.length();
+        let [lens_right, lens_up] = lens_terms(frame, right, up);
         let mut globals = GpuGlobals {
             inverse_view_proj: view_projection.inverse().to_cols_array_2d(),
             view_proj: view_projection.to_cols_array_2d(),
@@ -603,6 +604,8 @@ impl PathTracer {
             light_cell_angle: screen_angle / (size.1 as f32 / 8.0).clamp(8.0, 64.0),
             light_kept: 0.0,
             photons_per_cell: 0.0,
+            lens_right,
+            lens_up,
         };
         self.plan_caustics(settings, screen_angle / size.1.max(1) as f32, &mut globals);
         // Everything else in the uniform changes the image, so it doubles as
@@ -980,6 +983,15 @@ fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
         to_sun.extend(fog.anisotropy).to_array(),
         sun_color.extend(ambient).to_array(),
     )
+}
+
+/// The lens, from its middle to the right and upper edge, with the depth that is sharp in
+/// the first's `w`. All 0 without one.
+fn lens_terms(frame: &RenderFrame, right: Vec3, up: Vec3) -> [[f32; 4]; 2] {
+    let lens = &frame.post_processing.depth_of_field;
+    if !lens.enabled || lens.lens_width <= 0.0 { return [[0.0; 4]; 2]; }
+    let edge = |direction: Vec3| direction.normalize() * 0.5 * lens.lens_width;
+    [edge(right).extend(lens.focus_distance.max(0.01)).to_array(), edge(up).extend(0.0).to_array()]
 }
 
 /// Rays through the screen, scaled to unit view depth: forward through the
