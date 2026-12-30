@@ -22,7 +22,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         profile_scope!("frame.environment");
         extract_environment(engine, assets)
     };
-    let effects = extract_effects(engine, &post_processing);
+    let effects = extract_effects(engine, &post_processing, &camera);
     let custom_post_process_passes = extract_custom_post_process_passes(engine);
     let mut scene = {
         profile_scope!("frame.extract_scene");
@@ -109,6 +109,24 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
     }
 }
 
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+
+    #[test]
+    fn effects_run_in_the_order_that_light_goes_through_a_camera() {
+        let mut engine = Engine::new();
+        let names = |engine: &Engine| build_render_frame(engine).effects.into_iter().map(|pass| pass.pass_id).collect::<Vec<_>>();
+        assert!(names(&engine).is_empty());
+        PostProcessing::change(&mut engine, |post| {
+            post.bloom.enabled = true;
+            post.depth_of_field.enabled = true;
+        });
+        engine.insert_resource(ScreenSpaceReflections { enabled: true, ..Default::default() });
+        assert_eq!(names(&engine), ["vetrace_screen_space_reflections", "vetrace_depth_of_field", "vetrace_bloom"]);
+    }
+}
 
 #[cfg(all(test, feature = "render_2d"))]
 mod tests {

@@ -75,8 +75,7 @@ pub struct PostProcessing {
 
     /// Glow around bright things.
     pub bloom: Bloom,
-    /// Blur in front of and behind what the camera focuses on. Only the reference mode of
-    /// ray tracing has it so far.
+    /// Blur in front of and behind what the camera focuses on.
     pub depth_of_field: DepthOfField,
 
     /// Set by the project, so only the resource has it.

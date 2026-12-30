@@ -27,11 +27,17 @@ impl WgpuRenderer {
         // remaining raster work is only needed for what it leaves to the engine.
         let scene_extension = self.scene_extension_for(frame);
         let scene_replaced = scene_extension.is_some();
+        let has_lens = scene_extension.is_some_and(|index| self.extensions[index].has_lens());
+        let effects: Vec<&CustomPostProcessPass> = frame
+            .effects
+            .iter()
+            .filter(|pass| !(has_lens && pass.pass_id == crate::resources::DEPTH_OF_FIELD_PASS_ID))
+            .collect();
         let raster_needed = !scene_replaced
             || frame.objects.iter().any(|object| !self.drawn_by_extension(scene_extension, object));
         let shadow_light = primary_shadow_light(frame).filter(|_| raster_needed);
         let (ssao_enabled, mut encoder) =
-            self.prepare_transient_frame_targets(frame, shadow_light.is_some(), scene_replaced);
+            self.prepare_transient_frame_targets(frame, &effects, shadow_light.is_some(), scene_replaced);
         let scene_frame = self.sync_frame_gpu_resources(frame, assets);
         let shadow_vertex_limit = frame.settings.shadow_max_vertices as usize;
 
@@ -120,7 +126,7 @@ impl WgpuRenderer {
 
         #[cfg(feature = "profiler")]
         let post_process_started = Instant::now();
-        self.run_post_process_chain(&mut encoder, frame, assets, &view);
+        self.run_post_process_chain(&mut encoder, frame, &effects, assets, &view);
         #[cfg(feature = "profiler")]
         vetrace_profiler::record_timing("wgpu.game.post_process_cpu_encode", post_process_started.elapsed());
 

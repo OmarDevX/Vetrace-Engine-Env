@@ -39,7 +39,7 @@ impl WgpuRenderer {
     }
 
     /// Makes the pictures that this frame's passes need, and lets go of the others.
-    pub(super) fn ensure_pictures(&mut self, frame: &RenderFrame) {
+    pub(super) fn ensure_pictures(&mut self, frame: &RenderFrame, effects: &[&CustomPostProcessPass]) {
         let after_tone_mapping = frame.custom_post_process_passes.len() + usize::from(Self::fxaa_enabled_for_frame(frame));
         let (width, height) = (self.core.config.width.max(1), self.core.config.height.max(1));
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
@@ -53,11 +53,13 @@ impl WgpuRenderer {
         };
         let [scene, other] = &mut self.post_process.light_pictures;
         ensure(scene, true, "vetrace light picture", LIGHT_FORMAT);
-        ensure(other, !frame.effects.is_empty(), "vetrace second light picture", LIGHT_FORMAT);
+        ensure(other, !effects.is_empty(), "vetrace second light picture", LIGHT_FORMAT);
         let [first, second] = &mut self.post_process.screen_pictures;
         ensure(first, after_tone_mapping > 0, "vetrace screen picture", self.core.surface_view_format);
         ensure(second, after_tone_mapping > 1, "vetrace second screen picture", self.core.surface_view_format);
-        self.ensure_bloom_targets(frame);
+        let has = |id: &str| effects.iter().any(|pass| pass.pass_id == id);
+        self.ensure_depth_of_field_targets(has(crate::resources::DEPTH_OF_FIELD_PASS_ID));
+        self.ensure_bloom_targets(has(crate::resources::BLOOM_PASS_ID));
     }
 
     pub(super) fn ensure_ssr_history_size(&mut self, width: u32, height: u32) {
@@ -96,13 +98,14 @@ impl WgpuRenderer {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &RenderFrame,
+        effects: &[&CustomPostProcessPass],
         assets: Option<&RenderAssets>,
         window: &wgpu::TextureView,
     ) {
         let (tone_mapping, fxaa) = (tone_mapping_pass(&frame.post_processing), fxaa_pass());
-        let passes: Vec<&CustomPostProcessPass> = frame
-            .effects
+        let passes: Vec<&CustomPostProcessPass> = effects
             .iter()
+            .copied()
             .chain([&tone_mapping])
             .chain(&frame.custom_post_process_passes)
             .chain(Self::fxaa_enabled_for_frame(frame).then_some(&fxaa))
@@ -112,7 +115,7 @@ impl WgpuRenderer {
         let mut input = Picture::Light(0);
         for (pass_index, pass) in passes.iter().enumerate() {
             let output = match input {
-                Picture::Light(index) if pass_index < frame.effects.len() => Picture::Light(1 - index),
+                Picture::Light(index) if pass_index < effects.len() => Picture::Light(1 - index),
                 Picture::Light(_) => Picture::Screen(0),
                 Picture::Screen(index) => Picture::Screen(1 - index),
             };
@@ -136,17 +139,24 @@ impl WgpuRenderer {
             let Some(input_picture) = self.picture(input) else { return; };
             let target = if pass_index + 1 == passes.len() { Some(window) } else { self.picture(output).map(|picture| &picture.view) };
             let Some(target) = target else { return; };
-            let glow = if pass.pass_id == crate::resources::BLOOM_PASS_ID { self.spread_glow(encoder, &input_picture.view, uniform_buffer) } else { None };
-            let history_view = glow.unwrap_or_else(|| self
-                .post_process
-                .ssr_history
-                .as_ref()
-                .filter(|_| history_valid_at_frame_start)
-                .map_or(&self.scene.black_linear_texture.view, |history| &history.view));
+            let light = &input_picture.view;
+            let (mut history, mut surface) = (None, None);
+            match pass.pass_id.as_str() {
+                crate::resources::SCREEN_SPACE_REFLECTIONS_PASS_ID if history_valid_at_frame_start => {
+                    history = self.post_process.ssr_history.as_ref().map(|history| &history.view);
+                }
+                crate::resources::DEPTH_OF_FIELD_PASS_ID => {
+                    let Some([behind, in_front]) = self.blur_out_of_focus(encoder, light, uniform_buffer) else { return; };
+                    (history, surface) = (Some(behind), Some(in_front));
+                }
+                crate::resources::BLOOM_PASS_ID => history = self.spread_glow(encoder, light, uniform_buffer),
+                _ => {}
+            }
             let bind_group = self.create_post_process_bind_group(
                 &format!("vetrace post-process bind group: {}", pass.pass_id),
-                &input_picture.view,
-                history_view,
+                light,
+                history.unwrap_or(&self.scene.black_linear_texture.view),
+                surface,
                 uniform_buffer,
             );
             self.encode_post_process_pass(encoder, &format!("vetrace post-process pass: {}", pass.pass_id), pipeline, &bind_group, target);
@@ -185,6 +195,7 @@ impl WgpuRenderer {
         label: &str,
         input_view: &wgpu::TextureView,
         history_view: &wgpu::TextureView,
+        surface_view: Option<&wgpu::TextureView>,
         uniform_buffer: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         self.core.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -196,7 +207,7 @@ impl WgpuRenderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.core.depth.sample_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: uniform_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(history_view) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(self.surface_buffer_view()) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(surface_view.unwrap_or(self.surface_buffer_view())) },
             ],
         })
     }

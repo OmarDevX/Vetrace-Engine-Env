@@ -116,6 +116,8 @@ mod custom_post_process_pipeline;
 use custom_post_process_pipeline::*;
 #[path = "bloom.rs"]
 pub(super) mod bloom;
+#[path = "depth_of_field.rs"]
+pub(super) mod depth_of_field;
 #[path = "exposure_meter.rs"]
 pub(super) mod exposure_meter;
 #[path = "pipeline_reload.rs"]
@@ -354,6 +356,7 @@ mod active_inline_shader_validation_tests {
             ("FXAA", FXAA_WGSL),
             ("tone mapping", TONE_MAP_PASS_WGSL),
             ("bloom", bloom::BLOOM_WGSL),
+            ("depth of field", depth_of_field::DEPTH_OF_FIELD_WGSL),
             ("post-process copy", DEFAULT_CUSTOM_POST_PROCESS_WGSL),
             ("outline mask", OUTLINE_MASK_FRAGMENT_WGSL),
             ("outline overlay", OUTLINE_FRAGMENT_WGSL),

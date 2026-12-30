@@ -36,7 +36,7 @@ Auto exposure can't add light. Shade that is black without it needs some: from t
 ## The order of things
 
 The scene is drawn as light, which can be any amount brighter than white. Reflections
-(`ssr`), ink outlines and bloom work on that. Then the tone mapper turns it into the
+(`ssr`), ink outlines, depth of field and bloom work on that, in this order. Then the tone mapper turns it into the
 colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
 come after that and see the same colours as the player, and FXAA is last.
 
@@ -51,8 +51,8 @@ return vec4<f32>(screen_color(vec3<f32>(1.0, 0.5, 0.1)), 1.0);
 ## Depth of field
 
 A camera's lens is only sharp at one distance. **Depth Of Field** blurs what is in front
-of and behind it, the way a real lens does: small bright things become discs, and mirrors
-and glass are blurred by how far away what they show is.
+of and behind it, the way a real lens does: small bright things become discs, and what is
+near spreads over what is behind it.
 
 | | |
 | --- | --- |
@@ -60,9 +60,11 @@ and glass are blurred by how far away what they show is.
 | `focus_distance` | How far in front of the camera things are sharp |
 | `lens_width` | Width of the lens in meters. Wider blurs more. A real 50 mm f/1.4 lens has 0.036; games often want more, such as the 0.1 that it starts with |
 
-So far this is only for photo modes: it needs [ray tracing](ray-tracing.md) in `reference`
-mode, which averages many frames of a still picture. Other modes and the normal renderer
-stay sharp.
+It works in the normal renderer and with [ray tracing](ray-tracing.md). There, `reference`
+mode looks through a real lens, which also gets mirrors and glass right: what they show is
+blurred by how far away it is. Everywhere else, the finished picture is blurred just as
+much, but mirrors and glass like the surface itself, and see-through things like what is
+behind them. Discs are at most a tenth of the picture's height wide.
 
 ## Lua
 

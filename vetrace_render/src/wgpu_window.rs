@@ -166,6 +166,7 @@ struct PostProcessRendererState {
     custom_post_process_uniform_buffers: Vec<wgpu::Buffer>,
     /// The scene's light, and a second picture for effects that need the first as input.
     light_pictures: [Option<GpuTextureResource>; 2],
+    depth_of_field: Option<implementation::depth_of_field::DepthOfFieldTargets>,
     bloom: Option<implementation::bloom::BloomTargets>,
     /// The same for what is left to do after tone mapping.
     screen_pictures: [Option<GpuTextureResource>; 2],

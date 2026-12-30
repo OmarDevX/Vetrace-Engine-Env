@@ -76,6 +76,10 @@ pub trait RenderExtension: 'static {
     /// occlusion, and unneeded shadow passes are skipped.
     fn replaces_scene(&self, _frame: &RenderFrame) -> bool { false }
 
+    /// Whether [`Self::render_scene`] looks through `PostProcessing::depth_of_field`'s lens,
+    /// so that nothing has to be blurred afterwards.
+    fn has_lens(&self) -> bool { false }
+
     /// Whether [`Self::render_scene`] draws this object, which has no custom
     /// shader. The engine rasterizes the others on top.
     fn draws_object(&self, _object: &RenderObject) -> bool { true }

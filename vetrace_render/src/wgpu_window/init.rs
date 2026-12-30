@@ -140,6 +140,7 @@ impl WgpuRenderer {
                 ssao_uniform_buffer: gpu_assets.ssao_uniform_buffer,
                 custom_post_process_uniform_buffers: Vec::new(),
                 light_pictures: [None, None],
+                depth_of_field: None,
                 bloom: None,
                 screen_pictures: [None, None],
                 ssr_history: None,

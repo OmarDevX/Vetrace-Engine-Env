@@ -147,6 +147,11 @@ pub(super) fn create_custom_post_process_pipeline(
     })
 }
 
+/// One size of a texture, to draw into it or to read it alone.
+pub(super) fn mip_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() })
+}
+
 pub(super) fn stable_hash(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325_u64;
     for byte in bytes {

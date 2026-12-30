@@ -27,13 +27,7 @@ impl BloomTargets {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            (0..texture.mip_level_count())
-                .map(|level| texture.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: level,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                }))
-                .collect()
+            (0..texture.mip_level_count()).map(|level| mip_view(&texture, level)).collect()
         };
         let pipelines = ["fs_first", "fs_smaller", "fs_add"]
             .map(|entry| create_custom_post_process_pipeline(device, layout, BLOOM_WGSL, entry, "vetrace bloom pipeline", LIGHT_FORMAT));
@@ -42,10 +36,10 @@ impl BloomTargets {
 }
 
 impl WgpuRenderer {
-    pub(super) fn ensure_bloom_targets(&mut self, frame: &RenderFrame) {
+    pub(super) fn ensure_bloom_targets(&mut self, needed: bool) {
         let size = (self.core.config.width, self.core.config.height);
         let targets = &mut self.post_process.bloom;
-        if !frame.post_processing.bloom.enabled {
+        if !needed {
             *targets = None;
         } else if targets.as_ref().is_none_or(|targets| targets.size != size) {
             *targets = Some(BloomTargets::new(&self.core.device, &self.post_process.custom_post_process_layout, size));
@@ -58,7 +52,7 @@ impl WgpuRenderer {
         let [first, smaller, add] = &targets.pipelines;
         let nothing = &self.scene.black_linear_texture.view;
         let mut draw = |pipeline, input, rest, output| {
-            let bind_group = self.create_post_process_bind_group("vetrace bloom", input, rest, uniform);
+            let bind_group = self.create_post_process_bind_group("vetrace bloom", input, rest, None, uniform);
             self.encode_post_process_pass(encoder, "vetrace bloom", pipeline, &bind_group, output);
         };
         for (level, output) in targets.smaller.iter().enumerate() {

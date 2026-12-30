@@ -299,7 +299,8 @@ sky cubemaps, fog, exposure, and tone mapping.
   Reflections and shadows see their standard `Material`.
 - **Depth of field** (`PostProcessing::depth_of_field`) starts each path from a random
   point on a lens, in reference mode only. The denoiser and DLSS are guided by a sharp
-  picture. Custom shader objects, which are drawn on top, stay sharp.
+  picture, so the engine blurs theirs afterwards. In reference mode, custom shader
+  objects, which are drawn on top, stay sharp.
 - **Baked lighting, reflection probes, and ambient occlusion** are not used,
   because the path tracer computes those effects.
 

@@ -51,7 +51,7 @@ pub(super) fn sun_disc(sun: SkySun, light: Option<(Vec3, Vec3)>) -> Option<Rende
 }
 
 /// The engine's own effects, in order.
-pub(super) fn extract_effects(engine: &Engine, post_processing: &PostProcessing) -> Vec<CustomPostProcessPass> {
+pub(super) fn extract_effects(engine: &Engine, post_processing: &PostProcessing, camera: &Camera) -> Vec<CustomPostProcessPass> {
     let reflections = engine.get_resource::<ScreenSpaceReflections>().filter(|ssr| ssr.enabled);
     let outlines = engine.get_resource::<ScreenSpaceOutlines>().filter(|outlines| outlines.enabled);
     let mut effects: Vec<_> = reflections
@@ -60,6 +60,8 @@ pub(super) fn extract_effects(engine: &Engine, post_processing: &PostProcessing)
         .chain(outlines.map(ScreenSpaceOutlines::as_custom_post_process_pass))
         .collect();
     effects.sort_by_key(|pass| pass.order);
+    let lens = &post_processing.depth_of_field;
+    if lens.enabled && lens.lens_width > 0.0 { effects.push(depth_of_field_pass(lens, camera)); }
     if post_processing.bloom.enabled { effects.push(bloom_pass(&post_processing.bloom)); }
     effects
 }

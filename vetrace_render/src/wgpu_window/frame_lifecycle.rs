@@ -37,6 +37,7 @@ impl WgpuRenderer {
     pub(super) fn prepare_transient_frame_targets(
         &mut self,
         frame: &RenderFrame,
+        effects: &[&CustomPostProcessPass],
         has_shadow_light: bool,
         scene_replaced: bool,
     ) -> (bool, wgpu::CommandEncoder) {
@@ -59,7 +60,7 @@ impl WgpuRenderer {
             self.release_ao_target_if_unused();
         }
 
-        self.ensure_pictures(frame);
+        self.ensure_pictures(frame, effects);
         if Self::ssr_enabled_for_frame(frame) {
             self.ensure_ssr_history_size(self.core.config.width, self.core.config.height);
         } else {
