@@ -174,6 +174,11 @@ pub(super) fn clear_color_for_frame(frame: &RenderFrame) -> [f32; 4] {
     [color.x, color.y, color.z, frame.settings.clear_color[3]]
 }
 
+/// Backgrounds are meant as colours on screen, but are drawn where tone mapping follows.
+pub(super) fn light_for_background(frame: &RenderFrame, color: [f32; 4]) -> [f32; 4] {
+    frame.post_processing.light_for(Vec3::from_slice(&color)).extend(color[3]).to_array()
+}
+
 pub(super) fn camera_matrix(camera: &Camera, width: u32, height: u32) -> Mat4 {
     let view = Mat4::look_at_rh(camera.position, camera.target, camera.up);
     let aspect = width.max(1) as f32 / height.max(1) as f32;

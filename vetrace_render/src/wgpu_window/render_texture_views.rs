@@ -101,7 +101,7 @@ impl WgpuRenderer {
                 self.render_scene_draws(
                     encoder,
                     output,
-                    SceneStart::Clear(view.clear_color),
+                    SceneStart::Clear(light_for_background(frame, view.clear_color)),
                     &opaque_draws,
                     &mut transparent_draws,
                     &mut overlay_draws,

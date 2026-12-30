@@ -21,8 +21,7 @@ impl WgpuRenderer {
             ..Default::default()
         });
         let background = clear_color_for_frame(frame);
-        // It is meant as a colour on screen, but goes where tone mapping still follows.
-        let clear = frame.post_processing.light_for(Vec3::from_slice(&background)).extend(background[3]).to_array();
+        let clear = light_for_background(frame, background);
         // An extension may draw every object that has no custom shader. The
         // remaining raster work is only needed for what it leaves to the engine.
         let scene_extension = self.scene_extension_for(frame);
