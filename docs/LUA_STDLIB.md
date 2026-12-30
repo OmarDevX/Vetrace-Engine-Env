@@ -160,8 +160,9 @@ checks a saved value.
 
 `Rendering.get`/`set` take the post-processing keys `bloom`,
 `bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure`,
-`auto_exposure`, `min_exposure`, `max_exposure` and `tone_mapper` (`off`,
-`aces`, `neutral`, `reinhard`), see [post-processing.md](post-processing.md),
+`auto_exposure`, `min_exposure`, `max_exposure`, `tone_mapper` (`off`,
+`aces`, `neutral`, `reinhard`), `depth_of_field`, `focus_distance` and
+`lens_width`, see [post-processing.md](post-processing.md),
 and the render keys
 `ssao_intensity`, `ssao_radius`, `ssao_samples`, `shadow_pcf_quality`,
 `shadow_max_vertices` (the shadow pass's caster budget: animated characters

@@ -32,6 +32,24 @@ impl Default for Bloom {
     }
 }
 
+/// A camera's lens, which is only sharp at one distance.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DepthOfField {
+    pub enabled: bool,
+    /// How far in front of the camera things are sharp.
+    pub focus_distance: f32,
+    /// Width of the lens in world units. Wider blurs everything else more. A real 50 mm
+    /// f/1.4 lens has 0.036, in meters.
+    pub lens_width: f32,
+}
+
+impl Default for DepthOfField {
+    fn default() -> Self {
+        Self { enabled: false, focus_distance: 5.0, lens_width: 0.1 }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VolumetricFog {
     pub enabled: bool,

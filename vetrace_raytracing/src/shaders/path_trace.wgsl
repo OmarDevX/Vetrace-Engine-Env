@@ -98,6 +98,10 @@ struct Globals {
     light_kept: f32,
     // How many photons should fall into a cell each frame.
     photons_per_cell: f32,
+    // From the middle of the lens to its right and upper edge. w: the depth that is sharp,
+    // or 0 without a lens.
+    lens_right: vec4<f32>,
+    lens_up: vec4<f32>,
 };
 
 // Where each TLAS instance was in the previous frame.
@@ -950,6 +954,19 @@ fn camera_ray(pixel: vec2<f32>) -> Ray {
     return ray;
 }
 
+// The ray that sees the same point in focus from somewhere else on the lens. Only for
+// reference mode: the other modes' guides show a sharp picture.
+fn through_lens(ray: Ray) -> Ray {
+    if (SPLIT_SIGNALS || globals.lens_right.w <= 0.0) { return ray; }
+    let depth = (globals.view_proj * vec4<f32>(ray.direction, 0.0)).w;
+    let focus = ray.origin + ray.direction * (globals.lens_right.w / depth);
+    let place = sample_disk(random2());
+    var bent: Ray;
+    bent.origin = ray.origin + globals.lens_right.xyz * place.x + globals.lens_up.xyz * place.y;
+    bent.direction = normalize(focus - bent.origin);
+    return bent;
+}
+
 // The raster renderer culls back faces of one-sided materials, so camera rays
 // look through them too.
 fn trace_camera(ray: Ray) -> Hit {
@@ -1586,7 +1603,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
         seed_rng(pixel, globals.sample_index + i);
         var offset = random2();
         if (globals.fixed_jitter != 0u) { offset = 0.5 + globals.jitter; }
-        let ray = camera_ray(vec2<f32>(pixel) + offset);
+        let ray = through_lens(camera_ray(vec2<f32>(pixel) + offset));
         // How much of what is behind the layers so far still shows.
         var share = 1.0;
         var start = ray.origin;

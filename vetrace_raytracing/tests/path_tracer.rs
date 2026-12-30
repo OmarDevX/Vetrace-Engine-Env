@@ -1766,3 +1766,45 @@ fn anything_can_change_at_any_time() {
         assert_eq!(odd, 0, "guides, step {step}, seed {seed}, size {size}, {settings:?}");
     }
 }
+
+#[test]
+fn a_lens_blurs_by_the_distance_from_its_focus() {
+    let Some(mut harness) = Harness::new() else { return };
+    const SIZE: u32 = 64;
+    const FOV: f32 = 12.0;
+    let edge = (FOV / 2.0).to_radians().tan();
+    // The brightness of a small lamp's picture, and its variance around the middle.
+    let mut picture = |distance: f32, in_mirror: bool, depth_of_field: DepthOfField| {
+        let mut scene = Scene::new(0.0, Vec3::ZERO, Vec3::NEG_Z, FOV);
+        scene.engine.insert_resource(PostProcessing { depth_of_field, ..PostProcessing::default() });
+        let lamp = Material { emissive: Vec3::ONE, ..matte(0.0) };
+        let place = if in_mirror { Vec3::new(distance - 2.0, 0.0, -2.0) } else { Vec3::NEG_Z * distance };
+        scene.add(PrimitiveShape::Sphere, Vec3::splat(0.02 * distance), place, Quat::IDENTITY, lamp);
+        if in_mirror {
+            let mirror = Material { base_color: Vec3::ONE, roughness: 0.0, metallic: 1.0, ..Material::default() };
+            scene.add(PrimitiveShape::Cube, Vec3::new(3.0, 3.0, 0.01), Vec3::NEG_Z * 2.0, Quat::from_rotation_y(PI / 4.0), mirror);
+        }
+        let pixels = harness.render(&scene, &exact(1), SIZE, 512);
+        let at = |i: usize| ((i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0) * edge;
+        let (mut light, mut moment) = (0.0, 0.0);
+        for (i, pixel) in pixels.iter().enumerate() {
+            let (x, y) = (at(i % SIZE as usize), at(i / SIZE as usize));
+            light += pixel.element_mean();
+            moment += pixel.element_mean() * (x * x + y * y);
+        }
+        (light, moment / light)
+    };
+    let lens = DepthOfField { enabled: true, focus_distance: 4.0, lens_width: 0.4 };
+    for in_mirror in [false, true] {
+        for distance in [2.4, 4.0, 8.0] {
+            let (sharp_light, sharp) = picture(distance, in_mirror, DepthOfField::default());
+            let (light, blurred) = picture(distance, in_mirror, lens.clone());
+            let what = format!("a lamp at {distance}, in a mirror: {in_mirror}");
+            assert_close(light, sharp_light, 0.03, &what);
+            // Every point becomes a disc, whose variance is half of its radius squared.
+            let radius = (2.0 * (blurred - sharp)).max(0.0).sqrt();
+            let expected = 0.5 * lens.lens_width * (1.0 / distance - 1.0 / lens.focus_distance).abs();
+            assert!((radius - expected).abs() < 0.0015, "{what}: got a radius of {radius}, expected {expected}");
+        }
+    }
+}

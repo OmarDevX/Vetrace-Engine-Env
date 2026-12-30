@@ -75,6 +75,9 @@ pub struct PostProcessing {
 
     /// Glow around bright things.
     pub bloom: Bloom,
+    /// Blur in front of and behind what the camera focuses on. Only the reference mode of
+    /// ray tracing has it so far.
+    pub depth_of_field: DepthOfField,
 
     /// Set by the project, so only the resource has it.
     #[serde(skip)]
@@ -93,6 +96,7 @@ impl Default for PostProcessing {
             tone_mapper: ToneMapper::default(),
             gamma: 2.2,
             bloom: Bloom::default(),
+            depth_of_field: DepthOfField::default(),
             gi_mode: GlobalIlluminationMode::default(),
         }
     }
