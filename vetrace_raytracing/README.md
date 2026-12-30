@@ -304,11 +304,11 @@ sky cubemaps, fog, exposure, and tone mapping.
 - **Fog** (`VolumetricFog`) is lit in the engine's `FogVolume`, a grid of cells in front of
   the camera. Each cell gets shadow rays to the directional lights, to one lamp and one
   glowing surface picked at random, and a ray that looks for light from the surroundings.
-  It keeps most of its light from frame to frame, except in reference mode, which averages
-  the pictures instead. Cells that have just come into view look four times. Light from
-  glowing surfaces and the surroundings is shared with the cells beside, which hides noise,
-  while that of lamps and the sun keeps its shape. The time all that takes doesn't depend
-  on the size of the picture.
+  It keeps most of its light from frame to frame, and cells that have just come into view
+  look four times. Light from glowing surfaces and the surroundings is shared with the
+  cells beside, which hides noise, while that of lamps and the sun keeps its shape.
+  Reference mode does none of that and averages the pictures instead. The time all that
+  takes doesn't depend on the size of the picture.
 - **Baked lighting, reflection probes, and ambient occlusion** are not used,
   because the path tracer computes those effects.
 

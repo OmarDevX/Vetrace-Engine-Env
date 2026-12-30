@@ -45,9 +45,11 @@ const FOG_ENOUGH_LOOKS: f32 = 16.0;
 
 // Neighbours share their soft light, so that what one of them found by chance is no spot.
 // They reach further while they have not looked often enough. Sharp shadows stay sharp.
+// Pictures that are averaged, without anything kept, lose their noise by that.
 fn fog_light_in(cell: vec3<u32>) -> vec3<f32> {
     let light = textureLoad(fog_source, cell, 0);
     if (textureDimensions(fog_soft_source).x == 1u) { return light.rgb; }
+    if (fog.previous_position.w <= 0.0) { return light.rgb + textureLoad(fog_soft_source, cell, 0).rgb; }
     let reach = 1.0 + clamp(1.0 - light.a / FOG_ENOUGH_LOOKS, 0.0, 1.0);
     var soft = vec4<f32>(0.0);
     for (var i = 0; i < 9; i++) {
