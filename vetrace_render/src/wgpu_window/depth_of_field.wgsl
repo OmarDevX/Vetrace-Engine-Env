@@ -6,7 +6,7 @@
 // The largest radius of a disc, as a part of the picture's height.
 const LARGEST: f32 = 0.05;
 // Each ring has 8 samples more than the one inside it.
-const RINGS: u32 = 3u;
+const RINGS: u32 = 5u;
 
 fn half_height() -> f32 { return max(floor(post.screen_time.y * 0.5), 1.0); }
 fn largest_radius() -> f32 { return LARGEST * half_height(); }
