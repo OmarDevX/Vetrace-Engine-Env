@@ -62,6 +62,8 @@ pub(super) fn extract_effects(engine: &Engine, post_processing: &PostProcessing,
     effects.sort_by_key(|pass| pass.order);
     let lens = &post_processing.depth_of_field;
     if lens.enabled && lens.lens_width > 0.0 { effects.push(depth_of_field_pass(lens, camera)); }
+    let motion = &post_processing.motion_blur;
+    if motion.enabled && motion.shutter_time > 0.0 { effects.push(motion_blur_pass(motion.shutter_time, camera)); }
     if post_processing.bloom.enabled { effects.push(bloom_pass(&post_processing.bloom)); }
     effects
 }

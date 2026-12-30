@@ -59,6 +59,7 @@ impl WgpuRenderer {
         ensure(second, after_tone_mapping > 1, "vetrace second screen picture", self.core.surface_view_format);
         let has = |id: &str| effects.iter().any(|pass| pass.pass_id == id);
         self.ensure_depth_of_field_targets(has(crate::resources::DEPTH_OF_FIELD_PASS_ID));
+        self.ensure_motion_blur_targets(has(crate::resources::MOTION_BLUR_PASS_ID));
         self.ensure_bloom_targets(has(crate::resources::BLOOM_PASS_ID));
     }
 
@@ -82,7 +83,6 @@ impl WgpuRenderer {
     pub(super) fn release_ssr_history_if_unused(&mut self) {
         self.post_process.ssr_history = None;
         self.post_process.ssr_history_valid = false;
-        self.post_process.previous_post_process_view_proj = Mat4::IDENTITY;
     }
 
     fn picture(&self, picture: Picture) -> Option<&GpuTextureResource> {
@@ -123,16 +123,18 @@ impl WgpuRenderer {
             let pipeline_key = self.ensure_custom_post_process_pipeline(pass, assets, format);
             let pipeline = &self.post_process.custom_post_process_pipelines[&pipeline_key];
 
-            let uniform = custom_post_process_uniform_for_pass(
+            let mut uniform = custom_post_process_uniform_for_pass(
                 pass,
                 frame,
                 pass_index,
                 self.core.config.width,
                 self.core.config.height,
-                self.post_process.previous_post_process_view_proj,
+                self.previous_view_proj(),
                 history_valid_at_frame_start,
                 self.post_process.surface_buffer_valid,
             );
+            let blurs_motion = pass.pass_id == crate::resources::MOTION_BLUR_PASS_ID;
+            if blurs_motion { uniform.params[0][3] = self.seconds_since_previous_view(frame); }
             let uniform_buffer = &self.post_process.custom_post_process_uniform_buffers[pass_index];
             self.core.queue.write_buffer(uniform_buffer, 0, bytemuck::bytes_of(&uniform));
 
@@ -148,6 +150,10 @@ impl WgpuRenderer {
                 crate::resources::DEPTH_OF_FIELD_PASS_ID => {
                     let Some([behind, in_front]) = self.blur_out_of_focus(encoder, light, uniform_buffer) else { return; };
                     (history, surface) = (Some(behind), Some(in_front));
+                }
+                _ if blurs_motion => {
+                    let Some([motion, longest]) = self.find_motion(encoder, uniform_buffer) else { return; };
+                    (history, surface) = (Some(motion), Some(longest));
                 }
                 crate::resources::BLOOM_PASS_ID => history = self.spread_glow(encoder, light, uniform_buffer),
                 _ => {}
@@ -169,11 +175,7 @@ impl WgpuRenderer {
             }
             input = output;
         }
-        self.post_process.previous_post_process_view_proj = camera_matrix_for_surface(
-            frame,
-            self.core.config.width,
-            self.core.config.height,
-        );
+        self.remember_view(frame);
     }
 
     pub(super) fn ensure_custom_post_process_uniform_buffers(&mut self, count: usize) {

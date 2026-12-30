@@ -84,6 +84,7 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         let view_proj = camera_matrix_for_surface(frame, self.core.config.width, self.core.config.height);
+        let moved = self.moved_draws(&pending_draws, scene_frame);
         let PreparedSceneDraws { opaque_draws, mut transparent_draws, mut overlay_draws, outline_draws } =
             self.prepare_scene_draws_for_frame(frame, assets, view_proj, pending_draws, &shadow_info, scene_frame, scene_extension);
         #[cfg(feature = "profiler")]
@@ -112,6 +113,8 @@ impl WgpuRenderer {
         } else {
             self.post_process.surface_buffer_valid = false;
         }
+
+        self.draw_object_motion(&mut encoder, &moved);
 
         self.evict_frame_caches(scene_frame, assets);
 

@@ -71,6 +71,7 @@ pub struct CustomPostProcessStack {
 }
 
 pub(crate) const BLOOM_PASS_ID: &str = "vetrace_bloom";
+pub(crate) const MOTION_BLUR_PASS_ID: &str = "vetrace_motion_blur";
 pub(crate) const DEPTH_OF_FIELD_PASS_ID: &str = "vetrace_depth_of_field";
 
 /// Stable pass identifier used by the built-in screen-space reflection layer.

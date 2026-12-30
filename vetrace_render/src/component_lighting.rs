@@ -50,6 +50,22 @@ impl Default for DepthOfField {
     }
 }
 
+/// Streaks behind what moves, as on film.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MotionBlur {
+    pub enabled: bool,
+    /// How long the camera's shutter is open for a picture, in seconds. Longer makes
+    /// longer streaks. Films have 1/48.
+    pub shutter_time: f32,
+}
+
+impl Default for MotionBlur {
+    fn default() -> Self {
+        Self { enabled: false, shutter_time: 0.01 }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VolumetricFog {
     pub enabled: bool,

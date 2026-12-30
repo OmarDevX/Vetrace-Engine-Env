@@ -116,6 +116,8 @@ mod custom_post_process_pipeline;
 use custom_post_process_pipeline::*;
 #[path = "bloom.rs"]
 pub(super) mod bloom;
+#[path = "motion_blur.rs"]
+pub(super) mod motion_blur;
 #[path = "depth_of_field.rs"]
 pub(super) mod depth_of_field;
 #[path = "exposure_meter.rs"]
@@ -357,6 +359,8 @@ mod active_inline_shader_validation_tests {
             ("tone mapping", TONE_MAP_PASS_WGSL),
             ("bloom", bloom::BLOOM_WGSL),
             ("depth of field", depth_of_field::DEPTH_OF_FIELD_WGSL),
+            ("motion blur", motion_blur::MOTION_BLUR_WGSL),
+            ("object motion", motion_blur::OBJECT_MOTION_WGSL),
             ("post-process copy", DEFAULT_CUSTOM_POST_PROCESS_WGSL),
             ("outline mask", OUTLINE_MASK_FRAGMENT_WGSL),
             ("outline overlay", OUTLINE_FRAGMENT_WGSL),

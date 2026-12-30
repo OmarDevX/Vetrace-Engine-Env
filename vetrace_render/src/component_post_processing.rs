@@ -77,6 +77,8 @@ pub struct PostProcessing {
     pub bloom: Bloom,
     /// Blur in front of and behind what the camera focuses on.
     pub depth_of_field: DepthOfField,
+    /// Streaks behind what moves, and when the camera does.
+    pub motion_blur: MotionBlur,
 
     /// Set by the project, so only the resource has it.
     #[serde(skip)]
@@ -96,6 +98,7 @@ impl Default for PostProcessing {
             gamma: 2.2,
             bloom: Bloom::default(),
             depth_of_field: DepthOfField::default(),
+            motion_blur: MotionBlur::default(),
             gi_mode: GlobalIlluminationMode::default(),
         }
     }

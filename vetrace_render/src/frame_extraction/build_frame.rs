@@ -121,10 +121,11 @@ mod effect_tests {
         assert!(names(&engine).is_empty());
         PostProcessing::change(&mut engine, |post| {
             post.bloom.enabled = true;
+            post.motion_blur.enabled = true;
             post.depth_of_field.enabled = true;
         });
         engine.insert_resource(ScreenSpaceReflections { enabled: true, ..Default::default() });
-        assert_eq!(names(&engine), ["vetrace_screen_space_reflections", "vetrace_depth_of_field", "vetrace_bloom"]);
+        assert_eq!(names(&engine), ["vetrace_screen_space_reflections", "vetrace_depth_of_field", "vetrace_motion_blur", "vetrace_bloom"]);
     }
 }
 

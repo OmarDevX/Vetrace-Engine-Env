@@ -36,8 +36,8 @@ Auto exposure can't add light. Shade that is black without it needs some: from t
 ## The order of things
 
 The scene is drawn as light, which can be any amount brighter than white. Reflections
-(`ssr`), ink outlines, depth of field and bloom work on that, in this order. Then the tone mapper turns it into the
-colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
+(`ssr`), ink outlines, depth of field, motion blur and bloom work on that, in this order.
+Then the tone mapper turns it into the colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
 come after that and see the same colours as the player, and FXAA is last.
 
 The shader of a `CustomShaderMaterial` returns light too, and what it returns is tone
@@ -65,6 +65,23 @@ mode looks through a real lens, which also gets mirrors and glass right: what th
 blurred by how far away it is. Everywhere else, the finished picture is blurred just as
 much, but mirrors and glass like the surface itself, and see-through things like what is
 behind them. Discs are at most a tenth of the picture's height wide.
+
+## Motion blur
+
+**Motion Blur** draws streaks along the way that things go while the shutter of the camera
+is open. They come from the camera's own motion and from that of every object, so a
+character that the camera follows stays sharp while the world streaks past.
+
+| | |
+| --- | --- |
+| `enabled` | Off is sharp however fast things are |
+| `shutter_time` | How long the shutter is open, in seconds. Longer makes longer streaks. It starts at 0.01; films have about 0.02 |
+
+It works in the normal renderer and with ray tracing. An object moves as a whole: the
+swing of a character's arms, particles, and what moves in a mirror or behind glass leave no
+streaks of their own. Streaks are at most a twentieth of the picture's height long, and a
+jump of the camera to another place makes none. Games that don't run in the player have to
+keep `RenderSettings::time_seconds`, as custom shaders need too.
 
 ## Lua
 

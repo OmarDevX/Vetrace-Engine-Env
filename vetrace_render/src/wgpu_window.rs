@@ -167,6 +167,7 @@ struct PostProcessRendererState {
     /// The scene's light, and a second picture for effects that need the first as input.
     light_pictures: [Option<GpuTextureResource>; 2],
     depth_of_field: Option<implementation::depth_of_field::DepthOfFieldTargets>,
+    motion_blur: Option<implementation::motion_blur::MotionBlurTargets>,
     bloom: Option<implementation::bloom::BloomTargets>,
     /// The same for what is left to do after tone mapping.
     screen_pictures: [Option<GpuTextureResource>; 2],
@@ -174,7 +175,7 @@ struct PostProcessRendererState {
     ssr_history_valid: bool,
     surface_buffer: Option<GpuTextureResource>,
     surface_buffer_valid: bool,
-    previous_post_process_view_proj: Mat4,
+    previous_view: Option<implementation::motion_blur::PreviousView>,
     custom_post_process_pipelines: HashMap<String, wgpu::RenderPipeline>,
 }
 
