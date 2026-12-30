@@ -6,7 +6,7 @@
 // The largest radius of a disc, as a part of the picture's height.
 const LARGEST: f32 = 0.05;
 // Each ring has 8 samples more than the one inside it.
-const RINGS: u32 = 3u;
+const RINGS: u32 = 5u;
 
 fn half_height() -> f32 { return max(floor(post.screen_time.y * 0.5), 1.0); }
 fn largest_radius() -> f32 { return LARGEST * half_height(); }
@@ -123,7 +123,7 @@ fn fs_far(input: VsOut) -> @location(0) vec4<f32> {
             let found = gathered(here, offset, reach);
             let radius = min(found.a, reach);
             // A disc spreads its light over its area.
-            let share = reach * reach / max(radius * radius, 1.0) * clamp(radius - length(offset) + 1.0, 0.0, 1.0);
+            let share = reach * reach / max(radius * radius, 1.0) * clamp(radius - length(offset) + 0.5, 0.0, 1.0);
             sum += vec4<f32>(found.rgb, 1.0) * select(share, clamp(found.a + 1.0, 0.0, 1.0), hidden);
         }
     }
@@ -144,7 +144,7 @@ fn fs_near(input: VsOut) -> @location(0) vec4<f32> {
             let found = gathered(here, offset, reach);
             let radius = max(-found.a, 0.0);
             let share = reach * reach / max(radius * radius, 1.0);
-            sum += vec4<f32>(found.rgb, 1.0) * share * clamp(radius - length(offset) + 1.0, 0.0, 1.0) * step(0.25, radius);
+            sum += vec4<f32>(found.rgb, 1.0) * share * clamp(radius - length(offset) + 0.5, 0.0, 1.0) * step(0.25, radius);
         }
     }
     sum /= f32(1u + 4u * RINGS * (RINGS + 1u));
