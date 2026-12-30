@@ -29,11 +29,12 @@ fn fs_motion(input: VsOut) -> @location(0) vec4<f32> {
     let before = post.previous_view_proj * vec4<f32>(world.xyz / world.w, 1.0);
     var way = select(vec2<f32>(0.0), place - before.xy / before.w, before.w > 0.0);
     let distance = distance_at(at);
-    // Ray tracing's edges are not exactly where the same triangles have theirs.
+    // What shows through holes in the object doesn't go with it. And ray tracing's edges are
+    // not exactly where the same triangles have theirs.
     var beside = array<vec2<i32>, 5>(vec2<i32>(0), vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1));
     for (var i = 0; i < 5; i++) {
         let own = load(history_color, at + beside[i]);
-        if (own.a > 0.5 && abs(distance_at(at + beside[i]) - distance) < 0.05 * distance) { way = own.xy; break; }
+        if (own.a > 0.5 && abs(own.z - distance) < 0.05 * distance) { way = own.xy; break; }
     }
     if (post.p0.w <= 0.0) { return vec4<f32>(0.0, 0.0, distance, 0.0); }
     let half_way = way * vec2<f32>(0.5, -0.5) * post.screen_time.xy * 0.5 * post.p0.x / post.p0.w;

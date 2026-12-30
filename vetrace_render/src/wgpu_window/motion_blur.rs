@@ -2,7 +2,8 @@ use super::*;
 
 pub(super) const MOTION_BLUR_WGSL: &str = concat!(include_str!("post_process.wgsl"), include_str!("motion_blur.wgsl"));
 
-/// Draws how far each point of an object went on screen since the previous frame.
+/// Draws how far each point of an object went on screen since the previous frame, and how
+/// far away it is.
 pub(super) const OBJECT_MOTION_WGSL: &str = r#"
 struct Camera { view_proj: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -39,7 +40,7 @@ fn vs_main(input: VsIn) -> VsOut {
 @fragment
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let way = input.now.xy / input.now.w - input.before.xy / max(input.before.w, 0.0001);
-    return vec4<f32>(way, 0.0, 1.0);
+    return vec4<f32>(way, input.now.w, 1.0);
 }
 "#;
 
