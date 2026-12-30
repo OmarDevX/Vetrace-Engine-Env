@@ -89,8 +89,14 @@ impl FogVolume {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
         };
         let look_layout = layout("vetrace fog", &[entry(6, stage, uniform), sampled(7, stage), entry(8, stage, sampler)]);
-        let light_layout =
-            layout("vetrace fog light", &[entry(6, stage, uniform), entry(8, stage, sampler), sampled(9, stage), entry(10, stage, target)]);
+        let light_layout = layout("vetrace fog light", &[
+            entry(6, stage, uniform),
+            entry(8, stage, sampler),
+            sampled(9, stage),
+            entry(10, stage, target),
+            sampled(11, stage),
+            entry(12, stage, target),
+        ]);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vetrace fog uniform"),
             size: size_of::<GpuFog>() as u64,
@@ -182,17 +188,23 @@ impl FogVolume {
 
     fn make_cells(&self, device: &wgpu::Device) -> FogCells {
         let light = [(); 2].map(|_| fog_cells(device, CELLS));
+        // Fog that glows by itself is not looked at for soft light.
+        let soft = [(); 2].map(|_| fog_cells(device, if self.glows { [1; 3] } else { CELLS }));
         let gathered = fog_cells(device, CELLS);
-        let group = |source: &wgpu::TextureView, target: &wgpu::TextureView| {
-            let [uniform, _, sampler] = fog_bindings(&self.uniform, source, &self.sampler);
+        // Reads the light of the frame `from`, and writes that of the other one or `target`.
+        let group = |from: usize, target: Option<&wgpu::TextureView>| {
+            let [uniform, _, sampler] = fog_bindings(&self.uniform, &light[from], &self.sampler);
+            let view = |binding, view| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) };
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("vetrace fog light"),
                 layout: &self.light_layout,
                 entries: &[
                     uniform,
                     sampler,
-                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(source) },
-                    wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(target) },
+                    view(9, &light[from]),
+                    view(10, target.unwrap_or(&light[1 - from])),
+                    view(11, &soft[from]),
+                    view(12, &soft[1 - from]),
                 ],
             })
         };
@@ -202,8 +214,8 @@ impl FogVolume {
         });
         FogCells {
             look_group: look_group(device, &self.look_layout, &self.uniform, &gathered, &self.sampler),
-            light_groups: [group(&light[1], &light[0]), group(&light[0], &light[1])],
-            gather_groups: [group(&light[0], &gathered), group(&light[1], &gathered)],
+            light_groups: [group(1, None), group(0, None)],
+            gather_groups: [group(0, Some(&gathered)), group(1, Some(&gathered))],
             gather: fog_pipeline(device, &module, &[None, None, Some(&self.light_layout)], "gather_fog"),
             gathered,
         }
