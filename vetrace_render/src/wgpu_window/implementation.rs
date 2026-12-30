@@ -114,6 +114,12 @@ use custom_post_process_runtime::*;
 mod custom_post_process_pipeline;
 #[allow(unused_imports)]
 use custom_post_process_pipeline::*;
+#[path = "bloom.rs"]
+pub(super) mod bloom;
+#[path = "motion_blur.rs"]
+pub(super) mod motion_blur;
+#[path = "depth_of_field.rs"]
+pub(super) mod depth_of_field;
 #[path = "exposure_meter.rs"]
 pub(super) mod exposure_meter;
 #[path = "pipeline_reload.rs"]
@@ -350,15 +356,21 @@ mod active_inline_shader_validation_tests {
             ("sky", SKY_WGSL),
             ("reflection prefilter", REFLECTION_PREFILTER_WGSL),
             ("FXAA", FXAA_WGSL),
+            ("tone mapping", TONE_MAP_PASS_WGSL),
+            ("bloom", bloom::BLOOM_WGSL),
+            ("depth of field", depth_of_field::DEPTH_OF_FIELD_WGSL),
+            ("motion blur", motion_blur::MOTION_BLUR_WGSL),
+            ("object motion", motion_blur::OBJECT_MOTION_WGSL),
             ("post-process copy", DEFAULT_CUSTOM_POST_PROCESS_WGSL),
             ("outline mask", OUTLINE_MASK_FRAGMENT_WGSL),
             ("outline overlay", OUTLINE_FRAGMENT_WGSL),
             ("screen overlay", OVERLAY_WGSL),
             ("surface buffer", SURFACE_BUFFER_WGSL),
-            ("screen-space reflections", include_str!("screen_space_reflections.wgsl")),
-            ("screen-space outlines", include_str!("screen_space_outlines.wgsl")),
+            ("screen-space reflections", concat!(include_str!("post_process.wgsl"), include_str!("screen_space_reflections.wgsl"))),
+            ("screen-space outlines", concat!(include_str!("post_process.wgsl"), include_str!("screen_space_outlines.wgsl"))),
         ] {
             validate_shader(label, source);
         }
+        validate_shader("screen_color in a custom shader", &[include_str!("../../examples/raymarched_cloud.wgsl"), SCREEN_COLOR_WGSL].concat());
     }
 }

@@ -110,6 +110,8 @@ impl RenderExtension for PathTracerExtension {
         self.settings.enabled && self.tracer.is_some()
     }
 
+    fn has_lens(&self) -> bool { self.settings.mode == RaytracingMode::Reference }
+
     fn draws_object(&self, object: &RenderObject) -> bool {
         !crate::scene::drawn_on_top(object, self.settings.mode)
     }

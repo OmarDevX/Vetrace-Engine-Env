@@ -55,14 +55,13 @@ impl GpuRenderTextureTarget {
         label: &str,
         width: u32,
         height: u32,
-        format: wgpu::TextureFormat,
     ) -> Self {
         let color = GpuTextureResource::new_render_target(
             device,
             &format!("vetrace render texture color: {label}"),
             width,
             height,
-            format,
+            LIGHT_FORMAT,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let depth = DepthTarget::new(device, width, height);
@@ -90,11 +89,10 @@ pub(super) struct AmbientOcclusionTarget {
     pub(super) blurred: GpuTextureResource,
     pub(super) width: u32,
     pub(super) height: u32,
-    pub(super) surface_format: wgpu::TextureFormat,
 }
 
 impl AmbientOcclusionTarget {
-    pub(super) fn new(device: &wgpu::Device, width: u32, height: u32, surface_format: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
         let width = width.max(1);
         let height = height.max(1);
         Self {
@@ -103,7 +101,7 @@ impl AmbientOcclusionTarget {
                 "vetrace SSAO scene color",
                 width,
                 height,
-                surface_format,
+                LIGHT_FORMAT,
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             ),
             raw: GpuTextureResource::new_render_target(
@@ -124,7 +122,6 @@ impl AmbientOcclusionTarget {
             ),
             width,
             height,
-            surface_format,
         }
     }
 }

@@ -71,8 +71,7 @@ impl WgpuRenderer {
         let layouts = create_initial_layouts(&device);
         let gpu_assets = create_initial_gpu_assets(&device, &queue);
         let environment_assets = create_initial_environment_resources(&device, &queue, &layouts.environment_layout);
-        let surface_info = GpuSurfaceConfig { format: surface_view_format };
-        let pipelines = create_initial_pipelines(&device, surface_info, &layouts);
+        let pipelines = create_initial_pipelines(&device, GpuSurfaceConfig { format: surface_view_format }, &layouts);
         #[cfg(feature = "render_2d")]
         let canvas_2d = Canvas2DRendererState::new(&device, surface_view_format);
 
@@ -132,8 +131,6 @@ impl WgpuRenderer {
                 ssao_pipeline: pipelines.ssao_pipeline,
                 ssao_blur_pipeline: pipelines.ssao_blur_pipeline,
                 ssao_composite_pipeline: pipelines.ssao_composite_pipeline,
-                fxaa_pipeline: pipelines.fxaa_pipeline,
-                post_process_copy_pipeline: pipelines.post_process_copy_pipeline,
                 exposure_meter: None,
                 ssao_layout: layouts.ssao_layout,
                 ssao_blur_layout: layouts.ssao_blur_layout,
@@ -141,15 +138,17 @@ impl WgpuRenderer {
                 custom_post_process_layout: layouts.custom_post_process_layout,
                 ao_target: None,
                 ssao_uniform_buffer: gpu_assets.ssao_uniform_buffer,
-                custom_post_process_uniform_buffer: gpu_assets.custom_post_process_uniform_buffer,
                 custom_post_process_uniform_buffers: Vec::new(),
-                post_process_target_a: None,
-                post_process_target_b: None,
+                light_pictures: [None, None],
+                depth_of_field: None,
+                motion_blur: None,
+                bloom: None,
+                screen_pictures: [None, None],
                 ssr_history: None,
                 ssr_history_valid: false,
                 surface_buffer: None,
                 surface_buffer_valid: false,
-                previous_post_process_view_proj: Mat4::IDENTITY,
+                previous_view: None,
                 custom_post_process_pipelines: HashMap::new(),
             },
             scene: SceneGpuState {
@@ -182,11 +181,6 @@ impl WgpuRenderer {
                 transparent_double_sided_pipeline: pipelines.transparent_double_sided_pipeline,
                 soft_pipelines: pipelines.soft_pipelines,
                 sky_pipeline: pipelines.sky_pipeline,
-                capture_default_pipeline: pipelines.capture_default_pipeline,
-                capture_default_double_sided_pipeline: pipelines.capture_default_double_sided_pipeline,
-                capture_transparent_pipeline: pipelines.capture_transparent_pipeline,
-                capture_transparent_double_sided_pipeline: pipelines.capture_transparent_double_sided_pipeline,
-                capture_sky_pipeline: pipelines.capture_sky_pipeline,
                 outline_mask_pipeline: pipelines.outline_mask_pipeline,
                 outline_overlay_pipeline: pipelines.outline_overlay_pipeline,
                 surface_buffer_pipelines: pipelines.surface_buffer_pipelines,

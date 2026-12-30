@@ -1,4 +1,6 @@
-// The materials of the booth "Own shaders". This is the start of Vetrace's uniform.
+// The materials of the booth "Own shaders". What a shader returns is light that is tone
+// mapped later; `screen_color` gives the light that shows as a color.
+// This is the start of Vetrace's uniform.
 struct Material {
     params: array<vec4<f32>, 4>,
     color_a: vec4<f32>,
@@ -52,14 +54,14 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
         let warp = vec3<f32>(layers(p * 2.0 + time * 0.12), layers(p * 2.0 + 7.0), layers(p * 2.0 - time * 0.1));
         let crack = 1.0 - abs(layers(p * 2.6 + warp * 1.6) * 2.0 - 1.0);
         let heat = smoothstep(0.72, 0.98, crack);
-        return vec4<f32>(material.color_b.rgb * sunlight(n) + material.color_a.rgb * heat * 5.0, 1.0);
+        return vec4<f32>(screen_color(material.color_b.rgb * sunlight(n) + material.color_a.rgb * heat * 5.0), 1.0);
     }
     if (kind == 1u) {
         // A hologram: lines that rise, brighter towards the top and bottom.
         let line = 0.5 + 0.5 * sin(p.y * 70.0 - time * 5.0);
         let rim = 1.0 - abs(n.z);
         let flicker = 0.9 + 0.1 * sin(time * 23.0);
-        return vec4<f32>(mix(material.color_b.rgb, material.color_a.rgb, line) * (0.7 + 1.6 * rim) * flicker, 0.2 + 0.35 * line + 0.4 * rim);
+        return vec4<f32>(screen_color(mix(material.color_b.rgb, material.color_a.rgb, line) * (0.7 + 1.6 * rim) * flicker), 0.2 + 0.35 * line + 0.4 * rim);
     }
     if (kind == 2u) {
         // Polished marble.
@@ -69,5 +71,5 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     // Water, seen from above.
     let wave = layers(vec3<f32>(p.x * 1.6 + time * 0.25, time * 0.35, p.z * 1.6 - time * 0.2));
     let shine = pow(1.0 - abs(wave * 2.0 - 1.0), 9.0);
-    return vec4<f32>(mix(material.color_b.rgb, material.color_a.rgb, wave * 0.55) + shine * 0.7, 1.0);
+    return vec4<f32>(screen_color(mix(material.color_b.rgb, material.color_a.rgb, wave * 0.55) + shine * 0.7), 1.0);
 }

@@ -85,7 +85,7 @@ impl WgpuRenderer {
         // overwrite it. This is robust regardless of tiny far-plane/depth
         // precision differences and guarantees the baked map contains objects.
         if self.environment.capture_sky_enabled {
-            pass.set_pipeline(&self.pipelines.capture_sky_pipeline);
+            pass.set_pipeline(&self.pipelines.sky_pipeline);
             pass.set_bind_group(0, &target.camera_bind_groups[face as usize], &[]);
             pass.set_bind_group(1, &self.environment.capture_environment_bind_group, &[]);
             pass.draw(0..3, 0..1);
@@ -124,13 +124,13 @@ impl WgpuRenderer {
     ) {
         let pipeline = match &draw.pipeline {
             PipelineKind::Default => {
-                if transparent { &self.pipelines.capture_transparent_pipeline } else { &self.pipelines.capture_default_pipeline }
+                if transparent { &self.pipelines.transparent_pipeline } else { &self.pipelines.default_pipeline }
             }
             PipelineKind::DefaultDoubleSided => {
-                if transparent { &self.pipelines.capture_transparent_double_sided_pipeline } else { &self.pipelines.capture_default_double_sided_pipeline }
+                if transparent { &self.pipelines.transparent_double_sided_pipeline } else { &self.pipelines.default_double_sided_pipeline }
             }
-            PipelineKind::Transparent | PipelineKind::Additive => &self.pipelines.capture_transparent_pipeline,
-            PipelineKind::TransparentDoubleSided | PipelineKind::Soft | PipelineKind::AdditiveDoubleSided => &self.pipelines.capture_transparent_double_sided_pipeline,
+            PipelineKind::Transparent | PipelineKind::Additive => &self.pipelines.transparent_pipeline,
+            PipelineKind::TransparentDoubleSided | PipelineKind::Soft | PipelineKind::AdditiveDoubleSided => &self.pipelines.transparent_double_sided_pipeline,
             PipelineKind::Custom { key, .. } => {
                 let Some(pipeline) = self.pipelines.custom_capture_pipelines.get(key) else { return; };
                 pipeline

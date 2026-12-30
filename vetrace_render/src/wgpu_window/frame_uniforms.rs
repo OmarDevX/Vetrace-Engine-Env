@@ -48,11 +48,7 @@ pub(super) fn material_uniform_from_material(material: &Material, custom: Option
     uniform.set_lighting(direction, color, intensity, ambient);
     set_scene_lights_on_uniform(&mut uniform, frame, ambient);
     set_fog_on_uniform(&mut uniform, frame);
-    uniform.set_post_process(
-        frame.post_processing.exposure,
-        frame.post_processing.gamma,
-        frame.post_processing.tone_mapper.shader_value(),
-    );
+    uniform.set_exposure(frame.post_processing.exposure);
     if custom.is_none() {
         let s = &frame.settings;
         uniform.set_toon(s.toon_shading, s.toon_bands, s.toon_softness, s.toon_rim, s.toon_shadow_tint);
@@ -176,6 +172,11 @@ pub(super) fn clear_color_for_frame(frame: &RenderFrame) -> [f32; 4] {
         color = color.lerp(fog.color.clamp(Vec3::ZERO, Vec3::ONE), fog_amount.clamp(0.0, 0.85));
     }
     [color.x, color.y, color.z, frame.settings.clear_color[3]]
+}
+
+/// Backgrounds are meant as colours on screen, but are drawn where tone mapping follows.
+pub(super) fn light_for_background(frame: &RenderFrame, color: [f32; 4]) -> [f32; 4] {
+    frame.post_processing.light_for(Vec3::from_slice(&color)).extend(color[3]).to_array()
 }
 
 pub(super) fn camera_matrix(camera: &Camera, width: u32, height: u32) -> Mat4 {

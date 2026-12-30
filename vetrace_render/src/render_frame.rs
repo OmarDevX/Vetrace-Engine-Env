@@ -28,6 +28,9 @@ pub struct RenderFrame {
     pub reflection_layer_signatures: [u64; 32],
     pub fog: Option<VolumetricFog>,
     pub post_processing: PostProcessing,
+    /// The engine's own full-screen passes, which work on light, before tone mapping.
+    pub effects: Vec<CustomPostProcessPass>,
+    /// The game's, which work on the colours of the screen, after it.
     pub custom_post_process_passes: Vec<CustomPostProcessPass>,
     pub egui_overlay: Option<EguiOverlayPanel>,
     pub egui_input: Option<EguiOverlayInputSnapshot>,

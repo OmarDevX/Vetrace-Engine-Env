@@ -1516,7 +1516,10 @@ fn dlss_input(harness: &mut Harness, scene: &Scene, view: DlssView, size: u32) -
         mapped_at_creation: false,
     });
     let mut encoder = harness.device.create_command_encoder(&Default::default());
-    harness.tracer.resolve(&mut encoder, &build_render_frame(&scene.engine), &target);
+    // Else the values would be changed to show as they are after tone mapping.
+    let mut frame = build_render_frame(&scene.engine);
+    frame.post_processing.tone_mapper = ToneMapper::Off;
+    harness.tracer.resolve(&mut encoder, &frame, &target);
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 16), rows_per_image: None };
     encoder.copy_texture_to_buffer(color.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, color.size());
     harness.queue.submit([encoder.finish()]);

@@ -131,10 +131,7 @@ impl WgpuRenderer {
         if let Some((_, texture)) = &self.scene.baked_lightmap_texture {
             memory.textures_bytes = memory.textures_bytes.saturating_add(gpu_texture_resource_bytes(texture));
         }
-        if let Some(texture) = &self.post_process.post_process_target_a {
-            memory.textures_bytes = memory.textures_bytes.saturating_add(gpu_texture_resource_bytes(texture));
-        }
-        if let Some(texture) = &self.post_process.post_process_target_b {
+        for texture in self.post_process.light_pictures.iter().chain(&self.post_process.screen_pictures).flatten() {
             memory.textures_bytes = memory.textures_bytes.saturating_add(gpu_texture_resource_bytes(texture));
         }
         if let Some(texture) = &self.post_process.ssr_history {
@@ -154,7 +151,7 @@ impl WgpuRenderer {
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add((self.shadows.shadow_camera_buffers.len() as u64).saturating_mul(std::mem::size_of::<CameraUniform>() as u64));
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add(std::mem::size_of::<SsaoUniform>() as u64);
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add(
-            (self.post_process.custom_post_process_uniform_buffers.len() as u64 + 1)
+            (self.post_process.custom_post_process_uniform_buffers.len() as u64)
                 .saturating_mul(std::mem::size_of::<CustomPostProcessUniform>() as u64),
         );
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add((std::mem::size_of::<EnvironmentUniform>() * 2) as u64);

@@ -3,39 +3,11 @@
     return (1.0 - g2) / max(4.0 * PI * pow(denom, 1.5), 0.0001);
 }
 
-fn neutral_filmic(color: vec3<f32>) -> vec3<f32> {
-    let x = max(color - vec3<f32>(0.004), vec3<f32>(0.0));
-    return clamp((x * (6.2 * x + vec3<f32>(0.5))) / (x * (6.2 * x + vec3<f32>(1.7)) + vec3<f32>(0.06)), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn reinhard_tonemap(color: vec3<f32>) -> vec3<f32> {
-    return color / (vec3<f32>(1.0) + color);
-}
-
-fn apply_tonemap(color: vec3<f32>) -> vec3<f32> {
-    // Internal reflection capture views write linear HDR radiance into an
-    // RGBA16F cubemap. Display exposure/tone mapping is applied only when that
-    // cubemap is later sampled by the visible scene.
-    if (environment.params1.w >= 0.5) {
-        return max(color, vec3<f32>(0.0));
-    }
-    let exposure = max(vetrace_custom.post_process_params.x, 0.0001);
-    let gamma = clamp(vetrace_custom.post_process_params.y, 1.0, 3.0);
-    let mode = i32(clamp(vetrace_custom.post_process_params.z, 0.0, 3.0));
-    let exposed = max(color * exposure, vec3<f32>(0.0));
-    var mapped = exposed;
-    if (mode == 1) {
-        mapped = aces_filmic(exposed);
-    } else if (mode == 2) {
-        mapped = neutral_filmic(exposed);
-    } else if (mode == 3) {
-        mapped = reinhard_tonemap(exposed);
-    }
-    // The WGPU surface is sRGB, so hardware already performs the normal
-    // linear-to-sRGB conversion. Gamma 2.2 therefore means no extra shader
-    // correction; other values act as an artistic display adjustment.
-    let gamma_adjust = 2.2 / gamma;
-    return pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(gamma_adjust));
+// What goes into the picture: light with the exposure in it. Tone mapping comes last.
+fn exposed(light: vec3<f32>) -> vec3<f32> {
+    // Reflection probes keep light as it is, for the exposure of the frame that shows them.
+    let exposure = select(max(vetrace_custom.post_process_params.x, 0.0001), 1.0, environment.params1.w >= 0.5);
+    return clamp(light * exposure, vec3<f32>(0.0), vec3<f32>(60000.0));
 }
 
 fn apply_simple_volumetric_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
@@ -218,10 +190,10 @@ fn shade(input: FragmentInput) -> vec4<f32> {
         // instead of a misleading solid-black object.
         if (vetrace_custom.baked_gi_params.x >= 0.5) {
             let debug_irradiance = baked_lightmap_irradiance(input.lightmap_uv);
-            return vec4(apply_tonemap(debug_irradiance), 1.0);
+            return vec4(exposed(debug_irradiance), 1.0);
         }
         if (vetrace_custom.baked_gi_params.y >= 0.5) {
-            return vec4(apply_tonemap(baked_probe_irradiance(n)), 1.0);
+            return vec4(exposed(baked_probe_irradiance(n)), 1.0);
         }
         return vec4(vec3<f32>(0.015), 1.0);
     }
@@ -231,7 +203,7 @@ fn shade(input: FragmentInput) -> vec4<f32> {
         return vec4(vec3<f32>(fract(uv.x), fract(uv.y), 0.25 + checker * 0.5), 1.0);
     }
     if (baked_debug_mode >= 2.5) {
-        return vec4(apply_tonemap(baked_probe_irradiance(n)), 1.0);
+        return vec4(exposed(baked_probe_irradiance(n)), 1.0);
     }
 
     // The key light's realtime shadow, shared by its direct term and by the
@@ -362,7 +334,7 @@ fn shade(input: FragmentInput) -> vec4<f32> {
     if (environment.params1.w < 0.5) {
         color = apply_simple_volumetric_fog(lit_color, input.world_position);
     }
-    return vec4<f32>(apply_tonemap(color), output_alpha);
+    return vec4<f32>(exposed(color), output_alpha);
 }
 
 @fragment

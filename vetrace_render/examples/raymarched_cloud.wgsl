@@ -182,5 +182,5 @@ fn fs_main(input: FragmentInput) -> @location(0) vec4<f32> {
     // The render pipeline uses straight-alpha blending. Convert the accumulated
     // premultiplied radiance back to straight color before returning it.
     let straight_color = accumulated_color / max(alpha, 0.0001);
-    return vec4<f32>(clamp(straight_color, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
+    return vec4<f32>(screen_color(straight_color), alpha);
 }

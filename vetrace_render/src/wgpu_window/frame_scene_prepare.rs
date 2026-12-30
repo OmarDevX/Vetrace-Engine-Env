@@ -179,6 +179,7 @@ impl WgpuRenderer {
                             let mut mask_uniform = material_uniform_from_material(&mask_material, None, frame);
                             mask_uniform.set_shadow(Mat4::IDENTITY, false, self.shadows.shadow_target.size as f32, shadow_info.bias, 0.0);
                             let mut outline_uniform = material_uniform_from_material(&outline_material, None, frame);
+                            outline_uniform.color_a = frame.post_processing.light_for(outline.color).extend(1.0).to_array();
                             outline_uniform.set_shadow(Mat4::IDENTITY, false, self.shadows.shadow_target.size as f32, shadow_info.bias, 0.0);
                             mask_uniform.set_model(object_model_matrix(pending.object));
                             outline_uniform.set_model(object_model_matrix(pending.object));

@@ -74,6 +74,7 @@ impl ExposureMeter {
             device,
             &layout,
             include_str!("exposure_meter.wgsl"),
+            "fs_main",
             "vetrace exposure meter pipeline",
             format,
         );
@@ -127,9 +128,9 @@ impl ExposureMeter {
         self.adaptation.advance(seconds, post)
     }
 
-    /// Records the measurement of a finished picture, if a buffer is free. `area` is
-    /// `RenderSettings::visible_area`, and `background` the colour of what has none of
-    /// the scene in it.
+    /// Records the measurement of the scene's light, if a buffer is free. `area` is
+    /// `RenderSettings::visible_area`, and `background` what there is where nothing of
+    /// the scene is.
     pub fn measure(
         &mut self,
         device: &wgpu::Device,
@@ -141,7 +142,7 @@ impl ExposureMeter {
     ) {
         let Some(readback) = self.readbacks.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else { return; };
         let uniform = [
-            [CELLS.0 as f32, CELLS.1 as f32, f32::from_bits(post.tone_mapper.shader_value() as u32), post.gamma],
+            [CELLS.0 as f32, CELLS.1 as f32, 0.0, 0.0],
             background.unwrap_or([-1.0; 4]),
             area,
         ];

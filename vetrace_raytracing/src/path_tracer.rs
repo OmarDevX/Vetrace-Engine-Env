@@ -854,7 +854,7 @@ impl PathTracer {
         }
     }
 
-    /// Tone maps the current image into `target` and writes scene depth.
+    /// Writes the current image into `target`, as light times the exposure, and scene depth.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &RenderFrame, target: &TraceTarget) {
         let Some(bindings) = self.bindings.as_ref() else { return; };
         let post = &frame.post_processing;

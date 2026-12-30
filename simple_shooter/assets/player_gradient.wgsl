@@ -93,9 +93,9 @@ fn fs_main(input: MaterialFragmentInput) -> @location(0) vec4<f32> {
     let gradient = mix(vetrace_custom.color_a.rgb, vetrace_custom.color_b.rgb, t) * (0.35 + health01 * 0.65);
     if (vetrace_custom.baked_gi_extra.x >= 2.5) {
         let probe = baked_probe_irradiance(input.normal);
-        return vec4(probe / (vec3<f32>(1.0) + probe), 1.0);
+        return vec4(screen_color(probe / (vec3<f32>(1.0) + probe)), 1.0);
     }
     let lit = gradient * lambert_light(input.normal);
     let rim = pow(1.0 - abs(dot(normalize(input.normal), vec3<f32>(0.0, 0.0, 1.0))), 2.0) * 0.10;
-    return vec4<f32>(clamp(lit + gradient * rim, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    return vec4<f32>(screen_color(lit + gradient * rim), 1.0);
 }

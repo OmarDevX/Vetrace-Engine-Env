@@ -9,7 +9,7 @@ use crate::extension::{SceneContext, SceneGeometry};
 impl WgpuRenderer {
     pub(crate) fn device(&self) -> &wgpu::Device { &self.core.device }
     pub(crate) fn queue(&self) -> &wgpu::Queue { &self.core.queue }
-    pub(crate) fn scene_color_format(&self) -> wgpu::TextureFormat { self.core.surface_view_format }
+    pub(crate) fn scene_color_format(&self) -> wgpu::TextureFormat { LIGHT_FORMAT }
 
     pub(super) fn scene_extension_for(&self, frame: &RenderFrame) -> Option<usize> {
         self.extensions.iter().position(|extension| extension.replaces_scene(frame))
