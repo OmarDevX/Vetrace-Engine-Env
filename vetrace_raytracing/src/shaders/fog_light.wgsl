@@ -19,14 +19,28 @@ fn fog_surroundings(position: vec3<f32>, v: vec3<f32>, u: vec2<f32>) -> vec3<f32
     var ray = Ray(position, first);
     var throughput = vec3<f32>(1.0);
     var light = vec3<f32>(0.0);
+    // Of the last surface's choice of where to look. Until there is one, what glows is left
+    // to `light_fog`.
+    var pdf = 0.0;
+    var since = 0.0;
     cone_angle = ROUGH_CONE;
-    for (var bounce = 0u; bounce < min(globals.max_bounces, 4u); bounce++) {
+    for (var bounce = 0u; bounce <= min(globals.max_bounces, 3u); bounce++) {
         let hit = trace(ray.origin, ray.direction, MASK_ALL);
         if (hit.kind == KIND_NONE) {
             light += throughput * sky_radiance(ray.direction, false);
             break;
         }
         let surface = load_surface(hit, ray.direction, hit.t * cone_angle);
+        since += hit.t;
+        if (max_component(surface.emissive) > 0.0) {
+            var weight = 1.0;
+            if (surface.light_pdf > 0.0) {
+                var cosine = max(abs(dot(surface.geometric_normal, ray.direction)), 1.0e-6);
+                if ((surface.flags & FLAG_BILLBOARD) != 0u) { cosine = 1.0; }
+                weight = select(0.0, power_heuristic(pdf, surface.light_pdf * since * since / cosine), pdf > 0.0);
+            }
+            light += throughput * surface.emissive * weight;
+        }
         if ((surface.flags & FLAG_GLASS) != 0u) {
             throughput *= surface.base_color;
             ray.origin = offset_origin(surface.position, -surface.geometric_normal);
@@ -46,6 +60,8 @@ fn fog_surroundings(position: vec3<f32>, v: vec3<f32>, u: vec2<f32>) -> vec3<f32
         let bsdf = evaluate_bsdf(surface, away, ray.direction);
         if (bsdf.pdf <= 0.0) { break; }
         throughput *= bsdf.value / bsdf.pdf;
+        pdf = bsdf.pdf;
+        since = 0.0;
     }
     // Evenly bright surroundings make fog as bright as its color.
     return clamp_radiance(light, 1u) * fog_turns(v, first) / FOG_BRIGHTNESS;
