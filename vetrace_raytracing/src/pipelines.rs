@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use vetrace_render::extension::{wgpu, SCENE_DEPTH_FORMAT, TONE_MAPPING_WGSL};
+use vetrace_render::extension::{wgpu, FogVolume, FOG_LIGHT_WGSL, FOG_WGSL, SCENE_DEPTH_FORMAT, TONE_MAPPING_WGSL};
 
 use crate::path_tracer::SceneBindingSources;
 
@@ -15,6 +15,9 @@ pub(crate) struct Pipelines {
     trace: HashMap<TraceKind, wgpu::ComputePipeline>,
     photons: Option<PhotonPipelines>,
     fade_light: Option<wgpu::ComputePipeline>,
+    fog_layout: wgpu::PipelineLayout,
+    /// Without and with the light cache.
+    light_fog: [Option<wgpu::ComputePipeline>; 2],
     scene_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
@@ -50,29 +53,36 @@ pub(crate) struct SceneBindings {
 }
 
 impl Pipelines {
-    pub(crate) fn new(device: &wgpu::Device, max_textures: u32) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, max_textures: u32, fog: &FogVolume) -> Self {
         let scene_layout = scene_layout(device);
         let texture_layout = texture_layout(device, max_textures);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vetrace_raytracing path trace"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
+                [
                     include_str!("shaders/path_trace.wgsl"),
                     include_str!("shaders/caustics.wgsl"),
                     include_str!("shaders/light_cache.wgsl"),
-                    include_str!("shaders/fog.wgsl"),
-                )
+                    FOG_WGSL,
+                    FOG_LIGHT_WGSL,
+                    include_str!("shaders/fog_light.wgsl"),
+                ]
+                .concat()
                 .into(),
             ),
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("vetrace_raytracing path trace"),
-            bind_group_layouts: &[Some(&scene_layout), Some(&texture_layout)],
-            immediate_size: 0,
-        });
+        let layout = |fog_layout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("vetrace_raytracing path trace"),
+                bind_group_layouts: &[Some(&scene_layout), Some(&texture_layout), Some(fog_layout)],
+                immediate_size: 0,
+            })
+        };
         Self {
             trace_shader: shader,
-            trace_layout: layout,
+            trace_layout: layout(fog.look_layout()),
+            fog_layout: layout(fog.light_layout()),
+            light_fog: [None, None],
             trace: HashMap::new(),
             photons: None,
             fade_light: None,
@@ -99,9 +109,9 @@ impl Pipelines {
     }
 
     /// Builds what a frame needs, before it borrows anything.
-    pub(crate) fn build(&mut self, device: &wgpu::Device, kind: TraceKind) {
-        let (shader, layout) = (&self.trace_shader, &self.trace_layout);
-        let pipeline = |entry_point: &str, constants: &[(&str, f64)]| {
+    pub(crate) fn build(&mut self, device: &wgpu::Device, kind: TraceKind, foggy: bool) {
+        let shader = &self.trace_shader;
+        let make = |layout: &wgpu::PipelineLayout, entry_point: &str, constants: &[(&str, f64)]| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("vetrace_raytracing path trace"),
                 layout: Some(layout),
@@ -111,6 +121,12 @@ impl Pipelines {
                 cache: None,
             })
         };
+        let trace_layout = &self.trace_layout;
+        let pipeline = |entry_point: &str, constants: &[(&str, f64)]| make(trace_layout, entry_point, constants);
+        if foggy {
+            let cached = usize::from(kind.light_cache);
+            self.light_fog[cached].get_or_insert_with(|| make(&self.fog_layout, "light_fog", &[("LIGHT_CACHE", cached as f64)]));
+        }
         self.trace.entry(kind).or_insert_with(|| {
             pipeline("trace_main", &[
                 ("SPLIT_SIGNALS", f64::from(u8::from(kind.split))),
@@ -130,6 +146,7 @@ impl Pipelines {
 
     pub(crate) fn trace(&self, kind: TraceKind) -> Option<&wgpu::ComputePipeline> { self.trace.get(&kind) }
     pub(crate) fn photons(&self) -> Option<&PhotonPipelines> { self.photons.as_ref() }
+    pub(crate) fn light_fog(&self, kind: TraceKind) -> Option<&wgpu::ComputePipeline> { self.light_fog[usize::from(kind.light_cache)].as_ref() }
     pub(crate) fn fade_light(&self) -> Option<&wgpu::ComputePipeline> { self.fade_light.as_ref() }
 
     pub(crate) fn bind_scene(&self, device: &wgpu::Device, sources: SceneBindingSources<'_>) -> SceneBindings {

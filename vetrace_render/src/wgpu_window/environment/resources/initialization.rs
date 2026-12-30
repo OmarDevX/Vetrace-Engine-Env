@@ -58,6 +58,32 @@ pub(super) fn create_environment_layout(device: &wgpu::Device) -> wgpu::BindGrou
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ],
     })
 }
@@ -123,30 +149,11 @@ pub(super) fn create_initial_environment_resources(
         mapped_at_creation: false,
     });
     let brdf_lut = create_environment_brdf_lut(device, queue);
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("vetrace environment bind group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: probe_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: uniform_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&brdf_lut.view) },
-            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&brdf_lut.sampler) },
-        ],
-    });
-    let capture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("vetrace reflection capture environment bind group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            wgpu::BindGroupEntry { binding: 2, resource: probe_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: capture_uniform_buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&brdf_lut.view) },
-            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&brdf_lut.sampler) },
-        ],
-    });
+    let fog = FogVolume::new(device, true);
+    let bindings = EnvironmentBindings { view, sampler, probe_buffer: probe_buffer.clone(), uniform_buffer: uniform_buffer.clone(), brdf_lut };
+    let bind_group = bindings.group(device, layout, &fog);
+    let capture_bind_group =
+        EnvironmentBindings { uniform_buffer: capture_uniform_buffer.clone(), ..bindings.clone() }.group(device, layout, &fog);
     let prefilter_layout = create_reflection_prefilter_layout(device);
     let prefilter_pipeline = create_reflection_prefilter_pipeline(device, &prefilter_layout);
 
@@ -163,6 +170,8 @@ pub(super) fn create_initial_environment_resources(
         capture_bind_group,
         prefilter_layout,
         prefilter_pipeline,
-        brdf_lut,
+        bindings,
+        shown_fog: fog.shown(),
+        fog,
     }
 }

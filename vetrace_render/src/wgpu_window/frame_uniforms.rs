@@ -160,20 +160,6 @@ pub(super) fn set_scene_lights_on_uniform(uniform: &mut CustomShaderUniform, fra
     uniform.light_counts = [directional_count as f32, point_count as f32, spot_count as f32, ambient.clamp(0.0, 1.0)];
 }
 
-pub(super) fn clear_color_for_frame(frame: &RenderFrame) -> [f32; 4] {
-    let [red, green, blue, _] = frame.settings.clear_color;
-    let mut color = Vec3::new(red, green, blue);
-
-    // The object shader applies depth/distance fog to geometry. The clear color
-    // also needs a small aerial-perspective tint, otherwise fog appears to do
-    // nothing when the camera looks at empty sky/background.
-    if let Some(fog) = frame.fog.as_ref().filter(|fog| fog.enabled && fog.density > 0.0) {
-        let fog_amount = 1.0 - (-fog.density.max(0.0) * 80.0).exp();
-        color = color.lerp(fog.color.clamp(Vec3::ZERO, Vec3::ONE), fog_amount.clamp(0.0, 0.85));
-    }
-    [color.x, color.y, color.z, frame.settings.clear_color[3]]
-}
-
 /// Backgrounds are meant as colours on screen, but are drawn where tone mapping follows.
 pub(super) fn light_for_background(frame: &RenderFrame, color: [f32; 4]) -> [f32; 4] {
     frame.post_processing.light_for(Vec3::from_slice(&color)).extend(color[3]).to_array()
@@ -190,18 +176,14 @@ pub(super) fn camera_matrix_for_surface(frame: &RenderFrame, width: u32, height:
     camera_matrix(&frame.camera, width, height)
 }
 
+pub(super) fn camera_forward(camera: &Camera) -> Vec3 { (camera.target - camera.position).try_normalize().unwrap_or(Vec3::NEG_Z) }
+
 pub(super) fn camera_uniform_for(camera: &Camera, width: u32, height: u32) -> CameraUniform {
     let view_proj = camera_matrix(camera, width, height);
-    let camera_forward = (camera.target - camera.position).normalize_or_zero();
-    let camera_forward = if camera_forward.length_squared() > 0.0 {
-        camera_forward
-    } else {
-        Vec3::NEG_Z
-    };
     CameraUniform {
         view_proj: view_proj.to_cols_array_2d(),
         camera_position: [camera.position.x, camera.position.y, camera.position.z, 1.0],
-        camera_forward: [camera_forward.x, camera_forward.y, camera_forward.z, 0.0],
+        camera_forward: camera_forward(camera).extend(0.0).to_array(),
         inverse_view_proj: view_proj.inverse().to_cols_array_2d(),
     }
 }

@@ -54,8 +54,8 @@ pub(crate) struct PreviousView {
 impl PreviousView {
     /// Seconds since then, or 0 after a cut to somewhere else.
     fn seconds_until(&self, frame: &RenderFrame) -> f32 {
-        let forward = |camera: &Camera| (camera.target - camera.position).normalize_or_zero();
-        let cut = self.camera.position.distance(frame.camera.position) > 2.0 || forward(&self.camera).dot(forward(&frame.camera)) < 0.7;
+        let cut = self.camera.position.distance(frame.camera.position) > 2.0
+            || camera_forward(&self.camera).dot(camera_forward(&frame.camera)) < 0.7;
         if cut { 0.0 } else { frame.settings.time_seconds - self.time_seconds }
     }
 }

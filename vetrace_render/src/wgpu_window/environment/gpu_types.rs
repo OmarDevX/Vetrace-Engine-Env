@@ -63,10 +63,42 @@ pub(super) struct GpuEnvironmentCubemapPool {
 }
 
 
+#[derive(Clone)]
 pub(super) struct GpuEnvironmentBrdfLut {
     pub(super) _texture: wgpu::Texture,
     pub(super) view: wgpu::TextureView,
     pub(super) sampler: wgpu::Sampler,
+}
+
+/// What the environment's bind group is made of, besides fog.
+#[derive(Clone)]
+pub(super) struct EnvironmentBindings {
+    pub(super) view: wgpu::TextureView,
+    pub(super) sampler: wgpu::Sampler,
+    pub(super) probe_buffer: wgpu::Buffer,
+    pub(super) uniform_buffer: wgpu::Buffer,
+    pub(super) brdf_lut: GpuEnvironmentBrdfLut,
+}
+
+impl EnvironmentBindings {
+    pub(super) fn group(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, fog: &FogVolume) -> wgpu::BindGroup {
+        let [fog_uniform, fog_cells, fog_sampler] = fog.bindings();
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vetrace environment bind group"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.probe_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: self.uniform_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.brdf_lut.view) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.brdf_lut.sampler) },
+                fog_uniform,
+                fog_cells,
+                fog_sampler,
+            ],
+        })
+    }
 }
 
 pub(super) struct InitialEnvironmentResources {
@@ -78,7 +110,9 @@ pub(super) struct InitialEnvironmentResources {
     pub(super) capture_bind_group: wgpu::BindGroup,
     pub(super) prefilter_layout: wgpu::BindGroupLayout,
     pub(super) prefilter_pipeline: wgpu::RenderPipeline,
-    pub(super) brdf_lut: GpuEnvironmentBrdfLut,
+    pub(super) bindings: EnvironmentBindings,
+    pub(super) fog: FogVolume,
+    pub(super) shown_fog: (wgpu::Buffer, wgpu::TextureView),
 }
 
 #[derive(Clone, Copy, Debug)]

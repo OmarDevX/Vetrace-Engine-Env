@@ -1,7 +1,7 @@
 //! Buffers and passes of the denoiser; the filtering is in `shaders/denoise.wgsl`.
 
 use bytemuck::{Pod, Zeroable};
-use vetrace_render::extension::wgpu;
+use vetrace_render::extension::{wgpu, FogVolume, FOG_WGSL};
 
 /// Filter iterations, with a spacing of 1, 2, 4 and 8 pixels.
 const ITERATIONS: usize = 4;
@@ -38,9 +38,6 @@ pub(crate) struct GpuDenoise {
     pub jitter: [f32; 2],
     pub lights_changed: u32,
     pub light_change: f32,
-    pub fog: [f32; 4],
-    pub fog_sun_direction: [f32; 4],
-    pub fog_sun_color: [f32; 4],
 }
 
 pub(crate) struct DenoisePipelines {
@@ -69,12 +66,10 @@ pub(crate) struct DenoiseState {
 }
 
 impl DenoisePipelines {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, fog: &FogVolume) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vetrace_raytracing denoise"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shaders/denoise.wgsl"), include_str!("shaders/fog.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl([include_str!("shaders/denoise.wgsl"), FOG_WGSL].concat().into()),
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -104,7 +99,7 @@ impl DenoisePipelines {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vetrace_raytracing denoise"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), None, Some(fog.look_layout())],
             immediate_size: 0,
         });
         let pipeline = |name| {

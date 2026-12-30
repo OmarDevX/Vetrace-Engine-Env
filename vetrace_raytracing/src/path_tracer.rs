@@ -1,7 +1,7 @@
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use vetrace_render::extension::{wgpu, SceneGeometry, SCENE_DEPTH_FORMAT};
-use vetrace_render::{GlobalIlluminationMode, RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
+use vetrace_render::extension::{wgpu, FogVolume, SceneGeometry, SCENE_DEPTH_FORMAT};
+use vetrace_render::{RenderAssets, RenderFrame, RenderObject, TextureHandle, ToneMapper};
 
 use crate::caustics::{CausticView, Caustics, MOST_PHOTONS};
 use crate::light_cache::LightCache;
@@ -95,6 +95,7 @@ pub struct PathTracer {
     /// Frames drawn in raw mode, so each one gets different noise.
     raw_frame: u32,
     split_signals: bool,
+    fog: FogVolume,
     denoise_pipelines: DenoisePipelines,
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
@@ -280,8 +281,9 @@ impl PathTracer {
         let max_textures = max_textures
             .min(device.limits().max_binding_array_elements_per_shader_stage)
             .max(1);
+        let fog = FogVolume::new(device, false);
         Self {
-            pipelines: Pipelines::new(device, max_textures),
+            pipelines: Pipelines::new(device, max_textures, &fog),
             geometry: GeometryStore::new(device),
             textures: TextureTable::new(max_textures),
             environment: EnvironmentMaps::new(device, queue),
@@ -303,7 +305,8 @@ impl PathTracer {
             samples_this_frame: 0,
             raw_frame: 0,
             split_signals: false,
-            denoise_pipelines: DenoisePipelines::new(device),
+            denoise_pipelines: DenoisePipelines::new(device, &fog),
+            fog,
             denoiser: None,
             denoising: false,
             render_size: None,
@@ -327,6 +330,7 @@ impl PathTracer {
     }
 
     pub fn stats(&self) -> RaytracingStats { self.stats }
+    pub fn fog(&self) -> &FogVolume { &self.fog }
 
     /// Sum of all samples in RGB and their count in A, one `vec4<f32>` per pixel.
     pub fn accumulation_buffer(&self) -> &wgpu::Buffer { &self.image.accumulation }
@@ -403,6 +407,9 @@ impl PathTracer {
             self.bound_textures = self.textures.views().to_vec();
             self.bindings = None;
         }
+        // Reference mode averages whole pictures.
+        let kept = if settings.mode == RaytracingMode::Reference { 0.0 } else { FogVolume::KEPT };
+        self.fog.prepare(&self.device, &self.queue, frame, view_projection, Some(kept));
         self.schedule_samples(frame, settings, size, view_projection, background, scene_changed || environment_changed);
         if self.bindings.is_none() {
             profile_scope!("raytracing.bind_scene");
@@ -562,7 +569,6 @@ impl PathTracer {
         scene_changed: bool,
     ) {
         let environment = frame.environment.as_ref();
-        let (fog, fog_sun_direction, fog_sun_color) = fog_terms(frame);
         let sun = environment.and_then(|environment| environment.sun).filter(|_| environment.is_some_and(|e| e.draw_sky));
         let [_, right, up] = screen_rays(view_projection, frame.camera.position);
         let screen_angle = 2.0 * up.length();
@@ -573,9 +579,6 @@ impl PathTracer {
             camera_position: frame.camera.position.extend(1.0).to_array(),
             background: [background[0], background[1], background[2], settings.sky_light.max(0.0)],
             environment: environment.map_or([0.0; 4], |e| [e.transition, e.intensity, e.rotation_radians, 1.0]),
-            fog,
-            fog_sun_direction,
-            fog_sun_color,
             sun_direction: sun.map_or([0.0; 4], |sun| sun.direction.extend(sun.angular_radius).to_array()),
             sun_radiance: sun.map_or([0.0; 4], |sun| sun.radiance.extend(0.0).to_array()),
             size: [size.0, size.1],
@@ -612,6 +615,7 @@ impl PathTracer {
         // the "did the view change" check.
         let mut signature = Signature::new();
         signature.mix_bytes(bytemuck::bytes_of(&globals));
+        signature.mix_bytes(bytemuck::bytes_of(&self.fog.look()));
         let signature = signature.finish();
         if scene_changed || signature != self.image_signature {
             self.image_signature = signature;
@@ -707,9 +711,6 @@ impl PathTracer {
             jitter: globals.jitter,
             lights_changed: u32::from(self.lighting.changed),
             light_change: self.lighting.change,
-            fog: globals.fog,
-            fog_sun_direction: globals.fog_sun_direction,
-            fog_sun_color: globals.fog_sun_color,
         });
         self.history_valid = true;
     }
@@ -756,7 +757,7 @@ impl PathTracer {
         // DLSS reads the same guides as the denoiser.
         let guided = self.split_signals && (self.denoising || self.upscaling.is_some());
         let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active(), light_cache: self.light_cache.active() };
-        self.pipelines.build(&self.device, kind);
+        self.pipelines.build(&self.device, kind, self.fog.light_group().is_some());
         let Some(bindings) = self.bindings.as_ref() else { return; };
         // The pass runs even when converged, so that its timestamps are written.
         {
@@ -766,6 +767,14 @@ impl PathTracer {
             });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
+            if let (Some(group), Some(light)) = (self.fog.light_group(), self.pipelines.light_fog(kind)) {
+                pass.set_pipeline(light);
+                pass.set_bind_group(2, group, &[]);
+                let [x, y, z] = FogVolume::light_groups_of_cells();
+                pass.dispatch_workgroups(x, y, z);
+                self.fog.gather(&mut pass);
+            }
+            pass.set_bind_group(2, self.fog.look_group(), &[]);
             if self.samples_this_frame > 0 {
                 if let Some(photons) = self.pipelines.photons().filter(|_| kind.caustics) {
                     pass.set_pipeline(&photons.fade);
@@ -848,6 +857,7 @@ impl PathTracer {
             if let Some(denoiser) = denoiser {
                 pass.set_pipeline(self.denoise_pipelines.pipeline(pass_index));
                 pass.set_bind_group(0, denoiser.group(pass_index), &[]);
+                pass.set_bind_group(2, self.fog.look_group(), &[]);
                 let (x, y) = workgroups(pass_index, self.image.size);
                 pass.dispatch_workgroups(x, y, 1);
             }
@@ -958,31 +968,6 @@ fn firefly_clamp(settings: &RaytracingSettings, frame: &RenderFrame) -> f32 {
     if settings.firefly_clamp <= 0.0 { return 0.0; }
     let sun = frame.directional_lights.iter().map(|light| light.color.max_element() * light.intensity).fold(0.0, f32::max);
     settings.firefly_clamp.max(sun * 0.5)
-}
-
-/// Fog inputs matching the raster materials: colour and density, direction to
-/// the sun with anisotropy, and sun colour with the ambient level.
-fn fog_terms(frame: &RenderFrame) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    let Some(fog) = frame.fog.as_ref().filter(|fog| fog.enabled && fog.density > 0.0) else {
-        return ([0.0; 4], [0.0, 1.0, 0.0, 0.0], [0.0; 4]);
-    };
-    let sun = frame.directional_lights.first();
-    let sky = frame.environment.as_ref().is_some_and(|environment| environment.diffuse_ibl);
-    let ambient = match (frame.post_processing.gi_mode, sun) {
-        _ if sky => 0.0,
-        (GlobalIlluminationMode::Off, _) => 0.0,
-        (_, None) => 0.50,
-        (_, Some(_)) => 0.28,
-    } * frame.settings.ambient_fallback_scale.clamp(0.0, 1.0);
-    let to_sun = sun
-        .and_then(|light| (-light.direction).try_normalize())
-        .unwrap_or_else(|| Vec3::new(0.35, 1.0, 0.25).normalize());
-    let sun_color = sun.map_or(Vec3::ZERO, |light| light.color.max(Vec3::ZERO) * light.intensity.max(0.0));
-    (
-        fog.color.max(Vec3::ZERO).extend(fog.density).to_array(),
-        to_sun.extend(fog.anisotropy).to_array(),
-        sun_color.extend(ambient).to_array(),
-    )
 }
 
 /// The lens, from its middle to the right and upper edge, with the depth that is sharp in

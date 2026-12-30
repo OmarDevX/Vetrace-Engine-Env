@@ -167,7 +167,3 @@ fn sample_directional_shadow(world_position: vec3<f32>, normal: vec3<f32>) -> f3
     }
     return shadow_pcf(cascade_index, uv, depth, filter_radius);
 }
-
-
-fn henyey_greenstein_phase(cos_theta: f32, anisotropy: f32) -> f32 {
-    let g = clamp(anisotropy, -0.95, 0.95);

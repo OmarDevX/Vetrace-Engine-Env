@@ -1631,6 +1631,24 @@ fn windows_dim_neither_lamps_nor_fog() {
 }
 
 #[test]
+fn only_light_that_reaches_fog_makes_it_bright() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut render = |roof: bool, sky: f32| {
+        let mut scene = Scene::new(sky, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 6.0);
+        scene.sun(Vec3::NEG_Y, 4.0);
+        if roof { scene.add(PrimitiveShape::Cube, Vec3::new(400.0, 0.1, 400.0), Vec3::new(0.0, 5.0, 0.0), Quat::IDENTITY, glow(0.0)); }
+        let mut frame = build_render_frame(&scene.engine);
+        frame.fog = Some(VolumetricFog { enabled: true, density: 0.2, color: Vec3::ONE, anisotropy: 0.0 });
+        center(&harness.render_frame(&scene, &frame, &exact(4), 9, 256), 9)
+    };
+    // Thick enough that nothing behind it shows. Then it is as bright as the light it turns.
+    assert_close(render(false, 0.0), 4.0 * 0.18, 0.03, "fog in the sun");
+    let dark = render(true, 0.0);
+    assert!(dark < 0.01, "fog under a roof: {dark}");
+    assert_close(render(false, 0.5), 4.0 * 0.18 + 0.5, 0.05, "fog in the sun, under a sky");
+}
+
+#[test]
 fn objects_turned_inside_out_by_their_scale_look_the_same() {
     let Some(mut harness) = Harness::new() else { return };
     for (name, material) in [("matte", matte(0.7)), ("glass", solid_glass(Vec3::new(0.9, 0.5, 0.3))), ("metal", metal(0.1)), ("lamp", glow(2.0))] {

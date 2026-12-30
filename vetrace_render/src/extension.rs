@@ -25,7 +25,7 @@ use crate::components::TextureHandle;
 use crate::resources::RenderAssets;
 use crate::wgpu_window::{IndexedGeometry, WgpuRenderer};
 
-pub use crate::wgpu_window::GpuVertex as SceneVertex;
+pub use crate::wgpu_window::{FogVolume, GpuVertex as SceneVertex, FOG_LIGHT_WGSL, FOG_WGSL};
 pub use wgpu;
 
 /// Depth format of [`SceneContext::depth_view`].
@@ -83,6 +83,9 @@ pub trait RenderExtension: 'static {
     /// Whether [`Self::render_scene`] draws this object, which has no custom
     /// shader. The engine rasterizes the others on top.
     fn draws_object(&self, _object: &RenderObject) -> bool { true }
+
+    /// The fog that [`Self::render_scene`] made, for what the engine rasterizes on top.
+    fn fog(&self) -> Option<&FogVolume> { None }
 
     /// Draw every object without a custom shader that [`Self::draws_object`]
     /// into [`SceneContext::color_view`] and [`SceneContext::depth_view`].

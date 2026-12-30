@@ -165,3 +165,24 @@ pub(super) struct ShadowInfo {
     pub(super) evsm_exponent: f32,
 }
 
+impl ShadowInfo {
+    pub(super) fn write_to(&self, uniform: &mut CustomShaderUniform, map_size: u32) {
+        uniform.set_shadow_cascades(
+            self.view_proj,
+            self.cascade_splits,
+            self.cascade_count,
+            self.enabled,
+            map_size as f32,
+            self.bias,
+            self.soft_radius,
+            self.pcf_quality,
+            self.filter_mode.shader_value(),
+            self.pcss_light_radius,
+            self.slope_bias,
+            self.normal_bias,
+            self.evsm_blur_radius,
+            self.evsm_exponent,
+        );
+    }
+}
+

@@ -30,6 +30,7 @@ fn composed_default_material_shader_validates() {
     let mut source = String::new();
     for file in [
         "environment_bindings.wgsl",
+        "fog.wgsl",
         "default_material_bindings.wgsl",
         "default_material_lighting.wgsl",
         "default_material_fragment.wgsl",

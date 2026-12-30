@@ -19,9 +19,6 @@ struct Params {
     // much of their total, from 0 to 1.
     lights_changed: u32,
     light_change: f32,
-    fog: vec4<f32>,
-    fog_sun_direction: vec4<f32>,
-    fog_sun_color: vec4<f32>,
 };
 
 struct GBuffer {
@@ -591,18 +588,18 @@ fn composed(p: vec2<i32>) -> vec3<f32> {
     let index = index_of(p);
     let texel = gbuffer[index];
     var color = signals[index].emission.rgb;
+    let ray = view_ray(p);
+    var distance = length(ray) * FOG_REACH;
     if (texel.object_id != 0u) {
         let encoded = unpack4x8unorm(texel.albedo_roughness).rgb;
         let value = filter_in[index];
         color += unpack4(value.diffuse).rgb * encoded * encoded + unpack4(value.specular).rgb;
-        let ray = view_ray(p);
+        distance = length(ray) * texel.depth;
         // Seen through glass, the depth is the apparent one, not the surface's.
-        var distance = length(ray) * texel.depth;
         if ((texel.object_id & ID_THROUGH) != 0u) { distance = signals[index].emission.w; }
-        color = view_fog(color, normalize(ray), distance,
-            params.fog, params.fog_sun_direction, params.fog_sun_color);
     }
-    return color;
+    let seen = fog_to(params.camera_position.xyz, params.camera_position.xyz + normalize(ray) * distance);
+    return color * seen.a + seen.rgb;
 }
 
 // A space where bright pixels cannot dominate an average, split into

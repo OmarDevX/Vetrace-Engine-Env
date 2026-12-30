@@ -1,45 +1,8 @@
-    let g2 = g * g;
-    let denom = max(1.0 + g2 - 2.0 * g * clamp(cos_theta, -1.0, 1.0), 0.0001);
-    return (1.0 - g2) / max(4.0 * PI * pow(denom, 1.5), 0.0001);
-}
-
 // What goes into the picture: light with the exposure in it. Tone mapping comes last.
 fn exposed(light: vec3<f32>) -> vec3<f32> {
     // Reflection probes keep light as it is, for the exposure of the frame that shows them.
     let exposure = select(max(vetrace_custom.post_process_params.x, 0.0001), 1.0, environment.params1.w >= 0.5);
     return clamp(light * exposure, vec3<f32>(0.0), vec3<f32>(60000.0));
-}
-
-fn apply_simple_volumetric_fog(color: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
-    if (vetrace_custom.fog_params.x < 0.5 || vetrace_custom.fog_color_density.a <= 0.0) {
-        return color;
-    }
-
-    let camera_to_fragment = world_position - camera.camera_position.xyz;
-    let distance = length(camera_to_fragment);
-    if (distance <= 0.0001) {
-        return color;
-    }
-
-    let density = max(vetrace_custom.fog_color_density.a, 0.0);
-    let transmittance = exp(-density * distance);
-    let fog_amount = clamp(1.0 - transmittance, 0.0, 0.96);
-    let ray_dir = camera_to_fragment / distance;
-
-    var light_dir = normalize(-vetrace_custom.directional_lights[0].xyz);
-    if (dot(light_dir, light_dir) < 0.0001) {
-        light_dir = normalize(vec3<f32>(0.35, 1.0, 0.25));
-    }
-    let cos_theta = dot(ray_dir, light_dir);
-    let phase = henyey_greenstein_phase(cos_theta, vetrace_custom.fog_params.y);
-    let normalized_phase = clamp(phase * 4.0 * PI, 0.25, 3.0);
-
-    let fog_color = max(vetrace_custom.fog_color_density.rgb, vec3<f32>(0.0));
-    let ambient = clamp(vetrace_custom.light_counts.w, 0.0, 1.0);
-    let sun_color = max(vetrace_custom.directional_colors[0].rgb, vec3<f32>(0.0)) * max(vetrace_custom.directional_lights[0].w, 0.0);
-    let in_scatter = fog_color * (0.45 + ambient * 0.55) + sun_color * fog_color * normalized_phase * 0.18;
-
-    return mix(color, in_scatter, fog_amount);
 }
 
 fn baked_probe_irradiance(normal: vec3<f32>) -> vec3<f32> {
@@ -332,7 +295,8 @@ fn shade(input: FragmentInput) -> vec4<f32> {
     // compound fog when the reflection is later rendered through the main view.
     var color = lit_color;
     if (environment.params1.w < 0.5) {
-        color = apply_simple_volumetric_fog(lit_color, input.world_position);
+        let seen = fog_to(camera.camera_position.xyz, input.world_position);
+        color = lit_color * seen.a + seen.rgb;
     }
     return vec4<f32>(exposed(color), output_alpha);
 }

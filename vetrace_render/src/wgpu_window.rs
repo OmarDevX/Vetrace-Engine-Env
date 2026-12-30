@@ -56,6 +56,7 @@ use crate::wgpu_backend::CustomShaderUniform;
 #[path = "wgpu_window/gpu_vertex_types.rs"]
 mod gpu_vertex_types;
 pub use gpu_vertex_types::GpuVertex;
+pub use implementation::fog_volume::{FogVolume, FOG_LIGHT_WGSL, FOG_WGSL};
 #[allow(unused_imports)]
 use gpu_vertex_types::*;
 #[path = "wgpu_window/gpu_uniform_types.rs"]
@@ -139,7 +140,13 @@ struct EnvironmentRendererState {
     reflection_probe_buffer: wgpu::Buffer,
     reflection_prefilter_layout: wgpu::BindGroupLayout,
     reflection_prefilter_pipeline: wgpu::RenderPipeline,
-    _environment_brdf_lut: GpuEnvironmentBrdfLut,
+    bindings: EnvironmentBindings,
+    fog: FogVolume,
+    /// The fog that is in `environment_bind_group`.
+    shown_fog: (wgpu::Buffer, wgpu::TextureView),
+    fog_light: Option<implementation::fog_volume::FogLight>,
+    /// While there is fog.
+    fog_background: Option<wgpu::RenderPipeline>,
     environment_cubemap_pool: GpuEnvironmentCubemapPool,
     reflection_probe_selection_cache: HashMap<u64, CachedReflectionProbeSelection>,
     reflection_probe_spatial_index: ReflectionProbeSpatialIndex,
