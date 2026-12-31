@@ -1914,7 +1914,7 @@ fn a_lens_blurs_by_the_distance_from_its_focus() {
         }
         (light, moment / light)
     };
-    let lens = DepthOfField { enabled: true, focus_distance: 4.0, lens_width: 0.4 };
+    let lens = DepthOfField { enabled: true, focus_distance: 4.0, lens_width: 0.4, ..DepthOfField::default() };
     for in_mirror in [false, true] {
         for distance in [2.4, 4.0, 8.0] {
             let (sharp_light, sharp) = picture(distance, in_mirror, DepthOfField::default());
