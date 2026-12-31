@@ -9,17 +9,14 @@ local function add(name, at, components)
     roots[#roots + 1] = Edit.node(Uuid.v5(Uuid.URL, "vetrace/effects_lab/" .. name), name, { translation = at, components = components })
 end
 
--- Whatever can be seen can be focused on, so it needs a collider.
-local function shape(name, kind, size, at, color, more, body)
+local function shape(name, kind, size, at, color, more)
     add(name, at, {
         C("vetrace.render.primitive", { kind = kind, size = size, visible = true }),
         C("vetrace.render.material", Edit.assign({ base_color = color, roughness = 0.7, metallic = 0 }, more or {})),
-        C("vetrace.physics.body", { enabled = true, kind = body or "static" }),
-        C("vetrace.physics.collider", { enabled = true, shape = kind, half_extents = { size[1] / 2, size[2] / 2, size[3] / 2 } }),
     })
 end
 local function cube(name, size, at, color, more) shape(name, "cube", size, at, color, more) end
-local function ball(name, size, at, color, more, body) shape(name, "sphere", { size, size, size }, at, color, more, body) end
+local function ball(name, size, at, color, more) shape(name, "sphere", { size, size, size }, at, color, more) end
 
 local WOOD, WALL, GREY = { 0.3, 0.25, 0.2 }, { 0.42, 0.4, 0.38 }, { 0.45, 0.45, 0.42 }
 
@@ -50,7 +47,7 @@ cube("Blue box", { 1, 1.6, 1 }, { 0.2, 0.8, -4.2 }, { 0.15, 0.35, 0.75 })
 ball("Green ball", 1.2, { -1.9, 0.6, -3.6 }, { 0.2, 0.6, 0.25 })
 
 -- Things that move, for motion blur.
-ball("Rolling ball", 0.8, { 0, 0.4, 4.6 }, { 0.9, 0.7, 0.1 }, { roughness = 0.4 }, "kinematic")
+ball("Rolling ball", 0.8, { 0, 0.4, 4.6 }, { 0.9, 0.7, 0.1 }, { roughness = 0.4 })
 cube("Fan post", { 0.12, 2, 0.12 }, { -6, 1, -1.1 }, GREY)
 add("Fan", { -6, 2, -1 }, {
     C("vetrace.render.primitive", { kind = "cube", size = { 2.4, 0.3, 0.06 }, visible = true }),

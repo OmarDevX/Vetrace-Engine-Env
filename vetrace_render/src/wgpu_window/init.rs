@@ -137,6 +137,7 @@ impl WgpuRenderer {
                 ssao_blur_pipeline: pipelines.ssao_blur_pipeline,
                 ssao_composite_pipeline: pipelines.ssao_composite_pipeline,
                 exposure_meter: None,
+                focus_meter: None,
                 ssao_layout: layouts.ssao_layout,
                 ssao_blur_layout: layouts.ssao_blur_layout,
                 ssao_composite_layout: layouts.ssao_composite_layout,

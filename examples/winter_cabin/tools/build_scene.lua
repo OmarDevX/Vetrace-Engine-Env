@@ -115,8 +115,8 @@ end
 put("Snowman", "snowman", 4.3, 8.6, -0.25, 1, "Box", World.SNOW - 0.06)
 put("Sled", "sled", -2.6, 6.6, 0.7, 1, "Box", World.SNOW - 0.03)
 local TREE = { -6.2, 8.2 }
-put("Christmas tree", "christmas_tree", TREE[1], TREE[2], 0, 1, "None")
-put("Ornaments", "ornaments", TREE[1], TREE[2], 0, 1, "None")
+planted("Christmas tree", TREE, "christmas_tree", 1, 0, { enabled = true, shape = "capsule", half_extents = { 0.5, 1.4, 0.5 } })
+put("Ornaments", "ornaments", TREE[1], TREE[2], 0, 1, "None", -0.05)
 put("Presents", "presents", TREE[1] + 0.75, TREE[2] + 0.9, 0.5, 1, "Box", World.SNOW - 0.05)
 for i = 0, 2 do
     put("Fence left " .. i, "fence", -10.4 + i * 2.4, 10.7 - i * 0.12, 0.05, 1, "Box")

@@ -162,7 +162,7 @@ checks a saved value.
 `bloom_threshold`, `bloom_intensity`, `bloom_radius`, `exposure`,
 `auto_exposure`, `min_exposure`, `max_exposure`, `tone_mapper` (`off`,
 `aces`, `neutral`, `reinhard`), `temperature` and `tint` (-1..1), `saturation`
-(0..2), `contrast` (0.5..2), `depth_of_field`, `focus_distance`, `lens_width`,
+(0..2), `contrast` (0.5..2), `depth_of_field`, `auto_focus`, `focus_distance`, `lens_width`,
 `motion_blur` and `shutter_time`, see [post-processing.md](post-processing.md),
 and the render keys
 `ssao_intensity`, `ssao_radius`, `ssao_samples`, `shadow_pcf_quality`,

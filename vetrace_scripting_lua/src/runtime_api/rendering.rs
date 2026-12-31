@@ -10,7 +10,9 @@ pub(super) fn install_rendering_api(lua: &Lua, env: &Table) -> mlua::Result<()> 
                     .map(|name| name.map_or(Value::Nil, Value::String));
             }
             if POST_KEYS.contains(&key.as_str()) {
-                return post_setting_to_lua(lua, &PostProcessing::current(engine), &key);
+                // Auto focus moves it.
+                let post = if key == "focus_distance" { PostProcessing::adapted(engine) } else { PostProcessing::current(engine) };
+                return post_setting_to_lua(lua, &post, &key);
             }
             if SSR_KEYS.contains(&key.as_str()) {
                 let ssr = engine.get_resource::<ScreenSpaceReflections>().cloned().unwrap_or_default();
@@ -160,7 +162,7 @@ fn set_ray_tracing(_: &mut vetrace_core::Engine, mode: &str) -> mlua::Result<()>
 pub(super) const POST_KEYS: &[&str] = &[
     "bloom", "bloom_threshold", "bloom_intensity", "bloom_radius", "exposure", "auto_exposure",
     "min_exposure", "max_exposure", "tone_mapper", "temperature", "tint", "saturation", "contrast",
-    "depth_of_field", "focus_distance", "lens_width", "motion_blur", "shutter_time",
+    "depth_of_field", "auto_focus", "focus_distance", "lens_width", "motion_blur", "shutter_time",
 ];
 
 pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -> mlua::Result<Value> {
@@ -184,6 +186,7 @@ pub(super) fn post_setting_to_lua(lua: &Lua, post: &PostProcessing, key: &str) -
         "saturation" => Value::Number(post.saturation.into()),
         "contrast" => Value::Number(post.contrast.into()),
         "depth_of_field" => Value::Boolean(post.depth_of_field.enabled),
+        "auto_focus" => Value::Boolean(post.depth_of_field.auto_focus),
         "focus_distance" => Value::Number(post.depth_of_field.focus_distance.into()),
         "lens_width" => Value::Number(post.depth_of_field.lens_width.into()),
         "motion_blur" => Value::Boolean(post.motion_blur.enabled),
@@ -216,6 +219,7 @@ pub(super) fn set_post_setting(post: &mut PostProcessing, key: &str, value: Valu
         "saturation" => post.saturation = expect_number(value, key)?.clamp(0.0, 2.0),
         "contrast" => post.contrast = expect_number(value, key)?.clamp(0.5, 2.0),
         "depth_of_field" => post.depth_of_field.enabled = expect_bool(value, key)?,
+        "auto_focus" => post.depth_of_field.auto_focus = expect_bool(value, key)?,
         "focus_distance" => post.depth_of_field.focus_distance = expect_number(value, key)?.max(0.01),
         "lens_width" => post.depth_of_field.lens_width = expect_number(value, key)?.max(0.0),
         "motion_blur" => post.motion_blur.enabled = expect_bool(value, key)?,

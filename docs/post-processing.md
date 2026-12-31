@@ -63,7 +63,8 @@ near spreads over what is behind it.
 | | |
 | --- | --- |
 | `enabled` | Off is sharp everywhere |
-| `focus_distance` | How far in front of the camera things are sharp |
+| `auto_focus` | Focus on what is in the middle of the picture, as cameras do. It sees everything that is drawn, except for see-through things and particles, and takes a moment. What is thin, such as a twig, has to fill a quarter of the very middle |
+| `focus_distance` | How far in front of the camera things are sharp, without auto focus |
 | `lens_width` | Width of the lens in meters. Wider blurs more. A real 50 mm f/1.4 lens has 0.036; games often want more, such as the 0.1 that it starts with |
 
 It works in the normal renderer and with [ray tracing](ray-tracing.md). There, `reference`

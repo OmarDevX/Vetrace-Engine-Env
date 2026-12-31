@@ -51,7 +51,7 @@ impl WebRenderer {
     }
 
     /// Call before building a frame.
-    pub fn update_auto_exposure(&mut self, engine: &mut Engine) { self.renderer.update_auto_exposure(engine); }
+    pub fn adapt_to_scene(&mut self, engine: &mut Engine) { self.renderer.adapt_to_scene(engine); }
 
     pub fn dimensions(&self) -> (u32, u32) {
         self.renderer.dimensions()

@@ -37,7 +37,9 @@ impl Default for Bloom {
 #[serde(default)]
 pub struct DepthOfField {
     pub enabled: bool,
-    /// How far in front of the camera things are sharp.
+    /// Focus on what is in the middle of the picture, as cameras do.
+    pub auto_focus: bool,
+    /// How far in front of the camera things are sharp, without auto focus.
     pub focus_distance: f32,
     /// Width of the lens in world units. Wider blurs everything else more. A real 50 mm
     /// f/1.4 lens has 0.036, in meters.
@@ -46,7 +48,7 @@ pub struct DepthOfField {
 
 impl Default for DepthOfField {
     fn default() -> Self {
-        Self { enabled: false, focus_distance: 5.0, lens_width: 0.1 }
+        Self { enabled: false, auto_focus: false, focus_distance: 5.0, lens_width: 0.1 }
     }
 }
 

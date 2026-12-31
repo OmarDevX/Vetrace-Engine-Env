@@ -1,5 +1,4 @@
 use super::*;
-use crate::components::AutoExposure;
 
 pub fn build_render_frame(engine: &Engine) -> RenderFrame {
     let settings = engine
@@ -16,8 +15,7 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
     let camera = engine.get_resource::<Camera>().cloned().unwrap_or_default();
     #[cfg(feature = "render_2d")]
     let camera_2d = engine.get_resource::<Camera2D>().cloned().unwrap_or_default();
-    let mut post_processing = PostProcessing::current(engine);
-    if let Some(auto) = engine.get_resource::<AutoExposure>() { post_processing.exposure *= auto.0; }
+    let mut post_processing = PostProcessing::adapted(engine);
     let mut environment = {
         profile_scope!("frame.environment");
         extract_environment(engine, assets)

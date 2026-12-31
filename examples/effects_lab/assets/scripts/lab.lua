@@ -65,6 +65,14 @@ local function grade(temperature, tint, saturation, contrast)
     end
 end
 
+local function focus(auto)
+    return function()
+        -- Without auto focus, it stays where that left it.
+        set("focus_distance", Rendering.get("focus_distance"))
+        set("auto_focus", auto)
+    end
+end
+
 local function nothing() end
 
 -- A number key takes the next choice, 0 that of the tenth. The first one is there at the start.
@@ -73,7 +81,7 @@ local SETTINGS = {
     { title = "Fog", { "thick", fog(0.08) }, { "thin", fog(0.025) }, { "off", fog(0) } },
     { title = "Light", { "day", light({ 0.45, -0.8, 0.12 }, 0) }, { "evening", light({ 0.85, -0.28, 0.2 }, 0) }, { "night", light({ -0.3, 0.5, -0.4 }, 60) } },
     { title = "Depth of field", { "off", lens(0) }, { "like a camera", lens(0.04) }, { "strong", lens(0.15) } },
-    { title = "Focus", { "what is in the middle", nothing }, { "stays", nothing } },
+    { title = "Focus", { "what is in the middle", focus(true) }, { "stays", focus(false) } },
     { title = "Motion blur", { "off", shutter(0) }, { "like film, 1/48 s", shutter(1 / 48) }, { "strong, 1/15 s", shutter(1 / 15) } },
     { title = "Things", { "move", nothing }, { "stand still", nothing } },
     { title = "Exposure", { "auto", expose(true, 0.8) }, { "fixed", expose(false, 0.8) }, { "fixed, 3.5 times as bright", expose(false, 2.8) } },
@@ -81,7 +89,7 @@ local SETTINGS = {
     { title = "Colors", { "as they are", grade(0, 0, 1, 1) }, { "warm", grade(0.5, 0, 1.1, 1.05) }, { "cold", grade(-0.5, 0, 0.9, 1.1) },
         { "strong", grade(0, 0, 1.35, 1.2) }, { "faded", grade(0.15, 0, 0.6, 0.85) }, { "black and white", grade(0, 0, 0, 1.15) } },
 }
-local TRACING, FOCUS, THINGS = 1, 5, 7
+local TRACING, THINGS = 1, 7
 
 -- Where to look from, and at what. V goes through them.
 local VIEWS = {
@@ -94,7 +102,7 @@ local VIEWS = {
 }
 
 function Lab:ready()
-    self.time, self.fps, self.focus, self.hidden = 0, 0, 4, false
+    self.time, self.fps, self.hidden = 0, 0, false
     self.ball, self.fan = Scene.find_by_name("Rolling ball"), Scene.find_by_name("Fan")
     self.card, self.cross, self.keys, self.lines = Widgets.find("Hud card", { alpha = 0.6 }), Widgets.find("Hud cross"), Widgets.find("Hud keys"), {}
     for i = 1, #SETTINGS + 2 do self.lines[i] = Widgets.find("Hud line " .. i) end
@@ -152,14 +160,6 @@ function Lab:update(dt)
     local way = { -math.sin(self.turn) * flat, math.sin(self.tilt), -math.cos(self.turn) * flat }
     Camera.set_position(self.eye[1], self.eye[2], self.eye[3])
     Camera.set_target(self.eye[1] + way[1], self.eye[2] + way[2], self.eye[3] + way[3])
-
-    if SETTINGS[FOCUS].now == 1 then
-        local hit = Physics.raycast(self.eye, way, 100)
-        local want = hit and math.max(hit.distance, 0.2) or 100
-        -- Takes a moment, like an eye, and then rests, so that reference mode can.
-        local focus = math.abs(want - self.focus) < 0.01 and want or self.focus + (want - self.focus) * math.min(1, dt * 8)
-        if focus ~= self.focus then self.focus = focus; set("focus_distance", focus) end
-    end
     self:draw_hud()
 end
 

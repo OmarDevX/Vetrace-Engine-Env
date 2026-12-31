@@ -184,6 +184,14 @@ impl PostProcessing {
         }
     }
 
+    /// The same with what auto exposure and auto focus make of it now.
+    pub fn adapted(engine: &Engine) -> Self {
+        let mut post = Self::current(engine);
+        if let Some(auto) = engine.get_resource::<AutoExposure>() { post.exposure *= auto.0; }
+        if let Some(auto) = engine.get_resource::<AutoFocus>() { post.depth_of_field.focus_distance = auto.0; }
+        post
+    }
+
     /// Changes [`Self::current`].
     pub fn change(engine: &mut Engine, change: impl FnOnce(&mut Self)) {
         if let Some(component) = Self::in_scene(engine).and_then(|entity| engine.raw_world_mut().get_mut::<Self>(entity)) {
@@ -198,6 +206,10 @@ impl PostProcessing {
 /// while it is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoExposure(pub f32);
+
+/// How far away auto focus makes things sharp now. A resource, while it is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoFocus(pub f32);
 
 #[cfg(test)]
 mod tests {
@@ -245,6 +257,8 @@ mod tests {
         PostProcessing::change(&mut engine, |post| post.exposure = 4.0);
         assert_eq!(camera.get_component::<PostProcessing>(&engine).unwrap().exposure, 4.0);
         engine.insert_resource(AutoExposure(0.5));
-        assert_eq!(crate::build_render_frame(&engine).post_processing.exposure, 2.0);
+        engine.insert_resource(AutoFocus(7.0));
+        let post = crate::build_render_frame(&engine).post_processing;
+        assert_eq!((post.exposure, post.depth_of_field.focus_distance), (2.0, 7.0));
     }
 }
