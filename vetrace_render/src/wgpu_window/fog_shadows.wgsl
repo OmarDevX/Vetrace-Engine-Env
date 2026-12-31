@@ -40,5 +40,5 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>) {
             light += color.rgb * lamp.w * range_attenuation(distance, aim.w) * cone * cone * fog_turns(v, to_lamp / distance) / max(distance * distance, 0.04);
         }
     }
-    keep_fog_light(id, fog_past(id), light / f32(FOG_LOOKS), vec3<f32>(0.0), 1.0);
+    keep_fog_light(id, fog_past(id, FOG_NO_WALL), light / f32(FOG_LOOKS), vec3<f32>(0.0), 1.0, FOG_NO_WALL);
 }

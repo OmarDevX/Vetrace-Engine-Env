@@ -99,22 +99,57 @@ fn fog_glow(position: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     return total / chosen_weight / f32(FOG_EMITTERS) * fog_light_from(position, v, chosen_way / distance, distance * 0.9995, chosen, true);
 }
 
-@compute @workgroup_size(4, 4, 4)
-fn light_fog(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (any(id >= FOG_CELLS)) { return; }
+// Where in the cells a look is.
+fn fog_look_place(look: u32) -> vec3<f32> {
+    return fract(fog.jitter.xyz + f32(look) * vec3<f32>(0.4142136, 0.7320508, 0.2360680));
+}
+
+// How many slices away the camera sees something that light can't get through. What moves
+// doesn't count, since the fog behind it soon shows.
+fn fog_wall(at: vec2<f32>) -> f32 {
+    let camera = fog.camera_position.xyz;
+    let way = normalize(fog_position(vec3<f32>(at, f32(FOG_CELLS.z))) - camera);
+    var distance = 0.0;
+    deterministic_alpha = true;
+    for (var i = 0u; i < 8u; i++) {
+        let hit = trace(camera + way * distance, way, MASK_CAMERA);
+        if (hit.kind == KIND_NONE) { break; }
+        distance += hit.t;
+        if ((instances[hit.instance].flags & (FLAG_GLASS | FLAG_ALPHA_BLEND)) == 0u && motion[hit.instance].moved == 0u) {
+            deterministic_alpha = false;
+            return sqrt(distance * dot(way, fog.forward.xyz) / FOG_REACH) * f32(FOG_CELLS.z);
+        }
+        distance += max(distance * 0.0001, 0.0001);
+    }
+    deterministic_alpha = false;
+    return FOG_NO_WALL;
+}
+
+// Of each of the four columns of cells in a workgroup, for each look, and in the middle.
+var<workgroup> fog_walls: array<array<f32, 5>, 4>;
+
+@compute @workgroup_size(2, 2, 64)
+fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
+    let column = local.y * 2u + local.x;
+    if (local.z < 5u) {
+        fog_walls[column][local.z] = fog_wall(vec2<f32>(id.xy) + select(vec2<f32>(0.5), fog_look_place(local.z).xy, local.z < 4u));
+    }
+    workgroupBarrier();
+
     // Every cell starts somewhere else, and then looks evenly in all directions.
     rng_state = pcg(id.x + pcg(id.y + pcg(id.z)));
     let start = random2();
     seed_rng(id.xy, (globals.sample_index + 1u) * FOG_CELLS.z + id.z);
 
     // Cells that have just come into view have some catching up to do.
-    let past = fog_past(id);
+    let wall = fog_walls[column][4];
+    let past = fog_past(id, wall);
     let looks = select(1u, 4u, past.looks < 1.0 && fog.previous_position.w > 0.0);
     var light = vec3<f32>(0.0);
     var soft = vec3<f32>(0.0);
     for (var look = 0u; look < looks; look++) {
-        let place = fract(fog.jitter.xyz + f32(look) * vec3<f32>(0.4142136, 0.7320508, 0.2360680));
-        let position = fog_position(vec3<f32>(id) + place);
+        let place = fog_look_place(look);
+        let position = fog_look(id, place, fog_walls[column][look]);
         let v = normalize(position - fog.camera_position.xyz);
         soft += fog_surroundings(position, v, fract(start + place.xy));
         if (globals.emitter_count > 0u) { soft += fog_glow(position, v); }
@@ -141,5 +176,5 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>) {
                 * fog_light_from(position, v, chosen.direction, chosen.distance * 0.9999, fog_lamp(chosen), chosen.casts_shadows);
         }
     }
-    keep_fog_light(id, past, light / f32(looks), soft / f32(looks), f32(looks));
+    keep_fog_light(id, past, light / f32(looks), soft / f32(looks), f32(looks), wall);
 }

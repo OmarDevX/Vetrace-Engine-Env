@@ -1722,6 +1722,32 @@ fn fog_in_a_glowing_room_gets_all_of_its_light() {
 }
 
 #[test]
+fn fog_in_the_sun_does_not_shine_through_walls() {
+    let Some(mut harness) = Harness::new() else { return };
+    let settings = RaytracingSettings { mode: RaytracingMode::Raw, ..exact(1) };
+    // In a closed room with thin walls, for some frames.
+    let mut seen = |turn_per_frame: f32| {
+        let mut image = Vec::new();
+        for turn in (0..24).map(|i| 0.4 + i as f32 * turn_per_frame) {
+            let camera = Vec3::new(-2.0, 0.0, 3.0);
+            let mut scene = Scene::new(0.0, camera, camera + Vec3::new(turn.sin(), 0.1, -turn.cos()), 60.0);
+            scene.sun(Vec3::new(0.4, -1.0, 0.2), 10.0);
+            for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+                for side in [-5.0, 5.0] {
+                    scene.add(PrimitiveShape::Cube, Vec3::splat(10.1) - axis * 10.0, axis * side, Quat::IDENTITY, matte(0.5));
+                }
+            }
+            let mut frame = build_render_frame(&scene.engine);
+            frame.fog = Some(VolumetricFog { enabled: true, density: 0.08, color: Vec3::ONE, anisotropy: 0.0 });
+            image = harness.render_frame(&scene, &frame, &settings, 24, 1);
+        }
+        mean(&image)
+    };
+    let (still, turning) = (seen(0.0001), seen(0.03));
+    assert!(still < 0.001 && turning < 0.001, "{still}, and {turning} while turning");
+}
+
+#[test]
 fn objects_turned_inside_out_by_their_scale_look_the_same() {
     let Some(mut harness) = Harness::new() else { return };
     for (name, material) in [("matte", matte(0.7)), ("glass", solid_glass(Vec3::new(0.9, 0.5, 0.3))), ("metal", metal(0.1)), ("lamp", glow(2.0))] {

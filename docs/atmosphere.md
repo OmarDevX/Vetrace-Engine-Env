@@ -48,7 +48,8 @@ a glow around them or a beam.
 The sky counts as 100 meters away, so thick fog hides it.
 
 The normal renderer only has shadows of the sun, so lamps shine through walls into fog as
-they do onto things. It also gives fog a glow of its own, even in the dark, in place of
+they do onto things. Sunny fog behind a thin wall also shows through a bit, as faint
+stripes. It also gives fog a glow of its own, even in the dark, in place of
 light from the sky and the surroundings. With [ray tracing](ray-tracing.md), everything has
 shadows, and fog is only as bright as the light that reaches it, also from glowing
 materials, the sky and bright walls. So dark places are darker than without.

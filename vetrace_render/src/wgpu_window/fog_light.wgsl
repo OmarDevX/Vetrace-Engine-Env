@@ -4,7 +4,8 @@
 // w: how many looks for light a cell's light is from.
 @group(2) @binding(9) var fog_source: texture_3d<f32>;
 @group(2) @binding(10) var fog_target: texture_storage_3d<rgba16float, write>;
-// Light without sharp shadows, of which a look only finds some by chance.
+// Light without sharp shadows, of which a look only finds some by chance. w: how many slices
+// away the camera sees a wall there.
 @group(2) @binding(11) var fog_soft_source: texture_3d<f32>;
 @group(2) @binding(12) var fog_soft_target: texture_storage_3d<rgba16float, write>;
 
@@ -16,6 +17,24 @@ fn fog_position(at: vec3<f32>) -> vec3<f32> {
     return fog.camera_position.xyz + way * FOG_REACH * place.z * place.z / dot(way, fog.forward.xyz);
 }
 
+// A wall that is further away than any cell.
+const FOG_NO_WALL: f32 = 1000.0;
+// How many slices behind a wall have the light in front of it.
+const FOG_BEHIND_WALLS: f32 = 2.0;
+
+// Whether a cell in the given slice is cut by a wall that the camera sees `wall` slices
+// away, or right behind it. It then only looks for light in front of the wall, because light
+// from the other side would shine through.
+fn fog_at_wall(slice: f32, wall: f32) -> bool { return slice + 1.0 > wall && slice < wall + FOG_BEHIND_WALLS; }
+
+// Where in a cell to look for light, for `place` from 0 to 1.
+fn fog_look(cell: vec3<u32>, place: vec3<f32>, wall: f32) -> vec3<f32> {
+    let slice = f32(cell.z);
+    var at = slice + place.z;
+    if (fog_at_wall(slice, wall)) { at = mix(min(slice, floor(wall)), wall, place.z); }
+    return fog_position(vec3<f32>(vec2<f32>(cell.xy) + place.xy, at));
+}
+
 struct FogPast {
     light: vec3<f32>,
     soft: vec3<f32>,
@@ -24,20 +43,25 @@ struct FogPast {
 };
 
 // The light in a cell in the frames before, which looked at other places in it.
-fn fog_past(cell: vec3<u32>) -> FogPast {
+fn fog_past(cell: vec3<u32>, wall: f32) -> FogPast {
     let place = fog_place(fog_position(vec3<f32>(cell) + 0.5), fog.previous_view_proj, fog.previous_position.xyz, fog.previous_forward.xyz);
     if (fog.previous_position.w <= 0.0 || any(place < vec3<f32>(0.0)) || any(place > vec3<f32>(1.0))) { return FogPast(); }
     let light = textureSampleLevel(fog_source, fog_sampler, place, 0.0);
-    return FogPast(light.rgb, textureSampleLevel(fog_soft_source, fog_sampler, place, 0.0).rgb, light.a);
+    let soft = textureSampleLevel(fog_soft_source, fog_sampler, place, 0.0);
+    // Light from the other side of a wall that wasn't in the way, or no longer is.
+    let slice = f32(cell.z);
+    let past_slice = place.z * f32(FOG_CELLS.z) - 0.5;
+    if (fog_at_wall(slice, wall) != fog_at_wall(past_slice, soft.a) && abs((wall - slice) - (soft.a - past_slice)) > 1.0) { return FogPast(); }
+    return FogPast(light.rgb, soft.rgb, light.a);
 }
 
 // Averages it with that of this frame's looks. All looks count the same at first, so that
 // a chance find does not stay for long.
-fn keep_fog_light(cell: vec3<u32>, past: FogPast, light: vec3<f32>, soft: vec3<f32>, looks: f32) {
+fn keep_fog_light(cell: vec3<u32>, past: FogPast, light: vec3<f32>, soft: vec3<f32>, looks: f32, wall: f32) {
     let kept = min(past.looks / (past.looks + looks), fog.previous_position.w);
     let most = vec3<f32>(60000.0);
     textureStore(fog_target, cell, vec4<f32>(clamp(mix(light, past.light, kept), vec3<f32>(0.0), most), min(past.looks + looks, 100.0)));
-    textureStore(fog_soft_target, cell, vec4<f32>(clamp(mix(soft, past.soft, kept), vec3<f32>(0.0), most), 1.0));
+    textureStore(fog_soft_target, cell, vec4<f32>(clamp(mix(soft, past.soft, kept), vec3<f32>(0.0), most), wall));
 }
 
 // How many looks make a cell's light good enough.
