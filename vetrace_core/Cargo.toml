@@ -10,6 +10,7 @@ serde_json = { workspace = true }
 anyhow = { workspace = true }
 uuid = { workspace = true }
 vetrace_engine_macros = { path = "../vetrace_engine_macros" }
+rustc-hash = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "0.2.4"

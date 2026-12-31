@@ -111,7 +111,7 @@ impl WgpuRenderer {
 
         if let Some(entry) = self.scene.scene_draw_cache.get_mut(&cache_key) {
             if entry.signature == signature {
-                self.core.queue.write_buffer(&entry.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+                self.scene.object_uniforms.set(entry.room, &uniform);
                 entry.last_used_frame = frame_index;
                 return PreparedDraw {
                     vertex_buffer: buffers.vertex_buffer,
@@ -126,11 +126,7 @@ impl WgpuRenderer {
             }
         }
 
-        let uniform_buffer = self.core.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vetrace cached material/object uniform"),
-            contents: bytemuck::bytes_of(&uniform),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let room = self.scene.object_uniforms.add(&self.core.device, &uniform);
         let base_color_view = self.material_texture_view(material.base_color_texture, true, MaterialTextureFallback::White);
         let normal_view = self.material_texture_view(material.normal_texture, false, MaterialTextureFallback::Normal);
         let metallic_roughness_view = self.material_texture_view(material.metallic_roughness_texture, false, MaterialTextureFallback::White);
@@ -146,7 +142,7 @@ impl WgpuRenderer {
             label: Some("vetrace cached material bind group"),
             layout: &self.scene.material_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: self.scene.object_uniforms.binding(room) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_color_view) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.scene.texture_sampler) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(normal_view) },
@@ -164,15 +160,8 @@ impl WgpuRenderer {
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::Sampler(&self.scene.screen_sampler) },
             ],
         }));
-        self.scene.scene_draw_cache.insert(
-            cache_key,
-            CachedSceneDraw {
-                signature,
-                uniform_buffer,
-                material_bind_group: material_bind_group.clone(),
-                last_used_frame: frame_index,
-            },
-        );
+        let entry = CachedSceneDraw { signature, room, material_bind_group: material_bind_group.clone(), last_used_frame: frame_index };
+        if let Some(old) = self.scene.scene_draw_cache.insert(cache_key, entry) { self.scene.object_uniforms.remove(old.room); }
         PreparedDraw {
             vertex_buffer: buffers.vertex_buffer,
             index_buffer: buffers.index_buffer,
@@ -199,7 +188,14 @@ impl WgpuRenderer {
 
     pub(super) fn evict_old_scene_draw_cache_entries(&mut self, frame_index: u64) {
         let keep_after = frame_index.saturating_sub(240);
-        self.scene.scene_draw_cache.retain(|_, entry| entry.last_used_frame >= keep_after);
+        for (_, old) in self.scene.scene_draw_cache.extract_if(|_, entry| entry.last_used_frame < keep_after) {
+            self.scene.object_uniforms.remove(old.room);
+        }
+    }
+
+    /// For when bind groups hold a texture that was replaced.
+    pub(super) fn clear_scene_draws(&mut self) {
+        for (_, old) in self.scene.scene_draw_cache.drain() { self.scene.object_uniforms.remove(old.room); }
     }
 
     pub(super) fn evict_removed_texture_cache_entries(&mut self, assets: Option<&RenderAssets>) {
@@ -248,7 +244,7 @@ impl WgpuRenderer {
         self.scene.texture_cache_revisions.insert(key, texture_asset.revision);
         // Cached material bind groups hold the old texture view. Rebuild them
         // after an in-place asset edit so runtime texture changes are visible.
-        self.scene.scene_draw_cache.clear();
+        self.clear_scene_draws();
     }
 
     pub(in crate::wgpu_window) fn sprite_texture_view(&self, texture_handle: Option<crate::components::TextureHandle>, srgb: bool) -> &wgpu::TextureView {

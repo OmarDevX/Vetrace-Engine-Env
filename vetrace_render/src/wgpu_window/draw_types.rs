@@ -109,7 +109,8 @@ pub(super) struct CachedShadowMaterial {
 
 pub(super) struct CachedSceneDraw {
     pub(super) signature: SceneDrawSignature,
-    pub(super) uniform_buffer: wgpu::Buffer,
+    /// Its room in the `ObjectUniforms`.
+    pub(super) room: usize,
     pub(super) material_bind_group: Arc<wgpu::BindGroup>,
     pub(super) last_used_frame: u64,
 }

@@ -156,6 +156,7 @@ impl WgpuRenderer {
 
         #[cfg(feature = "profiler")]
         let started = Instant::now();
+        self.scene.object_uniforms.upload(&self.core.queue);
         self.core.queue.submit(Some(encoder.finish()));
         #[cfg(feature = "profiler")]
         {

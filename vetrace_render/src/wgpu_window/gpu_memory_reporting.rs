@@ -146,7 +146,7 @@ impl WgpuRenderer {
 
         // CPU-known uniform/storage buffer sizes. WGPU can allocate extra hidden
         // driver memory; this intentionally counts engine-owned logical bytes.
-        memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add((self.scene.scene_draw_cache.len() as u64).saturating_mul(std::mem::size_of::<CustomShaderUniform>() as u64));
+        memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add(self.scene.object_uniforms.size());
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add(std::mem::size_of::<CameraUniform>() as u64);
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add((self.shadows.shadow_camera_buffers.len() as u64).saturating_mul(std::mem::size_of::<CameraUniform>() as u64));
         memory.uniform_buffers_bytes = memory.uniform_buffers_bytes.saturating_add(std::mem::size_of::<SsaoUniform>() as u64);

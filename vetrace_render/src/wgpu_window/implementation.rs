@@ -240,6 +240,8 @@ pub(super) mod egui_overlay_detached_window;
 use egui_overlay_detached_window::*;
 #[path = "draw_cache.rs"]
 mod draw_cache;
+#[path = "object_uniforms.rs"]
+pub(in crate::wgpu_window) mod object_uniforms;
 #[allow(unused_imports)]
 use draw_cache::*;
 #[path = "texture_resources.rs"]

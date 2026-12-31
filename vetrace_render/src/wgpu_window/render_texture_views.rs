@@ -38,7 +38,7 @@ impl WgpuRenderer {
         if changed {
             // Cached bind groups hold concrete texture views. Recreate them when
             // a named target is added, removed or resized.
-            self.scene.scene_draw_cache.clear();
+            self.clear_scene_draws();
         }
     }
 
