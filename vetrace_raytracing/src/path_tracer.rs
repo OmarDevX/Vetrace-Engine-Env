@@ -78,7 +78,9 @@ pub struct PathTracer {
     tlas: wgpu::Tlas,
     instances: TableBuffer,
     lights: TableBuffer,
-    emissive: TableBuffer,
+    emissive: EmissiveList,
+    emitters: TableBuffer,
+    emitter_shares: TableBuffer,
     motion: TableBuffer,
     history: MotionHistory,
     /// The previous frame's view projection, and where its camera was.
@@ -290,7 +292,9 @@ impl PathTracer {
             tlas: create_tlas(device, 64),
             instances: TableBuffer::new(device, "vetrace_raytracing instances", 64 * size_of::<GpuInstance>() as u64),
             lights: TableBuffer::new(device, "vetrace_raytracing lights", 16 * size_of::<GpuLight>() as u64),
-            emissive: TableBuffer::new(device, "vetrace_raytracing emissive triangles", 4096),
+            emissive: EmissiveList::default(),
+            emitters: TableBuffer::new(device, "vetrace_raytracing emitters", 16 * size_of::<GpuEmitter>() as u64),
+            emitter_shares: TableBuffer::new(device, "vetrace_raytracing emitter shares", 4096),
             motion: TableBuffer::new(device, "vetrace_raytracing motion", 64 * size_of::<GpuMotion>() as u64),
             history: MotionHistory::default(),
             previous_view: None,
@@ -420,7 +424,8 @@ impl PathTracer {
                 vertices: self.geometry.vertex_buffer(),
                 indices: self.geometry.index_buffer(),
                 lights: &self.lights.buffer,
-                emissive: &self.emissive.buffer,
+                emitters: &self.emitters.buffer,
+                emitter_shares: &self.emitter_shares.buffer,
                 accumulation: &self.image.accumulation,
                 depth: &self.image.depth,
                 motion: &self.motion.buffer,
@@ -494,17 +499,19 @@ impl PathTracer {
         if signature == self.scene_signature { return textures_changed; }
         self.scene_signature = signature;
 
-        let emissive = {
+        {
             profile_scope!("raytracing.emissive_list");
-            EmissiveList::build(objects)
-        };
+            if self.emissive.update(objects) && self.emitter_shares.write(&self.device, &self.queue, &self.emissive.shares) {
+                self.bindings = None;
+            }
+        }
         let unlit = frame.directional_lights.is_empty() && frame.point_lights.is_empty() && frame.spot_lights.is_empty();
-        if unlit && emissive.triangles.is_empty() && !has_sky { lights.push(fallback_sun()); }
+        if unlit && self.emissive.emitters.is_empty() && !has_sky { lights.push(fallback_sun()); }
         {
             profile_scope!("raytracing.write_tables");
-            self.write_tables(objects, &lights, &emissive);
+            self.write_tables(objects, &lights);
             self.stats.lights = lights.len() as u32;
-            self.caustics.set_lights(lights, &emissive);
+            self.caustics.set_lights(lights, &self.emissive.emitters);
         }
         {
             profile_scope!("raytracing.write_instances");
@@ -517,7 +524,7 @@ impl PathTracer {
 
         self.stats.instances = objects.len() as u32;
         self.stats.triangles = objects.iter().map(|object| triangle_count(&object.geometry) as u64).sum();
-        self.stats.emissive_triangles = emissive.triangles.len() as u32;
+        self.stats.emissive_triangles = self.emissive.table.iter().map(|emitter| emitter.triangles).sum();
         true
     }
 
@@ -533,11 +540,11 @@ impl PathTracer {
         }
     }
 
-    fn write_tables(&mut self, objects: &[SceneObject], lights: &[GpuLight], emissive: &EmissiveList) {
+    fn write_tables(&mut self, objects: &[SceneObject], lights: &[GpuLight]) {
         let instances: Vec<GpuInstance> = objects.iter().map(|object| object.instance).collect();
         let replaced = self.instances.write(&self.device, &self.queue, &instances)
             | self.lights.write(&self.device, &self.queue, lights)
-            | self.emissive.write(&self.device, &self.queue, &emissive.triangles);
+            | self.emitters.write(&self.device, &self.queue, &self.emissive.table);
         if replaced { self.bindings = None; }
     }
 
@@ -586,7 +593,7 @@ impl PathTracer {
             samples_per_frame: settings.samples_per_frame.clamp(1, 64),
             max_bounces: settings.max_bounces.min(32),
             light_count: self.stats.lights,
-            emissive_count: self.stats.emissive_triangles,
+            emitter_count: self.emissive.emitters.len() as u32,
             seed: 0,
             sun_radius: settings.sun_angular_radius.clamp(0.0, 1.0),
             light_radius: settings.light_radius.max(0.0),
@@ -935,7 +942,8 @@ pub(crate) struct SceneBindingSources<'a> {
     pub vertices: &'a wgpu::Buffer,
     pub indices: &'a wgpu::Buffer,
     pub lights: &'a wgpu::Buffer,
-    pub emissive: &'a wgpu::Buffer,
+    pub emitters: &'a wgpu::Buffer,
+    pub emitter_shares: &'a wgpu::Buffer,
     pub accumulation: &'a wgpu::Buffer,
     pub depth: &'a wgpu::Buffer,
     pub motion: &'a wgpu::Buffer,

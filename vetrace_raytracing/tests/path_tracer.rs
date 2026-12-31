@@ -428,7 +428,7 @@ fn photons_from_a_glowing_panel_match_brute_force() {
         (0..36).map(block).collect::<Vec<Vec3>>()
     };
     // Too many triangles to aim at, so only paths that hit them by chance count.
-    let expected = render(&mut harness, 96, &exact(6), 24_000);
+    let expected = render(&mut harness, 370, &exact(6), 24_000);
     let photons = render(&mut harness, 1, &RaytracingSettings { caustics: true, ..exact(6) }, 640);
     let without = render(&mut harness, 1, &exact(6), 640);
     let difference = |blocks: &[Vec3]| {
@@ -1236,6 +1236,60 @@ fn add_batch(scene: &mut Scene, material: Material, sprites: &[(Vec3, f32, [f32;
 }
 
 fn glow(strength: f32) -> Material { Material { base_color: Vec3::ZERO, emissive: Vec3::splat(strength), ..Material::default() } }
+
+#[test]
+fn rays_aim_at_every_one_of_many_lamps() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 1.0);
+    scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+    let mut expected = 0.0;
+    for i in 0..40 {
+        let place = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::new(1.0 + i as f32 * 0.05, 1.0 + (i % 5) as f32 * 0.4, 0.0);
+        let radius = 0.05 + (i % 3) as f32 * 0.02;
+        let (shape, material) = (Shape { primitive: PrimitiveShape::Sphere, size: Vec3::ONE }, glow(20.0));
+        scene.engine
+            .spawn_actor("lamp")
+            .with(Transform { translation: place, rotation: Quat::from_rotation_x(i as f32), scale: Vec3::splat(radius * 2.0) })
+            .bundle(RenderBundle { shape, material, renderable: Renderable { visible: true, ..Renderable::default() } })
+            .build();
+        expected += 0.5 * 20.0 * radius * radius * place.y / place.length().powi(3);
+    }
+    let image = harness.render(&scene, &exact(1), 16, 64);
+    assert_close(mean(&image), expected, 0.05, "the floor under 40 lamps");
+    // Lamps that rays only find by chance leave dots.
+    let noise = image.iter().map(|pixel| (pixel.element_mean() / expected - 1.0).abs()).sum::<f32>() / image.len() as f32;
+    assert!(noise < 0.3, "pixels are {noise} off");
+}
+
+#[test]
+fn stretched_lamps_give_as_much_light_as_those_of_that_size() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut render = |stretched: bool| {
+        let mut scene = Scene::new(0.0, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 40.0);
+        scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+        let mut panel = |size: Vec3| {
+            let corners = [Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 0.0, -0.5), Vec3::new(0.5, 0.0, 0.5), Vec3::new(-0.5, 0.0, 0.5)];
+            let vertices = corners.map(|corner| MeshVertex { position: corner * size, normal: Vec3::NEG_Y, ..MeshVertex::default() });
+            let mesh = MeshAsset { name: "panel".into(), vertices: vertices.into(), indices: vec![0, 1, 2, 0, 2, 3], ..MeshAsset::default() };
+            scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_mesh(mesh)
+        };
+        // The thin ones are alike, but not the same.
+        let sizes = [Vec3::new(1.5, 1.0, 0.6), Vec3::new(1.0, 1.0, 0.005), Vec3::new(1.0, 1.0, 0.01)];
+        let same = panel(Vec3::ONE);
+        let meshes = sizes.map(|size| if stretched { same } else { panel(size) });
+        for (i, x) in [-1.0, 0.2, 1.2].into_iter().enumerate() {
+            let scale = if stretched { sizes[i] } else { Vec3::ONE };
+            let place = Transform { translation: Vec3::new(x, 1.0, 0.0), rotation: Quat::from_rotation_y(1.2 + 0.2 * x), scale };
+            let material = glow([1.0, 200.0, 200.0][i]);
+            let renderable = Renderable { visible: true, mesh: Some(meshes[i]), ..Renderable::default() };
+            scene.engine.spawn_actor("lamp").with(place).bundle(RenderBundle { shape: Shape::default(), material, renderable }).build();
+        }
+        harness.render(&scene, &exact(1), 24, 256)
+    };
+    let (stretched, made) = (render(true), render(false));
+    let off = stretched.iter().zip(&made).map(|(a, b)| (*a - *b).abs().element_mean()).sum::<f32>() / made.len() as f32 / mean(&made);
+    assert!(off < 0.01, "{off}");
+}
 
 #[test]
 fn every_sprite_of_a_batch_glows_in_its_own_color() {

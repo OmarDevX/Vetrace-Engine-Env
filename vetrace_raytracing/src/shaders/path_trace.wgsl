@@ -63,7 +63,7 @@ struct Globals {
     samples_per_frame: u32,
     max_bounces: u32,
     light_count: u32,
-    emissive_count: u32,
+    emitter_count: u32,
     seed: u32,
     sun_radius: f32,
     light_radius: f32,
@@ -150,7 +150,7 @@ struct Instance {
     emissive_texture: i32,
     ior: f32,
     // Area density with which NEE picks points on this emitter, 0 if it is not
-    // in the emissive triangle list.
+    // one of `emitters`.
     light_pdf: f32,
     _pad: vec2<f32>,
 };
@@ -175,14 +175,23 @@ struct Light {
     _pad: vec2<f32>,
 };
 
+// A glowing object.
+struct Emitter {
+    object_to_world: mat3x4<f32>,
+    instance: u32,
+    // Of its mesh, in `emitter_shares`.
+    first_share: u32,
+    triangles: u32,
+    // Cumulative selection probability up to and including this object.
+    cdf: f32,
+};
+
 struct EmissiveTriangle {
     v0: vec3<f32>,
     instance: u32,
     e1: vec3<f32>,
     primitive: u32,
     e2: vec3<f32>,
-    // Cumulative selection probability up to and including this triangle.
-    cdf: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -191,13 +200,15 @@ struct EmissiveTriangle {
 @group(0) @binding(3) var<storage, read> vertices: array<Vertex>;
 @group(0) @binding(4) var<storage, read> indices: array<u32>;
 @group(0) @binding(5) var<storage, read> lights: array<Light>;
-@group(0) @binding(6) var<storage, read> emissive_triangles: array<EmissiveTriangle>;
+@group(0) @binding(6) var<storage, read> emitters: array<Emitter>;
 @group(0) @binding(7) var<storage, read_write> accumulation: array<vec4<f32>>;
 @group(0) @binding(8) var<storage, read_write> scene_depth: array<f32>;
 @group(0) @binding(9) var environment_primary: texture_cube<f32>;
 @group(0) @binding(10) var environment_secondary: texture_cube<f32>;
 @group(0) @binding(11) var environment_sampler: sampler;
 @group(0) @binding(12) var<storage, read> motion: array<Motion>;
+// For each triangle of a glowing mesh, how much of the mesh's area is in it and those before.
+@group(0) @binding(19) var<storage, read> emitter_shares: array<f32>;
 @group(0) @binding(13) var<storage, read_write> gbuffer: array<GBuffer>;
 @group(0) @binding(14) var<storage, read_write> signals: array<Signals>;
 
@@ -827,15 +838,33 @@ fn direct_analytic(surface: Surface, v: vec3<f32>) -> Direct {
         chosen_index < 32u && ((globals.moved_lights >> chosen_index) & 1u) != 0u);
 }
 
-// The first of some emissive triangles whose cumulative probability is above `pick`.
-fn pick_emitter(first: u32, last: u32, pick: f32) -> u32 {
-    var low = first;
-    var high = last;
+// One triangle of a glowing object, picked in proportion to its size.
+fn pick_triangle(emitter: Emitter) -> EmissiveTriangle {
+    let pick = random();
+    var low = emitter.first_share;
+    var high = low + emitter.triangles - 1u;
     while (low < high) {
         let middle = (low + high) / 2u;
-        if (emissive_triangles[middle].cdf <= pick) { low = middle + 1u; } else { high = middle; }
+        if (emitter_shares[middle] <= pick) { low = middle + 1u; } else { high = middle; }
     }
-    return low;
+    let primitive = low - emitter.first_share;
+    let tri = triangle_indices(instances[emitter.instance], primitive);
+    let v0 = vec4<f32>(vertex_position(vertices[tri.x]), 1.0) * emitter.object_to_world;
+    let v1 = vec4<f32>(vertex_position(vertices[tri.y]), 1.0) * emitter.object_to_world;
+    let v2 = vec4<f32>(vertex_position(vertices[tri.z]), 1.0) * emitter.object_to_world;
+    return EmissiveTriangle(v0, emitter.instance, v1 - v0, primitive, v2 - v0);
+}
+
+// One triangle of all that glow, picked in proportion to the light that it sends.
+fn pick_glowing() -> EmissiveTriangle {
+    let pick = random();
+    var low = 0u;
+    var high = globals.emitter_count - 1u;
+    while (low < high) {
+        let middle = (low + high) / 2u;
+        if (emitters[middle].cdf <= pick) { low = middle + 1u; } else { high = middle; }
+    }
+    return pick_triangle(emitters[low]);
 }
 
 // Light that an emissive triangle sends from the point `e1 * u.x + e2 * u.y`.
@@ -860,9 +889,8 @@ fn emission_at(light: EmissiveTriangle, u: vec2<f32>) -> vec3<f32> {
 }
 
 fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
-    let count = globals.emissive_count;
-    if (count == 0u) { return Direct(); }
-    let light = emissive_triangles[pick_emitter(0u, count - 1u, random())];
+    if (globals.emitter_count == 0u) { return Direct(); }
+    let light = pick_glowing();
     let instance = instances[light.instance];
     note_mover(light.instance);
     let moved = DENOISING && motion[light.instance].moved != 0u;

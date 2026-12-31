@@ -157,7 +157,7 @@ impl Pipelines {
             (3, sources.vertices),
             (4, sources.indices),
             (5, sources.lights),
-            (6, sources.emissive),
+            (6, sources.emitters),
             (7, sources.accumulation),
             (8, sources.depth),
             (12, sources.motion),
@@ -167,6 +167,7 @@ impl Pipelines {
             (16, sources.beams),
             (17, sources.light_cells),
             (18, sources.guides),
+            (19, sources.emitter_shares),
         ]
         .into_iter()
         .map(|(binding, buffer)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })
@@ -261,6 +262,7 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             buffer_entry(16, stage, read),
             buffer_entry(17, stage, write),
             buffer_entry(18, stage, write),
+            buffer_entry(19, stage, read),
             cube(9),
             cube(10),
             wgpu::BindGroupLayoutEntry {

@@ -17,11 +17,9 @@ struct Beam {
     first_photon: u32,
     photons: u32,
     // Of the glowing object.
-    first_triangle: u32,
-    last_triangle: u32,
-    // Range of their cumulative probabilities.
-    cdf_from: f32,
-    cdf_to: f32,
+    emitter: u32,
+    emitter_area: f32,
+    _pad: vec2<f32>,
 };
 
 const GLOWING: u32 = 0xffffffffu;
@@ -266,8 +264,7 @@ fn sample_cone(axis: vec3<f32>, cos_edge: f32, u: vec2<f32>) -> vec3<f32> {
 
 // From anywhere on a glowing object.
 fn emit_from_surface(beam: Beam, u: vec2<f32>) -> Photon {
-    let picked = pick_emitter(beam.first_triangle, beam.last_triangle, mix(beam.cdf_from, beam.cdf_to, random()));
-    let light = emissive_triangles[picked];
+    let light = pick_triangle(emitters[beam.emitter]);
     let instance = instances[light.instance];
     var at = random2();
     if (at.x + at.y > 1.0) { at = vec2<f32>(1.0) - at; }
@@ -286,8 +283,7 @@ fn emit_from_surface(beam: Beam, u: vec2<f32>) -> Photon {
         return photon;
     }
     photon.ray.origin = offset_origin(point, normal * side);
-    let density = instance.light_pdf / max(beam.cdf_to - beam.cdf_from, 1.0e-9);
-    photon.energy = emission_at(light, at) * abs(cosine) * 2.0 * PI * (1.0 - cos_edge) / (density * f32(beam.photons));
+    photon.energy = emission_at(light, at) * abs(cosine) * 2.0 * PI * (1.0 - cos_edge) * beam.emitter_area / f32(beam.photons);
     return photon;
 }
 

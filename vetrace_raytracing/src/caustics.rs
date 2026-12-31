@@ -35,22 +35,10 @@ struct Caster {
     radius: f32,
 }
 
-/// A glowing object, as its part of the emissive triangles.
-#[derive(Clone, Copy)]
-struct Emitter {
-    instance: u32,
-    first: u32,
-    last: u32,
-    cdf: (f32, f32),
-    center: Vec3,
-    /// Emitted light times area.
-    power: f32,
-}
-
 #[derive(Clone, Copy)]
 enum Source {
     Light(usize),
-    Glowing(Emitter),
+    Glowing(usize),
 }
 
 pub(crate) struct Caustics {
@@ -123,36 +111,9 @@ impl Caustics {
     }
 
     /// Takes over what gives light in a changed scene.
-    pub fn set_lights(&mut self, lights: Vec<GpuLight>, emissive: &EmissiveList) {
+    pub fn set_lights(&mut self, lights: Vec<GpuLight>, emitters: &[Emitter]) {
         self.lights = lights;
-        self.emitters.clear();
-        let mut before = 0.0;
-        for (index, triangle) in (0_u32..).zip(&emissive.triangles) {
-            let (e1, e2) = (Vec3::from(triangle.e1), Vec3::from(triangle.e2));
-            // Triangles are picked in proportion to their power.
-            let power = triangle.cdf - before;
-            let center = Vec3::from(triangle.v0) + (e1 + e2) / 3.0;
-            match self.emitters.last_mut().filter(|emitter| emitter.instance == triangle.instance) {
-                Some(emitter) => {
-                    (emitter.last, emitter.cdf.1) = (index, triangle.cdf);
-                    emitter.center += center * power;
-                    emitter.power += power;
-                }
-                None => self.emitters.push(Emitter {
-                    instance: triangle.instance,
-                    first: index,
-                    last: index,
-                    cdf: (before, triangle.cdf),
-                    center: center * power,
-                    power,
-                }),
-            }
-            before = triangle.cdf;
-        }
-        for emitter in &mut self.emitters {
-            emitter.center /= emitter.power.max(1.0e-9);
-            emitter.power *= emissive.power;
-        }
+        self.emitters = emitters.to_vec();
     }
 
     /// Shares the photons out among the beams. Returns whether a buffer was replaced.
@@ -166,8 +127,9 @@ impl Caustics {
             let emitters = self
                 .emitters
                 .iter()
-                .filter(|emitter| caster.glass && emitter.instance != caster.instance)
-                .map(|emitter| (Source::Glowing(*emitter), emitter.power * 0.5 * cone(caster, emitter.center)));
+                .enumerate()
+                .filter(|(_, emitter)| caster.glass && emitter.instance != caster.instance)
+                .map(|(index, emitter)| (Source::Glowing(index), emitter.power * 0.5 * cone(caster, emitter.center)));
             for (source, power) in lights.chain(emitters) {
                 if power > 1.0e-4 { wanted.push((power.sqrt() * nearness, *caster, source)); }
             }
@@ -177,7 +139,7 @@ impl Caustics {
         // Each keeps its place from frame to frame, and with it its guide.
         wanted.sort_by_key(|(_, caster, source)| match source {
             Source::Light(index) => (caster.instance, 0, *index as u32),
-            Source::Glowing(emitter) => (caster.instance, 1, emitter.instance),
+            Source::Glowing(index) => (caster.instance, 1, self.emitters[*index].instance),
         });
         self.photons = 0;
         if wanted.is_empty() {
@@ -196,9 +158,9 @@ impl Caustics {
                 let first_photon = self.photons;
                 self.photons += share;
                 largest_cell = largest_cell.max(caster.radius * (std::f32::consts::PI * per_cell / (share as f32 * UNGUIDED)).sqrt());
-                let (light, emitter) = match source {
-                    Source::Light(index) => (index as u32, None),
-                    Source::Glowing(emitter) => (GLOWING, Some(emitter)),
+                let (light, emitter, emitter_area) = match source {
+                    Source::Light(index) => (index as u32, 0, 0.0),
+                    Source::Glowing(index) => (GLOWING, index as u32, self.emitters[index].area),
                 };
                 GpuBeam {
                     center: caster.center.to_array(),
@@ -207,10 +169,9 @@ impl Caustics {
                     instance: caster.instance,
                     first_photon,
                     photons: share,
-                    first_triangle: emitter.map_or(0, |emitter| emitter.first),
-                    last_triangle: emitter.map_or(0, |emitter| emitter.last),
-                    cdf_from: emitter.map_or(0.0, |emitter| emitter.cdf.0),
-                    cdf_to: emitter.map_or(0.0, |emitter| emitter.cdf.1),
+                    emitter,
+                    emitter_area,
+                    _pad: [0.0; 2],
                 }
             })
             .collect();

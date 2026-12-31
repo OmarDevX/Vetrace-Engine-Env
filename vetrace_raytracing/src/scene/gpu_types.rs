@@ -35,7 +35,7 @@ pub(crate) struct GpuGlobals {
     pub samples_per_frame: u32,
     pub max_bounces: u32,
     pub light_count: u32,
-    pub emissive_count: u32,
+    pub emitter_count: u32,
     pub seed: u32,
     pub sun_radius: f32,
     pub light_radius: f32,
@@ -129,20 +129,18 @@ pub(crate) struct GpuBeam {
     pub instance: u32,
     pub first_photon: u32,
     pub photons: u32,
-    pub first_triangle: u32,
-    pub last_triangle: u32,
-    pub cdf_from: f32,
-    pub cdf_to: f32,
+    pub emitter: u32,
+    pub emitter_area: f32,
+    pub _pad: [f32; 2],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-pub(crate) struct GpuEmissiveTriangle {
-    pub v0: [f32; 3],
+pub(crate) struct GpuEmitter {
+    pub object_to_world: [f32; 12],
     pub instance: u32,
-    pub e1: [f32; 3],
-    pub primitive: u32,
-    pub e2: [f32; 3],
+    pub first_share: u32,
+    pub triangles: u32,
     pub cdf: f32,
 }
 
@@ -219,7 +217,7 @@ mod tests {
         assert_eq!(size_of::<GpuInstance>(), 96);
         assert_eq!(size_of::<GpuVertex>(), 32);
         assert_eq!(size_of::<GpuLight>(), 64);
-        assert_eq!(size_of::<GpuEmissiveTriangle>(), 48);
+        assert_eq!(size_of::<GpuEmitter>(), 64);
         assert_eq!(size_of::<GpuResolve>(), 40);
     }
 }
