@@ -77,7 +77,7 @@ fn fog_glow(position: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     var chosen: vec3<f32>;
     var chosen_way: vec3<f32>;
     for (var i = 0u; i < FOG_EMITTERS; i++) {
-        let glowing = emissive_triangles[pick_emitter(0u, globals.emissive_count - 1u, random())];
+        let glowing = pick_glowing();
         let instance = instances[glowing.instance];
         var u = random2();
         if (u.x + u.y > 1.0) { u = vec2<f32>(1.0) - u; }
@@ -117,7 +117,7 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>) {
         let position = fog_position(vec3<f32>(id) + place);
         let v = normalize(position - fog.camera_position.xyz);
         soft += fog_surroundings(position, v, fract(start + place.xy));
-        if (globals.emissive_count > 0u) { soft += fog_glow(position, v); }
+        if (globals.emitter_count > 0u) { soft += fog_glow(position, v); }
 
         // The sun, and one of the lamps, picked by how much it does here.
         var total = 0.0;

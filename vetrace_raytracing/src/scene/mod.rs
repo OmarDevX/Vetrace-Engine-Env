@@ -11,7 +11,7 @@ mod textures;
 pub(crate) use environment::EnvironmentMaps;
 pub(crate) use geometry::{GeometryRequest, GeometryStore};
 pub(crate) use gpu_types::*;
-pub(crate) use lights::{collect_lights, fallback_sun, EmissiveList};
+pub(crate) use lights::{collect_lights, fallback_sun, EmissiveList, Emitter};
 pub(crate) use motion::MotionHistory;
 pub(crate) use objects::{collect_objects, instance_transform, drawn_on_top, triangle_count, SceneObject};
 pub(crate) use textures::TextureTable;

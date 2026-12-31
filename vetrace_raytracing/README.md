@@ -282,7 +282,9 @@ material textures, alpha cutout and blending, directional, point, and spot light
 sky cubemaps, fog, exposure, and tone mapping.
 
 - **Emissive materials light the scene.** `EmissiveLightEmitter` point lights are
-  ignored, since the surface itself is traced.
+  ignored, since the surface itself is traced. Rays aim at up to 262,144 glowing
+  triangles, brightest first, and objects with the same mesh count only once. Anything
+  past that leaves dots, since rays only find it by chance.
 - **Lights follow their `shadow_mode`**, and `ShadowMode::None` is the default. Point
   and spot lights set to `Hard` or `Soft` cast traced shadows here even though the
   normal renderer only shadows directional lights.

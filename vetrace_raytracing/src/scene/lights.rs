@@ -1,13 +1,15 @@
+use std::collections::HashMap;
+
 use glam::{Mat4, Vec3};
 use vetrace_render::{RenderFrame, ShadowMode};
 
 use super::gpu_types::*;
-use super::objects::triangle_count;
+use super::objects::{instance_transform, triangle_count};
 use super::SceneObject;
 
-/// Emitters past this many triangles are still visible and still light the
+/// Meshes of emitters past this many triangles are still visible and still light the
 /// scene, but only when a bounced path happens to hit them.
-const MAX_EMISSIVE_TRIANGLES: usize = 16_384;
+const MAX_EMISSIVE_TRIANGLES: usize = 1 << 18;
 
 /// Lights keep their `ShadowMode`: games place shadowless lights inside lamp
 /// meshes, which would otherwise swallow them. `force_shadows` overrides it.
@@ -67,75 +69,133 @@ pub(crate) fn fallback_sun() -> GpuLight {
 
 fn luminance(color: [f32; 3]) -> f32 { Vec3::from(color).dot(Vec3::new(0.2126, 0.7152, 0.0722)) }
 
-/// Emissive triangles in world space, picked in proportion to emitted power.
-#[derive(Default)]
-pub(crate) struct EmissiveList {
-    pub triangles: Vec<GpuEmissiveTriangle>,
-    /// Sum of emitted light times area.
+/// A glowing object.
+#[derive(Clone, Copy)]
+pub(crate) struct Emitter {
+    pub instance: u32,
+    pub center: Vec3,
+    pub area: f32,
+    /// Emitted light times area.
     pub power: f32,
 }
 
+/// What glows, for shadow rays to aim at: an object, picked in proportion to the light it
+/// sends, then a place on it. Objects with the same mesh share a table of its triangles.
+#[derive(Default)]
+pub(crate) struct EmissiveList {
+    pub emitters: Vec<Emitter>,
+    pub table: Vec<GpuEmitter>,
+    /// For each triangle, how much of its mesh's area is in it and those before it.
+    pub shares: Vec<f32>,
+    meshes: HashMap<MeshKey, EmissiveMesh>,
+}
+
+/// A mesh, its revision, and the shape that its object gives it.
+type MeshKey = (u64, u64, [i32; 6]);
+
+#[derive(Clone, Copy)]
+struct EmissiveMesh {
+    first: u32,
+    triangles: u32,
+    /// In the size where `stretch` is 1.
+    area: f32,
+    /// In the space of the mesh.
+    center: Vec3,
+}
+
 impl EmissiveList {
-    /// Also writes each emitter's `light_pdf` into its instance.
-    pub(crate) fn build(objects: &mut [SceneObject]) -> Self {
-        let mut triangles: Vec<GpuEmissiveTriangle> = Vec::new();
-        let mut listed = Vec::new();
-        let mut total = 0.0_f64;
-        let mut brightest: Vec<(usize, f32)> = Vec::new();
+    /// Also writes each emitter's `light_pdf` into its instance. Returns whether `shares`
+    /// changed, which moving and turning an object doesn't.
+    pub(crate) fn update(&mut self, objects: &mut [SceneObject]) -> bool {
+        let mut glowing: Vec<(usize, f32, MeshKey, f32)> = Vec::new();
         for (index, object) in objects.iter_mut().enumerate() {
             object.instance.light_pdf = 0.0;
-            let power = luminance(object.instance.emissive);
-            if power > 0.0 { brightest.push((index, power)); }
+            let light = luminance(object.instance.emissive);
+            if !(light > 0.0) { continue; }
+            let (stretch, shape) = stretch(&object.object_to_world);
+            glowing.push((index, light, (object.geometry.key, object.geometry.revision, shape), stretch));
         }
         // Real lights first. Many materials carry a faint glow that is not
         // worth aiming shadow rays at.
-        brightest.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for (index, power) in brightest {
-            let object = &objects[index];
-            if triangles.len() + triangle_count(&object.geometry) > MAX_EMISSIVE_TRIANGLES {
-                continue;
+        glowing.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+        let changed = glowing.iter().any(|(_, _, key, _)| !self.meshes.contains_key(key));
+        if changed {
+            self.meshes.clear();
+            self.shares.clear();
+            for (index, _, key, stretch) in &glowing {
+                if self.meshes.contains_key(key) { continue; }
+                let mesh = add_mesh(&mut self.shares, &objects[*index], *stretch);
+                self.meshes.insert(*key, mesh);
             }
-            push_triangles(&mut triangles, index as u32, object, &mut total, power);
-            listed.push(index);
         }
-        if total <= 0.0 { return Self::default(); }
-        for triangle in &mut triangles { triangle.cdf = (triangle.cdf as f64 / total) as f32; }
-        if let Some(last) = triangles.last_mut() { last.cdf = 1.0; }
-        for index in listed {
-            let instance = &mut objects[index].instance;
+
+        self.emitters.clear();
+        self.table.clear();
+        let mut total = 0.0_f64;
+        for (index, light, key, stretch) in &glowing {
+            let mesh = self.meshes[key];
+            let (area, matrix) = (mesh.area * stretch, &objects[*index].object_to_world);
+            if !(area > 0.0 && area.is_finite()) { continue; }
+            total += (light * area) as f64;
+            self.emitters.push(Emitter {
+                instance: *index as u32,
+                center: matrix.transform_point3(mesh.center),
+                area,
+                power: light * area,
+            });
+            self.table.push(GpuEmitter {
+                object_to_world: instance_transform(matrix),
+                instance: *index as u32,
+                first_share: mesh.first,
+                triangles: mesh.triangles,
+                cdf: total as f32,
+            });
+        }
+        // The last one's is 1 by this, whatever got lost in rounding.
+        for row in &mut self.table { row.cdf /= total as f32; }
+        for emitter in &self.emitters {
+            let instance = &mut objects[emitter.instance as usize].instance;
             instance.light_pdf = (luminance(instance.emissive) as f64 / total) as f32;
         }
-        Self { triangles, power: total as f32 }
+        changed
     }
 }
 
-fn push_triangles(
-    triangles: &mut Vec<GpuEmissiveTriangle>,
-    instance: u32,
-    object: &SceneObject,
-    total: &mut f64,
-    power: f32,
-) {
+/// How much larger an object makes areas, and the shape that it gives them: the lengths of
+/// its axes and the angles between them, without its size.
+fn stretch(object_to_world: &Mat4) -> (f32, [i32; 6]) {
+    let [x, y, z] = [object_to_world.x_axis, object_to_world.y_axis, object_to_world.z_axis].map(|axis| axis.truncate());
+    let size = x.length_squared().max(y.length_squared()).max(z.length_squared());
+    // Coarse enough that turning an object doesn't change it.
+    let shape = [x.dot(x), y.dot(y), z.dot(z), x.dot(y), y.dot(z), z.dot(x)].map(|dot| (dot / size * 4096.0).round() as i32);
+    (size, shape)
+}
+
+/// Adds the triangles of an object to `shares`. Its area is 0 if there is no room for them.
+fn add_mesh(shares: &mut Vec<f32>, object: &SceneObject, stretch: f32) -> EmissiveMesh {
+    let first = shares.len();
+    let count = triangle_count(&object.geometry);
+    let mut mesh = EmissiveMesh { first: first as u32, triangles: count as u32, area: 0.0, center: Vec3::ZERO };
+    if first + count > MAX_EMISSIVE_TRIANGLES { return mesh; }
     let vertices = object.geometry.vertices();
-    let world = |index: u32, matrix: &Mat4| matrix.transform_point3(Vec3::from(vertices[index as usize].position));
-    for primitive in 0..triangle_count(&object.geometry) as u32 {
-        let corner = |offset: u32| match object.geometry.indices() {
-            Some(indices) => indices[(primitive * 3 + offset) as usize],
-            None => primitive * 3 + offset,
-        };
-        let v0 = world(corner(0), &object.object_to_world);
-        let e1 = world(corner(1), &object.object_to_world) - v0;
-        let e2 = world(corner(2), &object.object_to_world) - v0;
-        let area = 0.5 * e1.cross(e2).length();
-        if !(area > 0.0 && area.is_finite()) { continue; }
-        *total += (area * power) as f64;
-        triangles.push(GpuEmissiveTriangle {
-            v0: v0.to_array(),
-            instance,
-            e1: e1.to_array(),
-            primitive,
-            e2: e2.to_array(),
-            cdf: *total as f32,
+    let mut total = 0.0_f64;
+    for primitive in 0..count {
+        let [a, b, c] = [0, 1, 2].map(|offset| {
+            let corner = primitive * 3 + offset;
+            let vertex = object.geometry.indices().map_or(corner, |indices| indices[corner] as usize);
+            Vec3::from(vertices[vertex].position)
         });
+        let edge = |to: Vec3| object.object_to_world.transform_vector3(to - a);
+        let area = 0.5 * edge(b).cross(edge(c)).length() / stretch;
+        if area > 0.0 && area.is_finite() {
+            total += area as f64;
+            mesh.center += (a + b + c) / 3.0 * area;
+        }
+        shares.push(total as f32);
     }
+    mesh.area = total as f32;
+    mesh.center /= mesh.area.max(f32::MIN_POSITIVE);
+    for share in &mut shares[first..] { *share /= mesh.area; }
+    mesh
 }
