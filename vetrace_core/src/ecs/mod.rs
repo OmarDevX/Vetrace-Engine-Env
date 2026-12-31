@@ -1,5 +1,7 @@
 use std::any::{Any, TypeId};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+
+use rustc_hash::FxHashMap;
 
 /// Generational runtime entity handle.
 ///
@@ -39,8 +41,9 @@ pub struct World {
     slots: Vec<EntitySlot>,
     free: Vec<u32>,
     alive: BTreeSet<Entity>,
-    storages: HashMap<TypeId, HashMap<Entity, Box<dyn Any>>>,
-    changed: HashMap<TypeId, BTreeSet<Entity>>,
+    // Looked up so often that the hash of the standard library takes milliseconds of a frame.
+    storages: FxHashMap<TypeId, FxHashMap<Entity, Box<dyn Any>>>,
+    changed: FxHashMap<TypeId, BTreeSet<Entity>>,
 }
 
 impl World {

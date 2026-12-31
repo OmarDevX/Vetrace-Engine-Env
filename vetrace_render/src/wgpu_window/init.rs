@@ -72,6 +72,7 @@ impl WgpuRenderer {
         let gpu_assets = create_initial_gpu_assets(&device, &queue);
         let environment_assets = create_initial_environment_resources(&device, &queue, &layouts.environment_layout);
         let pipelines = create_initial_pipelines(&device, GpuSurfaceConfig { format: surface_view_format }, &layouts);
+        let object_uniforms = object_uniforms::ObjectUniforms::new(&device);
         #[cfg(feature = "render_2d")]
         let canvas_2d = Canvas2DRendererState::new(&device, surface_view_format);
 
@@ -176,6 +177,7 @@ impl WgpuRenderer {
                 sprite_cache: HashMap::new(),
                 sprite_scratch: Vec::new(),
                 scene_draw_cache: HashMap::new(),
+                object_uniforms,
                 scene_cache_frame: 0,
             },
             pipelines: RenderPipelineState {

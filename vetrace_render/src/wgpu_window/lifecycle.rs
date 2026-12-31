@@ -60,7 +60,7 @@ impl WgpuRenderer {
             bindings_invalidated |= self.shadows.shadow_target.drop_evsm_moments();
         }
         if bindings_invalidated {
-            self.scene.scene_draw_cache.clear();
+            self.clear_scene_draws();
         }
     }
 }

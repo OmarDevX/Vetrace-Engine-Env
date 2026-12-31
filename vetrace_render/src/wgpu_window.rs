@@ -209,6 +209,7 @@ struct SceneGpuState {
     /// Kept to be filled again every frame.
     sprite_scratch: Vec<implementation::particle_sprites::GpuSprite>,
     scene_draw_cache: HashMap<u64, CachedSceneDraw>,
+    object_uniforms: implementation::object_uniforms::ObjectUniforms,
     scene_cache_frame: u64,
 }
 
