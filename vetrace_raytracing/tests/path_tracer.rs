@@ -1262,22 +1262,33 @@ fn rays_aim_at_every_one_of_many_lamps() {
 }
 
 #[test]
-fn a_stretched_lamp_gives_as_much_light_as_one_of_that_size() {
+fn stretched_lamps_give_as_much_light_as_those_of_that_size() {
     let Some(mut harness) = Harness::new() else { return };
-    let mut render = |size: Vec3, scale: Vec3| {
+    let mut render = |stretched: bool| {
         let mut scene = Scene::new(0.0, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 40.0);
         scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
-        for x in [-2.5, 2.5] {
-            let place = Transform { translation: Vec3::new(x, 1.0, 0.0), rotation: Quat::from_rotation_z(0.6 * x), scale };
-            let (shape, renderable) = (Shape { primitive: PrimitiveShape::Cube, size }, Renderable { visible: true, ..Renderable::default() });
-            scene.engine.spawn_actor("lamp").with(place).bundle(RenderBundle { shape, material: glow(4.0), renderable }).build();
+        let mut panel = |size: Vec3| {
+            let corners = [Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 0.0, -0.5), Vec3::new(0.5, 0.0, 0.5), Vec3::new(-0.5, 0.0, 0.5)];
+            let vertices = corners.map(|corner| MeshVertex { position: corner * size, normal: Vec3::NEG_Y, ..MeshVertex::default() });
+            let mesh = MeshAsset { name: "panel".into(), vertices: vertices.into(), indices: vec![0, 1, 2, 0, 2, 3], ..MeshAsset::default() };
+            scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_mesh(mesh)
+        };
+        // The thin ones are alike, but not the same.
+        let sizes = [Vec3::new(1.5, 1.0, 0.6), Vec3::new(1.0, 1.0, 0.005), Vec3::new(1.0, 1.0, 0.01)];
+        let same = panel(Vec3::ONE);
+        let meshes = sizes.map(|size| if stretched { same } else { panel(size) });
+        for (i, x) in [-1.0, 0.2, 1.2].into_iter().enumerate() {
+            let scale = if stretched { sizes[i] } else { Vec3::ONE };
+            let place = Transform { translation: Vec3::new(x, 1.0, 0.0), rotation: Quat::from_rotation_y(1.2 + 0.2 * x), scale };
+            let material = glow([1.0, 200.0, 200.0][i]);
+            let renderable = Renderable { visible: true, mesh: Some(meshes[i]), ..Renderable::default() };
+            scene.engine.spawn_actor("lamp").with(place).bundle(RenderBundle { shape: Shape::default(), material, renderable }).build();
         }
         harness.render(&scene, &exact(1), 24, 256)
     };
-    let size = Vec3::new(1.5, 0.1, 0.6);
-    let (stretched, made) = (render(Vec3::ONE, size), render(size, Vec3::ONE));
+    let (stretched, made) = (render(true), render(false));
     let off = stretched.iter().zip(&made).map(|(a, b)| (*a - *b).abs().element_mean()).sum::<f32>() / made.len() as f32 / mean(&made);
-    assert!(off < 0.03, "{off}");
+    assert!(off < 0.01, "{off}");
 }
 
 #[test]

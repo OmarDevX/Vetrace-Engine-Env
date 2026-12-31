@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{Mat4, Vec3};
 use vetrace_render::{RenderFrame, ShadowMode};
@@ -119,7 +119,8 @@ impl EmissiveList {
         // worth aiming shadow rays at.
         glowing.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-        let changed = glowing.iter().any(|(_, _, key, _)| !self.meshes.contains_key(key));
+        let used: HashSet<&MeshKey> = glowing.iter().map(|(_, _, key, _)| key).collect();
+        let changed = used.len() != self.meshes.len() || used.iter().any(|key| !self.meshes.contains_key(*key));
         if changed {
             self.meshes.clear();
             self.shares.clear();
@@ -163,13 +164,16 @@ impl EmissiveList {
 }
 
 /// How much larger an object makes areas, and the shape that it gives them: the lengths of
-/// its axes and the angles between them, without its size.
+/// its axes compared with the longest, and the angles between them.
 fn stretch(object_to_world: &Mat4) -> (f32, [i32; 6]) {
     let [x, y, z] = [object_to_world.x_axis, object_to_world.y_axis, object_to_world.z_axis].map(|axis| axis.truncate());
-    let size = x.length_squared().max(y.length_squared()).max(z.length_squared());
-    // Coarse enough that turning an object doesn't change it.
-    let shape = [x.dot(x), y.dot(y), z.dot(z), x.dot(y), y.dot(z), z.dot(x)].map(|dot| (dot / size * 4096.0).round() as i32);
-    (size, shape)
+    let longest = x.length().max(y.length()).max(z.length());
+    // Coarse enough that turning an object doesn't change it. Lengths by their logarithm,
+    // so that thin ones are told apart too.
+    let coarse = |value: f32| (value * 4096.0).round() as i32;
+    let length = |axis: Vec3| coarse((axis.length() / longest).ln());
+    let angle = |a: Vec3, b: Vec3| coarse(a.dot(b) / (a.length() * b.length()));
+    (longest * longest, [length(x), length(y), length(z), angle(x, y), angle(y, z), angle(z, x)])
 }
 
 /// Adds the triangles of an object to `shares`. Its area is 0 if there is no room for them.
