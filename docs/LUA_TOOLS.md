@@ -45,6 +45,14 @@ placed piece into one mesh per material per square chunk (default 32 m), so
 thousands of pieces draw in a handful of calls and still cull and shadow by
 chunk.
 
+`Modules.require("vetrace/tools/files.lua")` makes pictures and models out of nothing.
+`Files.png(size, paint)` and `Files.jpeg(size, paint[, quality])` ask `paint(u, v)` for the
+color of each pixel, `Files.waves` is noise that can repeat, and `Files.heights` and
+`Files.bumps` turn heights into a normal map. `Files.mesh()` is put together from
+`:surface`, `:face`, `:box`, `:point`, `:triangle` and copies of other meshes with `:add`,
+and `Files.glb()` writes meshes with their materials to a `.glb`. The
+[winter cabin](../examples/winter_cabin/README.md) is made with it.
+
 JSON keeps the difference between `{}` and `[]`, and keeps `null`. Decoded
 objects and arrays remember their kind, `Json.null` stands for `null`, and
 `Json.object()` / `Json.array()` mark tables a tool builds. An unmarked table

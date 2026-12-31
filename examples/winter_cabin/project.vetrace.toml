@@ -1,0 +1,53 @@
+format_version = 1
+
+[project]
+id = "dc3028fd-e096-5d51-b531-abdf40cab82c"
+name = "Winter Cabin"
+version = "0.1.0"
+engine_version = "0.1.0"
+
+[application]
+title = "Winter Cabin"
+width = 1280
+height = 720
+resizable = true
+fullscreen = false
+cursor_grab = true
+cursor_visible = false
+
+[runtime]
+main_scene = "assets/scenes/cabin.vscene"
+autoload_scripts = ["assets/scripts/cabin.lua"]
+
+[features]
+rendering = true
+physics = true
+audio = true
+animation = false
+networking = false
+ui = true
+scripting = true
+
+[scripting]
+language = "lua"
+hot_reload = true
+fail_fast = true
+max_errors_per_frame = 16
+
+[rendering]
+backend = "auto"
+vsync = false
+anti_aliasing = "fxaa"
+ambient_occlusion = "ssao"
+shadow_quality = "high"
+shadow_max_distance = 60.0
+gi_mode = "none"
+ray_tracing = "off"
+dlss_quality = "balanced"
+light_cache = true
+caustics = true
+
+[physics]
+gravity = [0.0, -9.81, 0.0]
+fixed_timestep = 0.016666668
+max_substeps = 8
