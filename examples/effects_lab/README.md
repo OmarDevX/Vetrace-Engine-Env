@@ -1,7 +1,7 @@
 # Effects lab
 
-A small place to look at fog, light shafts, depth of field and motion blur, and at what
-they cost.
+A small place to look at fog, light shafts, depth of field, motion blur and colors, and at
+what they cost.
 
 ```bash
 cargo run --release -p vetrace_player --features raytracing -- examples/effects_lab
@@ -20,6 +20,9 @@ For DLSS, use `--features dlss` as in [ray tracing](../../docs/ray-tracing.md).
 | 5 | Focus: on what is in the middle, or where it was |
 | 6 | Motion blur: off, like film, strong |
 | 7 | Things move or stand still |
+| 8 | Exposure: auto, fixed, and fixed but 3.5 times as bright, for the dark room with ray tracing |
+| 9 | Tone mapping: ACES, neutral, Reinhard, off |
+| 0 | Colors: as they are, warm, cold, strong, faded, black and white |
 | H, Esc | Hide the texts, quit |
 
 Good combinations with ray tracing: the dark room in the evening, the first view at night,

@@ -41,9 +41,9 @@ fn every_key_of_the_effects_lab_works() {
     // Its scripts stop at the first error.
     let mut runtime = VetraceRuntime::load(VetraceProject::load(root).unwrap(), RuntimeMode::Test).unwrap();
     runtime.start().unwrap();
-    for key in ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "V", "H"] {
+    for key in ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "V", "H"] {
         // At least once through all of the choices.
-        for down in [true, false].repeat(4) {
+        for down in [true, false].repeat(7) {
             let input = runtime.engine_mut().get_resource_mut::<InputState>().unwrap();
             input.begin_frame();
             input.set_key_down(key, down);
@@ -52,5 +52,6 @@ fn every_key_of_the_effects_lab_works() {
     }
     // The second of three choices.
     let post = PostProcessing::current(runtime.engine());
-    assert!(post.depth_of_field.enabled && post.motion_blur.enabled, "the keys change nothing");
+    assert!(post.depth_of_field.enabled && post.motion_blur.enabled && !post.auto_exposure, "the keys change nothing");
+    assert!(post.temperature > 0.0, "the colors stay as they are");
 }

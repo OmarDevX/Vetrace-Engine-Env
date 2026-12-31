@@ -31,18 +31,24 @@ Auto exposure can't add light. Shade that is black without it needs some: from t
 | --- | --- |
 | `tone_mapper` | How bright light becomes screen colours: `Aces` has contrast like film, `Neutral` and `Reinhard` are softer, `Off` cuts off what is too bright |
 | `gamma` | 2.2 leaves the picture as it is |
+| `temperature` | From cold and blue (-1) to warm and orange (1). 0 leaves the picture as it is, for `tint` too |
+| `tint` | From green (-1) to magenta (1) |
+| `saturation` | How strong colours are: 0 is black and white, 1 leaves them as they are, 2 is the most |
+| `contrast` | How far bright and dark are apart, from 0.5 to 2. 1 leaves them as they are |
 | `bloom` | Glow around bright things: `enabled`, how bright they must be (`threshold`, where 1 is about as bright as white paper in the light), how strong (`intensity`) and how wide (`radius`) |
 
 ## The order of things
 
 The scene is drawn as light, which can be any amount brighter than white. Reflections
 (`ssr`), ink outlines, depth of field, motion blur and bloom work on that, in this order.
-Then the tone mapper turns it into the colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
+Then temperature, tint, contrast and saturation change it, and the tone mapper turns it
+into the colours of the screen, once and for everything. A game's own `CustomPostProcessPass`es
 come after that and see the same colours as the player, and FXAA is last.
 
 The shader of a `CustomShaderMaterial` returns light too, and what it returns is tone
 mapped with everything else. To get exactly the colour that you ask for, whatever the
-exposure and the tone mapper are, use `screen_color`, which every such shader has:
+exposure and the tone mapper are, use `screen_color`, which every such shader has. Only
+temperature, tint, contrast and saturation still change it, as they do the whole picture:
 
 ```wgsl
 return vec4<f32>(screen_color(vec3<f32>(1.0, 0.5, 0.1)), 1.0);
@@ -91,6 +97,7 @@ keep `RenderSettings::time_seconds`, as custom shaders need too.
 Rendering.set("auto_exposure", true)
 Rendering.set("max_exposure", 4)   -- it is night
 Rendering.set("exposure", 1.5)
+Rendering.set("saturation", 0)     -- a memory, in black and white
 ```
 
 ## Rust

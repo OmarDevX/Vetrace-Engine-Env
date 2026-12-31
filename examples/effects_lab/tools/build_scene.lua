@@ -81,8 +81,8 @@ ball("Gold ball", 0.9, { x - 1.2, 1.35, z - 0.6 }, { 1, 0.76, 0.33 }, { metallic
 cube("Crate", { 1, 1, 1 }, { x + 1.8, 0.5, z - 2 }, WOOD)
 
 local left = Ui.builder("effects_lab/", { anchor = { 0, 0 }, z = 40, color = { 0.95, 0.97, 1 } })
-roots[#roots + 1] = left:panel("Hud card", { 16, 16, 330, 222 }, { background = { 0.02, 0.03, 0.05 } })
-for i = 1, 9 do roots[#roots + 1] = left:label("Hud line " .. i, { 30, 2 + i * 22, 306, 20 }, { font_size = 14 }) end
+roots[#roots + 1] = left:panel("Hud card", { 16, 16, 330, 288 }, { background = { 0.02, 0.03, 0.05 } })
+for i = 1, 12 do roots[#roots + 1] = left:label("Hud line " .. i, { 30, 2 + i * 22, 306, 20 }, { font_size = 14 }) end
 local middle = Ui.builder("effects_lab/", { anchor = { 0.5, 0.5 }, z = 40, color = { 1, 1, 1 } })
 roots[#roots + 1] = middle:label("Hud cross", { 625, 345, 30, 30 }, { font_size = 18, align = "Center" })
 local bottom = Ui.builder("effects_lab/", { anchor = { 0.5, 1 }, z = 40, color = { 0.85, 0.9, 0.95 } })
