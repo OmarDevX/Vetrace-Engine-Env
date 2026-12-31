@@ -634,6 +634,46 @@ fn growing_scenes_keep_earlier_meshes_intact() {
     assert_eq!(harness.tracer.stats().instances, 81);
 }
 
+/// Snow that is walked through changes its meshes all the time.
+#[test]
+fn a_mesh_that_changes_leaves_no_copies() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, 5.0);
+    // A strip of `pieces` that glows, at a height.
+    let strip = |pieces: u32, y: f32| MeshAsset {
+        name: "strip".into(),
+        vertices: (0..=pieces)
+            .flat_map(|i| [-1.0, 1.0].map(|side| MeshVertex {
+                position: Vec3::new(i as f32 / pieces as f32 * 4.0 - 2.0, y + side, 0.0),
+                normal: Vec3::Z,
+                ..MeshVertex::default()
+            }))
+            .collect(),
+        indices: (0..pieces).flat_map(|i| [0, 2, 1, 1, 2, 3].map(|corner| i * 2 + corner)).collect(),
+        revision: 0,
+    };
+    scene.engine.insert_resource(RenderAssets::default());
+    let mesh = scene.engine.get_resource_mut::<RenderAssets>().unwrap().insert_mesh(strip(1, 0.0));
+    scene
+        .engine
+        .spawn_actor("strip")
+        .with(Transform::default())
+        .with(Renderable { mesh: Some(mesh), visible: true, ..Renderable::default() })
+        .with(Material { base_color: Vec3::ZERO, emissive: Vec3::splat(2.0), ..Material::default() })
+        .build();
+    for step in 0..100 {
+        // Of the same size at times, and out of sight every third time.
+        let shown = step % 3 != 0;
+        let changed = strip(1 + step / 2 % 7, if shown { 0.0 } else { 50.0 });
+        scene.engine.get_resource_mut::<RenderAssets>().unwrap().set_mesh(mesh, changed);
+        let seen = center(&harness.render(&scene, &exact(0), 8, 1), 8);
+        assert_close(seen, if shown { 2.0 } else { 0.0 }, 0.001, "the changed mesh");
+    }
+    let Some(report) = harness.device.generate_allocator_report() else { return };
+    let copies = report.allocations.iter().filter(|allocation| allocation.name == "vetrace_raytracing mesh").count();
+    assert!(copies <= 2, "{copies} copies of one mesh");
+}
+
 #[test]
 fn the_image_restarts_only_when_something_changes() {
     let Some(mut harness) = Harness::new() else { return };

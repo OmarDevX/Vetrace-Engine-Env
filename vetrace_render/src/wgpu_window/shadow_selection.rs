@@ -180,11 +180,13 @@ pub(super) fn geometry_cache_key(object: &RenderObject, extra: Option<f32>) -> u
         0x7368617065000000_u64 ^ shape_signature(object.shape.as_ref())
     };
     let scale = outline_scale_signature(object, extra);
-    // A skinned pose changes every frame. Key it by its entity, not by its
-    // pose, so a new pose replaces that entity's buffers (the signature still
-    // carries the pose) instead of piling up a cache entry per frame.
+    // A skinned pose changes every frame, and so can a mesh asset. Key them by their
+    // entity or asset alone, so that what is new replaces the old buffers (the signature
+    // still carries the revision) instead of piling up a cache entry per change.
     let revision = if object.skin.is_some() || object.particle_batch.is_some() {
         0x736b696e00000000_u64 ^ object.cache_id().wrapping_mul(0x9e3779b97f4a7c15)
+    } else if object.mesh.is_some() {
+        0
     } else {
         object.geometry_revision
     };
@@ -386,7 +388,7 @@ mod shadow_distance_tests {
     }
 
     #[test]
-    fn a_skinned_pose_reuses_its_entity_cache_slot() {
+    fn poses_and_edited_meshes_reuse_their_cache_slot() {
         let object = |entity: u64, skin: Option<f32>| RenderObject {
             entity: vetrace_core::Entity(entity),
             name: None,
@@ -412,6 +414,10 @@ mod shadow_distance_tests {
         assert_ne!(geometry_cache_key(&a, None), geometry_cache_key(&object(8, Some(0.0)), None));
         assert_eq!(geometry_cache_key(&object(7, None), None), geometry_cache_key(&object(9, None), None),
             "static meshes stay shared between entities");
+
+        let mut edited = object(7, None);
+        edited.geometry_revision = 2;
+        assert_eq!(geometry_cache_key(&edited, None), geometry_cache_key(&object(7, None), None), "one slot per mesh asset");
     }
 }
 
