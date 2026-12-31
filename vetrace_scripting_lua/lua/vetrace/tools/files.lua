@@ -1,5 +1,13 @@
--- Writes the playground's own pictures, meshes and sounds, so that nothing in it
--- needs a license.
+-- Vetrace standard library: makes pictures and models out of nothing, for headless tools.
+--
+--   local Files = Modules.require("vetrace/tools/files.lua")
+--   Files.write("assets/textures/dots.png", Files.png(64, function(u, v) return u, v, 0 end))
+--   local glb = Files.glb()
+--   local red = glb:material({ pbrMetallicRoughness = { baseColorFactor = { 1, 0, 0, 1 } } })
+--   glb:write("assets/models/box.glb", { glb:node({ mesh = glb:mesh("Box", Files.mesh():box(1, 1, 1), red) }) })
+--
+-- Needs the tool globals (`Image`, `Gltf`, `Json`), so it runs under `vetrace-tool`, not
+-- inside a game.
 local Files = {}
 
 function Files.write(path, bytes)
@@ -63,10 +71,51 @@ function Files.png(size, paint)
     return (Image.resize(png, size, { format = "png" }))
 end
 
+-- The same as a JPEG, which is much smaller for pictures with fine grain.
+function Files.jpeg(size, paint, quality)
+    return (Image.resize(Files.png(size, paint), size, { format = "jpeg", quality = quality or 90 }))
+end
+
 -- Repeatable noise from 0 to 1.
 function Files.noise(x, y, seed)
     local n = math.sin(x * 127.1 + y * 311.7 + (seed or 0) * 74.7) * 43758.5453
     return n - math.floor(n)
+end
+
+-- The same, but smooth over a distance of 1. With `wide` and `high` it repeats after so many.
+function Files.waves(x, y, seed, wide, high)
+    local left, top = math.floor(x), math.floor(y)
+    local a, b = x - left, y - top
+    a, b = a * a * (3 - 2 * a), b * b * (3 - 2 * b)
+    local right, bottom = left + 1, top + 1
+    if wide then left, right = left % wide, right % wide end
+    if high then top, bottom = top % high, bottom % high end
+    local noise = Files.noise
+    local upper = noise(left, top, seed) * (1 - a) + noise(right, top, seed) * a
+    local lower = noise(left, bottom, seed) * (1 - a) + noise(right, bottom, seed) * a
+    return upper * (1 - b) + lower * b
+end
+
+-- The heights of a picture that repeats, once for each pixel, for the pictures that follow
+-- from them: `heights(u, v)` looks them up.
+function Files.heights(size, height)
+    local known = {}
+    for y = 0, size - 1 do
+        for x = 0, size - 1 do known[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size) end
+    end
+    return function(u, v) return known[math.floor(v * size) % size * size + math.floor(u * size) % size] end
+end
+
+-- Paints the normal map of heights. `steepness` is the height of 1 in pictures' widths.
+function Files.bumps(size, heights, steepness)
+    local step = 1 / size
+    local strength = steepness * size / 2
+    return function(u, v)
+        local x = (heights(u - step, v) - heights(u + step, v)) * strength
+        local y = (heights(u, v + step) - heights(u, v - step)) * strength
+        local length = math.sqrt(x * x + y * y + 1)
+        return x / length / 2 + 0.5, y / length / 2 + 0.5, 1 / length / 2 + 0.5
+    end
 end
 
 -- ---- Meshes ----------------------------------------------------------------
@@ -102,6 +151,49 @@ function Mesh:surface(columns, rows, surface)
             local b = a + columns + 1
             for _, index in ipairs({ a, a + 1, b + 1, a, b + 1, b }) do self.indices[#self.indices + 1] = index end
         end
+    end
+    return self
+end
+
+-- One point, whose number is returned. `color` is what multiplies that of the material.
+function Mesh:point(position, normal, uv, color)
+    local i = #self.positions + 1
+    self.positions[i], self.normals[i], self.uvs[i] = position, normal, uv
+    if color then
+        self.colors = self.colors or {}
+        self.colors[i] = color
+    end
+    return i - 1
+end
+
+function Mesh:triangle(a, b, c)
+    local at = #self.indices
+    self.indices[at + 1], self.indices[at + 2], self.indices[at + 3] = a, b, c
+end
+
+-- Adds a copy of another mesh at `at`. `axes` are where its x, y and z go, if they turn or
+-- stretch.
+function Mesh:add(other, at, axes)
+    local first = #self.positions
+    local x, y, z = { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }
+    if axes then x, y, z = axes[1], axes[2], axes[3] end
+    local place = function(p, a, b, c)
+        return { x[1] * p[1] * a + y[1] * p[2] * b + z[1] * p[3] * c, x[2] * p[1] * a + y[2] * p[2] * b + z[2] * p[3] * c, x[3] * p[1] * a + y[3] * p[2] * b + z[3] * p[3] * c }
+    end
+    local size = function(axis) return 1 / (axis[1] ^ 2 + axis[2] ^ 2 + axis[3] ^ 2) end
+    local a, b, c = size(x), size(y), size(z)
+    for i, p in ipairs(other.positions) do
+        local moved, normal = place(p, 1, 1, 1), place(other.normals[i], a, b, c)
+        local length = math.sqrt(normal[1] ^ 2 + normal[2] ^ 2 + normal[3] ^ 2)
+        for k = 1, 3 do moved[k], normal[k] = moved[k] + at[k], normal[k] / length end
+        self:point(moved, normal, other.uvs[i], other.colors and other.colors[i])
+    end
+    -- What is mirrored has to turn its triangles around.
+    local mirrored = x[1] * (y[2] * z[3] - y[3] * z[2]) + x[2] * (y[3] * z[1] - y[1] * z[3]) + x[3] * (y[1] * z[2] - y[2] * z[1]) < 0
+    for i = 1, #other.indices, 3 do
+        local p, q, r = other.indices[i], other.indices[i + 1], other.indices[i + 2]
+        if mirrored then q, r = r, q end
+        self:triangle(first + p, first + q, first + r)
     end
     return self
 end
@@ -160,7 +252,7 @@ Glb.__index = Glb
 
 function Files.glb()
     return setmetatable({ parts = {}, length = 0, doc = {
-        asset = { version = "2.0", generator = "Vetrace playground" },
+        asset = { version = "2.0", generator = "Vetrace" },
         scene = 0, scenes = { { nodes = Json.array() } },
         nodes = Json.array(), meshes = Json.array(), materials = Json.array(),
         accessors = Json.array(), bufferViews = Json.array(),
@@ -208,12 +300,16 @@ function Glb:indices(values)
     })
 end
 
-function Glb:texture(png)
-    self.doc.images = self.doc.images or Json.array()
-    self.doc.textures = self.doc.textures or Json.array()
-    local image = add(self.doc.images, { bufferView = self:bytes(png), mimeType = "image/png" })
-    return add(self.doc.textures, { source = image })
+local function texture(glb, image)
+    glb.doc.images = glb.doc.images or Json.array()
+    glb.doc.textures = glb.doc.textures or Json.array()
+    return add(glb.doc.textures, { source = add(glb.doc.images, image) })
 end
+
+function Glb:texture(png) return texture(self, { bufferView = self:bytes(png), mimeType = "image/png" }) end
+
+-- A picture in a file of its own, for several models. `path` starts from the model's folder.
+function Glb:texture_file(path) return texture(self, { uri = path }) end
 
 function Glb:material(material) return add(self.doc.materials, material) end
 
@@ -227,6 +323,17 @@ function Glb:mesh(name, mesh, material, target)
         },
         indices = self:indices(mesh.indices), material = material,
     }
+    if mesh.colors then
+        local bytes = {}
+        for i = 1, #mesh.positions do
+            local color = mesh.colors[i] or { 1, 1, 1 }
+            local byte = function(value) return math.floor(math.max(0, math.min(value, 1)) * 255 + 0.5) end
+            bytes[i] = string.char(byte(color[1]), byte(color[2]), byte(color[3]), 255)
+        end
+        primitive.attributes.COLOR_0 = add(self.doc.accessors, {
+            bufferView = self:bytes(table.concat(bytes)), componentType = 5121, normalized = true, count = #bytes, type = "VEC4",
+        })
+    end
     local out = { name = name, primitives = { primitive } }
     if target then
         primitive.targets = { { POSITION = self:numbers(target, "VEC3") } }

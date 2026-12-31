@@ -1,6 +1,6 @@
 -- Makes the playground's pictures, models and sounds:
 --   vetrace-tool run examples/playground tools/build_assets.lua
-local Files = dofile("tools/lib/files.lua")
+local Files = Modules.require("vetrace/tools/files.lua")
 local noise, pi = Files.noise, math.pi
 
 local function mix(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
