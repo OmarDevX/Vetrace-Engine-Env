@@ -183,8 +183,8 @@ impl FogVolume {
         pass.dispatch_workgroups(CELLS[0].div_ceil(8), CELLS[1].div_ceil(8), 1);
     }
 
-    /// How many workgroups of 4x4x4 cells there are to light.
-    pub fn light_groups_of_cells() -> [u32; 3] { CELLS.map(|cells| cells.div_ceil(4)) }
+    /// How many workgroups of `size` it takes to light all cells.
+    pub fn light_groups(size: [u32; 3]) -> [u32; 3] { std::array::from_fn(|i| CELLS[i].div_ceil(size[i])) }
 
     fn make_cells(&self, device: &wgpu::Device) -> FogCells {
         let light = [(); 2].map(|_| fog_cells(device, CELLS));
@@ -382,7 +382,7 @@ impl WgpuRenderer {
         pass.set_bind_group(0, &shadows, &[]);
         pass.set_bind_group(1, &self.scene.camera_bind_group, &[]);
         pass.set_bind_group(2, fog_group, &[]);
-        let [x, y, z] = FogVolume::light_groups_of_cells();
+        let [x, y, z] = FogVolume::light_groups([4; 3]);
         pass.dispatch_workgroups(x, y, z);
         environment.fog.gather(&mut pass);
     }

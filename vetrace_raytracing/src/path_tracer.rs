@@ -777,7 +777,7 @@ impl PathTracer {
             if let (Some(group), Some(light)) = (self.fog.light_group(), self.pipelines.light_fog(kind)) {
                 pass.set_pipeline(light);
                 pass.set_bind_group(2, group, &[]);
-                let [x, y, z] = FogVolume::light_groups_of_cells();
+                let [x, y, z] = FogVolume::light_groups([2, 2, 64]);
                 pass.dispatch_workgroups(x, y, z);
                 self.fog.gather(&mut pass);
             }
