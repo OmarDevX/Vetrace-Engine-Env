@@ -17,7 +17,16 @@ fn engine_pass(pass_id: &str, wgsl: &str, params: Vec<f32>) -> CustomPostProcess
 }
 
 fn tone_mapping_pass(post: &PostProcessing) -> CustomPostProcessPass {
-    engine_pass("vetrace_tone_mapping", TONE_MAP_PASS_WGSL, vec![post.tone_mapper.shader_value(), post.gamma])
+    let white = post.white_balance();
+    engine_pass("vetrace_tone_mapping", TONE_MAP_PASS_WGSL, vec![
+        post.tone_mapper.shader_value(),
+        post.gamma,
+        post.saturation.clamp(0.0, 2.0),
+        post.contrast.clamp(0.5, 2.0),
+        white.x,
+        white.y,
+        white.z,
+    ])
 }
 
 fn fxaa_pass() -> CustomPostProcessPass {

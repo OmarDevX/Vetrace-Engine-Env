@@ -72,6 +72,18 @@ pub struct PostProcessing {
     /// 2.2 leaves the picture as it is.
     #[vetrace(min = 1.0, max = 3.0, step = 0.01)]
     pub gamma: f32,
+    /// -1 is cold and blue, 1 is warm and orange.
+    #[vetrace(min = -1.0, max = 1.0, step = 0.01)]
+    pub temperature: f32,
+    /// -1 is green, 1 is magenta.
+    #[vetrace(min = -1.0, max = 1.0, step = 0.01)]
+    pub tint: f32,
+    /// How strong colours are. 0 is black and white, 1 leaves them as they are.
+    #[vetrace(min = 0.0, max = 2.0, step = 0.01)]
+    pub saturation: f32,
+    /// How far bright and dark are apart. 1 leaves them as they are.
+    #[vetrace(min = 0.5, max = 2.0, step = 0.01)]
+    pub contrast: f32,
 
     /// Glow around bright things.
     pub bloom: Bloom,
@@ -96,6 +108,10 @@ impl Default for PostProcessing {
             adaptation_speed: 2.0,
             tone_mapper: ToneMapper::default(),
             gamma: 2.2,
+            temperature: 0.0,
+            tint: 0.0,
+            saturation: 1.0,
+            contrast: 1.0,
             bloom: Bloom::default(),
             depth_of_field: DepthOfField::default(),
             motion_blur: MotionBlur::default(),
@@ -108,7 +124,7 @@ impl Default for PostProcessing {
 const ACES: [f32; 5] = [2.51, 0.03, 2.43, 0.59, 0.14];
 const NEUTRAL: [f32; 5] = [6.2, 0.5, 6.2, 1.7, 0.06];
 
-/// As in `tone_mapping.wgsl`.
+/// As in `tone_mapping.wgsl`, without the grading of `tone_map_pass.wgsl`.
 impl PostProcessing {
     /// The colour on screen, before sRGB, of light that has the exposure in it already.
     pub fn shown(&self, light: Vec3) -> Vec3 {
@@ -147,6 +163,14 @@ impl PostProcessing {
 }
 
 impl PostProcessing {
+    /// What `temperature` and `tint` multiply light with, as a camera's white balance does.
+    /// Grey stays as bright as it was.
+    pub(crate) fn white_balance(&self) -> Vec3 {
+        let (warm, tint) = (self.temperature.clamp(-1.0, 1.0) * 0.5, self.tint.clamp(-1.0, 1.0) * 0.4);
+        let gain = Vec3::from_array([warm, -tint, -warm].map(f32::exp2));
+        gain / gain.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+    }
+
     fn in_scene(engine: &Engine) -> Option<Entity> {
         engine.raw_world().query::<Self>().into_iter().map(|(entity, _)| entity).min_by_key(|entity| entity.0)
     }
@@ -189,6 +213,18 @@ mod tests {
                     assert!(shown.abs_diff_eq(color, 0.001), "{tone_mapper:?}: {color} came back as {shown}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn white_balance_changes_the_colour_of_grey_but_not_how_bright_it_is() {
+        let white = |temperature, tint| PostProcessing { temperature, tint, ..PostProcessing::default() }.white_balance();
+        assert_eq!(white(0.0, 0.0), Vec3::ONE);
+        let (warm, green) = (white(1.0, 0.0), white(0.0, -1.0));
+        assert!(warm.x > 1.0 && warm.z < 1.0, "warm is {warm}");
+        assert!(green.y > 1.0 && green.x < 1.0 && green.z < 1.0, "green is {green}");
+        for gain in [warm, green] {
+            assert!((gain.dot(Vec3::new(0.2126, 0.7152, 0.0722)) - 1.0).abs() < 0.0001, "{gain} isn't as bright as grey");
         }
     }
 

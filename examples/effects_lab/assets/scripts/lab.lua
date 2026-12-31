@@ -46,9 +46,28 @@ local function trace(mode)
     end
 end
 
+-- With a fixed exposure, dark places stay as dark as they are.
+local function expose(auto, exposure)
+    return function()
+        set("auto_exposure", auto)
+        set("exposure", exposure)
+    end
+end
+
+local function curve(name) return function() set("tone_mapper", name) end end
+
+local function grade(temperature, tint, saturation, contrast)
+    return function()
+        set("temperature", temperature)
+        set("tint", tint)
+        set("saturation", saturation)
+        set("contrast", contrast)
+    end
+end
+
 local function nothing() end
 
--- A number key takes the next choice. The first one is there at the start.
+-- A number key takes the next choice, 0 that of the tenth. The first one is there at the start.
 local SETTINGS = {
     { title = "Ray tracing", { "off", trace("off") }, { "denoised", trace("denoised") }, { "DLSS", trace("dlss") }, { "reference, nothing moves", trace("reference") } },
     { title = "Fog", { "thick", fog(0.08) }, { "thin", fog(0.025) }, { "off", fog(0) } },
@@ -57,6 +76,10 @@ local SETTINGS = {
     { title = "Focus", { "what is in the middle", nothing }, { "stays", nothing } },
     { title = "Motion blur", { "off", shutter(0) }, { "like film, 1/48 s", shutter(1 / 48) }, { "strong, 1/15 s", shutter(1 / 15) } },
     { title = "Things", { "move", nothing }, { "stand still", nothing } },
+    { title = "Exposure", { "auto", expose(true, 0.8) }, { "fixed", expose(false, 0.8) }, { "fixed, 3.5 times as bright", expose(false, 2.8) } },
+    { title = "Tone mapping", { "ACES", curve("aces") }, { "neutral", curve("neutral") }, { "Reinhard", curve("reinhard") }, { "off", curve("off") } },
+    { title = "Colors", { "as they are", grade(0, 0, 1, 1) }, { "warm", grade(0.5, 0, 1.1, 1.05) }, { "cold", grade(-0.5, 0, 0.9, 1.1) },
+        { "strong", grade(0, 0, 1.35, 1.2) }, { "faded", grade(0.15, 0, 0.6, 0.85) }, { "black and white", grade(0, 0, 0, 1.15) } },
 }
 local TRACING, FOCUS, THINGS = 1, 5, 7
 
@@ -74,7 +97,7 @@ function Lab:ready()
     self.time, self.fps, self.focus, self.hidden = 0, 0, 4, false
     self.ball, self.fan = Scene.find_by_name("Rolling ball"), Scene.find_by_name("Fan")
     self.card, self.cross, self.keys, self.lines = Widgets.find("Hud card", { alpha = 0.6 }), Widgets.find("Hud cross"), Widgets.find("Hud keys"), {}
-    for i = 1, 9 do self.lines[i] = Widgets.find("Hud line " .. i) end
+    for i = 1, #SETTINGS + 2 do self.lines[i] = Widgets.find("Hud line " .. i) end
     for _, setting in ipairs(SETTINGS) do setting.now = 1; setting[1][2]() end
     self:look_at_view(1)
 end
@@ -112,7 +135,7 @@ end
 function Lab:update(dt)
     self.fps = self.fps + ((dt > 0 and 1 / dt or 0) - self.fps) * math.min(1, dt * 3)
     for i, setting in ipairs(SETTINGS) do
-        if Input.key_pressed("Digit" .. i) then
+        if Input.key_pressed("Digit" .. i % 10) then
             setting.now = setting.now % #setting + 1
             setting[setting.now][2]()
         end
@@ -143,7 +166,7 @@ end
 function Lab:draw_hud()
     local shown = not self.hidden
     local lines = { ("%.0f fps"):format(self.fps) }
-    for i, setting in ipairs(SETTINGS) do lines[#lines + 1] = ("%d   %s: %s"):format(i, setting.title, setting[setting.now][1]) end
+    for i, setting in ipairs(SETTINGS) do lines[#lines + 1] = ("%d   %s: %s"):format(i % 10, setting.title, setting[setting.now][1]) end
     lines[#lines + 1] = "V   View: " .. (self.view and VIEWS[self.view][1] or "your own")
     for i, line in ipairs(self.lines) do line:show(shown):set_text(lines[i]) end
     self.card:show(shown)
