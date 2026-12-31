@@ -122,8 +122,12 @@ pub(super) mod fog_volume;
 pub(super) mod motion_blur;
 #[path = "depth_of_field.rs"]
 pub(super) mod depth_of_field;
+#[path = "readback.rs"]
+mod readback;
 #[path = "exposure_meter.rs"]
 pub(super) mod exposure_meter;
+#[path = "focus_meter.rs"]
+pub(super) mod focus_meter;
 #[path = "pipeline_reload.rs"]
 mod pipeline_reload;
 #[allow(unused_imports)]
@@ -363,6 +367,7 @@ mod active_inline_shader_validation_tests {
             ("tone mapping", TONE_MAP_PASS_WGSL),
             ("bloom", bloom::BLOOM_WGSL),
             ("depth of field", depth_of_field::DEPTH_OF_FIELD_WGSL),
+            ("focus meter", focus_meter::FOCUS_METER_WGSL),
             ("fog", fog_volume::FOG_SHADOWS_WGSL),
             ("fog background", fog_volume::FOG_BACKGROUND_WGSL),
             ("motion blur", motion_blur::MOTION_BLUR_WGSL),

@@ -21,7 +21,7 @@ autoload_scripts = ["assets/scripts/lab.lua"]
 
 [features]
 rendering = true
-physics = true
+physics = false
 audio = false
 animation = false
 networking = false

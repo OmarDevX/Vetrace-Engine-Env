@@ -48,6 +48,7 @@ end
 local function lens(width)
     return function()
         set("depth_of_field", width > 0)
+        set("auto_focus", true)
         set("lens_width", width)
     end
 end
@@ -68,7 +69,7 @@ local SETTINGS = {
     { title = "Depth of field", { "off", lens(0) }, { "like a camera", lens(0.03) }, { "strong", lens(0.1) } },
     { title = "Motion blur", { "off", shutter(0) }, { "like film", shutter(1 / 48) } },
 }
-local TRACING, LENS = 1, 5
+local TRACING = 1
 
 local function choose(setting, number)
     setting.now = number
@@ -82,7 +83,7 @@ function Game:ready()
     self.body = self.player:get_component("vetrace.physics.character_body_3d")
     self.at = self.player:get_component("vetrace.core.transform").translation
     self.turn, self.tilt, self.walked, self.left, self.bob = 0.09, 0, 0, false, 0
-    self.time, self.fps, self.focus, self.flowed, self.hidden = 0, 60, 6, 0, false
+    self.time, self.fps, self.flowed, self.hidden = 0, 60, 0, false
     self.balls, self.splash = {}, 0
     self.door = { thing = Scene.find_by_name("Door"), open = 1, now = 1 }
     self.rollers = {}
@@ -284,14 +285,6 @@ function Game:move_nature(dt)
     part("Fire", "vetrace.render.emissive_light_emitter").intensity = 3 * flicker
 end
 
-function Game:focus_eyes(dt)
-    if SETTINGS[LENS].now == 1 then return end
-    local hit = Physics.raycast({ self.eye[1] + self.look[1] * 0.45, self.eye[2] + self.look[2] * 0.45, self.eye[3] + self.look[3] * 0.45 }, self.look, 60)
-    local want = hit and hit.distance + 0.45 or 60
-    self.focus = math.abs(want - self.focus) < 0.01 and want or self.focus + (want - self.focus) * math.min(1, dt * 7)
-    set("focus_distance", self.focus)
-end
-
 function Game:draw_hud(at_door)
     local shown = not self.hidden
     local lines = { ("%.0f fps"):format(self.fps) }
@@ -327,7 +320,6 @@ function Game:update(dt)
     self:roll_snowballs(dt)
     local at_door = self:swing_door(dt)
     self:move_nature(dt)
-    self:focus_eyes(dt)
     Camera.set_position(self.eye[1], self.eye[2], self.eye[3])
     Camera.set_target(self.eye[1] + self.look[1], self.eye[2] + self.look[2], self.eye[3] + self.look[3])
     self:draw_hud(at_door)

@@ -1,6 +1,7 @@
 use super::exposure_meter::ExposureMeter;
+use super::focus_meter::FocusMeter;
 use super::*;
-use crate::components::{AutoExposure, PostProcessing};
+use crate::components::{AutoExposure, AutoFocus, PostProcessing};
 
 // Main frame orchestration for WgpuRenderTarget.
 
@@ -109,6 +110,9 @@ impl WgpuRenderer {
             }
             self.post_process.exposure_meter = Some(meter);
         }
+        if let Some(meter) = &mut self.post_process.focus_meter {
+            meter.measure(&self.core.device, &mut encoder, &self.core.depth.sample_view, &frame.camera, frame.settings.visible_area);
+        }
         self.render_outline_draws(&mut encoder, scene_output, &outline_draws);
         if Self::surface_buffer_needed_for_frame(frame) {
             self.render_surface_buffer(&mut encoder, &opaque_draws);
@@ -180,16 +184,24 @@ impl WgpuRenderer {
         true
     }
 
-    /// Call before building a frame, to let auto exposure adapt to the ones before it.
-    pub fn update_auto_exposure(&mut self, engine: &mut Engine) {
+    /// Call before building a frame, to let auto exposure and auto focus follow what the
+    /// ones before it showed.
+    pub fn adapt_to_scene(&mut self, engine: &mut Engine) {
         let post = PostProcessing::current(engine);
-        if !post.auto_exposure {
+        if post.auto_exposure {
+            let meter = self.post_process.exposure_meter.get_or_insert_with(|| ExposureMeter::new(&self.core.device));
+            engine.insert_resource(AutoExposure(meter.update(&self.core.device, &post)));
+        } else {
             self.post_process.exposure_meter = None;
             engine.remove_resource::<AutoExposure>();
-            return;
         }
-        let meter = self.post_process.exposure_meter.get_or_insert_with(|| ExposureMeter::new(&self.core.device));
-        engine.insert_resource(AutoExposure(meter.update(&self.core.device, &post)));
+        if post.depth_of_field.enabled && post.depth_of_field.auto_focus {
+            let meter = self.post_process.focus_meter.get_or_insert_with(|| FocusMeter::new(&self.core.device));
+            if let Some(distance) = meter.update(&self.core.device) { engine.insert_resource(AutoFocus(distance)); }
+        } else {
+            self.post_process.focus_meter = None;
+            engine.remove_resource::<AutoFocus>();
+        }
     }
 
     pub(super) fn update_camera_uniform_for_frame(&self, frame: &RenderFrame) {

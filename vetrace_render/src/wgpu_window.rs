@@ -164,6 +164,7 @@ struct PostProcessRendererState {
     ssao_composite_pipeline: wgpu::RenderPipeline,
     /// While auto exposure is on.
     exposure_meter: Option<implementation::exposure_meter::ExposureMeter>,
+    focus_meter: Option<implementation::focus_meter::FocusMeter>,
     ssao_layout: wgpu::BindGroupLayout,
     ssao_blur_layout: wgpu::BindGroupLayout,
     ssao_composite_layout: wgpu::BindGroupLayout,

@@ -1,14 +1,10 @@
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
-
 use wgpu::util::DeviceExt;
 
+use super::readback::Readbacks;
 use super::*;
 use crate::components::PostProcessing;
 
-/// Rows of 256 bytes, as copies to buffers need.
 const CELLS: (u32, u32) = (64, 36);
-const ROW_BYTES: u32 = CELLS.0 * 4;
 /// How bright a scene is that looks right as it is, such as a sunny day.
 const DAYLIGHT: f32 = 0.4;
 /// Eyes get used to a part of any difference, on a logarithmic scale. With all of it,
@@ -19,25 +15,14 @@ const DARK: f32 = -7.0;
 /// More than any cell measures that shows some of the scene.
 const EMPTY: f32 = 100.0;
 
-const FREE: u8 = 0;
-const RECORDED: u8 = 1;
-const MAPPING: u8 = 2;
-const MAPPED: u8 = 3;
-
-struct Readback {
-    buffer: wgpu::Buffer,
-    state: Arc<AtomicU8>,
-    /// The exposure of the picture that was measured.
-    exposure: f32,
-}
-
 /// Finds the exposure that suits the scene, for `PostProcessing::auto_exposure`. It
 /// measures the picture a few frames late, which its slow changes hide.
 pub(crate) struct ExposureMeter {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     cells: wgpu::Texture,
-    readbacks: [Readback; 3],
+    /// With the exposure of the picture that was measured.
+    readbacks: Readbacks<f32>,
     adaptation: Adaptation,
     updated: Instant,
 }
@@ -88,40 +73,14 @@ impl ExposureMeter {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let readbacks = std::array::from_fn(|_| Readback {
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("vetrace exposure meter readback"),
-                size: (ROW_BYTES * CELLS.1) as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            }),
-            state: Arc::new(AtomicU8::new(FREE)),
-            exposure: 1.0,
-        });
+        let readbacks = Readbacks::new(device, &cells);
         Self { layout, pipeline, cells, readbacks, adaptation: Adaptation::default(), updated: Instant::now() }
     }
 
     /// Takes in what has been measured, and returns the exposure for the next frame.
     pub fn update(&mut self, device: &wgpu::Device, post: &PostProcessing) -> f32 {
-        for readback in &self.readbacks {
-            if readback.state.load(Ordering::Acquire) != RECORDED { continue; }
-            readback.state.store(MAPPING, Ordering::Release);
-            let state = readback.state.clone();
-            readback.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-                state.store(if result.is_ok() { MAPPED } else { FREE }, Ordering::Release);
-            });
-        }
-        // Only runs callbacks that are ready.
-        let _ = device.poll(wgpu::PollType::Poll);
-        for readback in &self.readbacks {
-            if readback.state.load(Ordering::Acquire) != MAPPED { continue; }
-            if let Ok(mapped) = readback.buffer.slice(..).get_mapped_range() {
-                if let Some(brightness) = scene_brightness(bytemuck::cast_slice(&mapped).to_vec()) {
-                    self.adaptation.look(brightness, readback.exposure);
-                }
-            }
-            readback.buffer.unmap();
-            readback.state.store(FREE, Ordering::Release);
+        for (cells, exposure) in self.readbacks.take(device) {
+            if let Some(brightness) = scene_brightness(cells) { self.adaptation.look(brightness, exposure); }
         }
         let seconds = self.updated.elapsed().as_secs_f32();
         self.updated = Instant::now();
@@ -140,7 +99,7 @@ impl ExposureMeter {
         background: Option<[f32; 4]>,
         post: &PostProcessing,
     ) {
-        let Some(readback) = self.readbacks.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else { return; };
+        if !self.readbacks.has_room() { return; }
         let uniform = [
             [CELLS.0 as f32, CELLS.1 as f32, 0.0, 0.0],
             background.unwrap_or([-1.0; 4]),
@@ -177,16 +136,7 @@ impl ExposureMeter {
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        encoder.copy_texture_to_buffer(
-            self.cells.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback.buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(ROW_BYTES), rows_per_image: None },
-            },
-            self.cells.size(),
-        );
-        readback.exposure = post.exposure.max(0.0001);
-        readback.state.store(RECORDED, Ordering::Release);
+        self.readbacks.record(encoder, &self.cells, post.exposure.max(0.0001));
     }
 }
 
