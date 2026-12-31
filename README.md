@@ -97,6 +97,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 - [Web runtime and examples](docs/WEB.md)
 - [Models in Studio](docs/models.md)
 - [Sun and sky](docs/atmosphere.md)
+- [Snow](docs/snow.md)
 - [Exposure, colours and glow](docs/post-processing.md)
 - [Ray tracing in projects](docs/ray-tracing.md)
 - [Path tracing plugin](vetrace_raytracing/README.md)
@@ -115,6 +116,7 @@ Runtime `Actor`/`Entity` handles are generational. Persistent scene, save, edito
 | `vetrace_render` | WGPU rendering and Actor render extensions |
 | `vetrace_raytracing` | Optional path tracing plugin for GPUs with ray tracing hardware |
 | `vetrace_atmosphere` | Skies with day, sunset and night, for both renderers ([guide](docs/atmosphere.md)) |
+| `vetrace_snow` | Snow on the ground that things leave tracks in ([guide](docs/snow.md)) |
 | `vetrace_particles` | Fire, smoke, sparks and other particle effects ([guide](docs/particles.md)) |
 | `vetrace_physics` | Rapier integration and Actor physics extensions |
 | `vetrace_net` | Networking, RPCs, replication, and Actor-first helpers |

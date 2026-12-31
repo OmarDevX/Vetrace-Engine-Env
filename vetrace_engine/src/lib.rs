@@ -25,6 +25,8 @@ pub use vetrace_lua_tools as lua_tools;
 pub use vetrace_net as net;
 #[cfg(feature = "particles")]
 pub use vetrace_particles as particles;
+#[cfg(feature = "snow")]
+pub use vetrace_snow as snow;
 #[cfg(feature = "ui")]
 pub use vetrace_ui as ui;
 #[cfg(feature = "animation")]

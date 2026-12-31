@@ -315,6 +315,8 @@ mod tests {
             normal_scale: 0.7,
             occlusion_strength: 0.6,
             base_color_texture_path: Some("assets/a.png".to_owned()),
+            normal_texture_path: Some("assets/b.png".to_owned()),
+            metallic_roughness_texture_path: Some("assets/c.png".to_owned()),
             uv_scale: glam::Vec2::new(2.0, 3.0),
             ..Material::default()
         };

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use vetrace_render::{AlphaMode, Material};
 
 /// A [`Material`] in a scene file: everything but its textures, which only live as
-/// long as the engine, except for the one that has a path.
+/// long as the engine, except for those that have a path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SceneMaterial {
@@ -22,6 +22,10 @@ pub struct SceneMaterial {
     pub normal_scale: f32,
     pub occlusion_strength: f32,
     pub base_color_texture_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normal_texture_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metallic_roughness_texture_path: Option<String>,
     pub uv_scale: [f32; 2],
 }
 
@@ -43,6 +47,8 @@ impl SceneMaterial {
             normal_scale: material.normal_scale,
             occlusion_strength: material.occlusion_strength,
             base_color_texture_path: material.base_color_texture_path.clone(),
+            normal_texture_path: material.normal_texture_path.clone(),
+            metallic_roughness_texture_path: material.metallic_roughness_texture_path.clone(),
             uv_scale: material.uv_scale.to_array(),
         }
     }
@@ -66,6 +72,8 @@ impl SceneMaterial {
             normal_scale: self.normal_scale,
             occlusion_strength: self.occlusion_strength,
             base_color_texture_path: self.base_color_texture_path.clone(),
+            normal_texture_path: self.normal_texture_path.clone(),
+            metallic_roughness_texture_path: self.metallic_roughness_texture_path.clone(),
             uv_scale: Vec2::from_array(self.uv_scale).max(Vec2::splat(0.0001)),
             ..Material::default()
         }

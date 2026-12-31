@@ -12,6 +12,7 @@ vetrace_physics = { path = "../vetrace_physics" }
 vetrace_net = { path = "../vetrace_net" }
 vetrace_raytracing = { path = "../vetrace_raytracing", optional = true }
 vetrace_render = { path = "../vetrace_render" }
+vetrace_snow = { path = "../vetrace_snow" }
 vetrace_ui = { path = "../vetrace_ui" }
 vetrace_scene = { path = "../vetrace_scene", features = ["physics"] }
 vetrace_project = { path = "../vetrace_project" }

@@ -24,7 +24,7 @@ impl Default for AlphaMode {
 
 /// Lightweight PBR-style material data. Backend-specific GPU material types
 /// should live beside the actual renderer implementation, not in core.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Material {
     pub base_color: Vec3,
     /// Optional base-color/albedo texture. Renderers that do not support textures
@@ -42,8 +42,14 @@ pub struct Material {
     pub uv_scale: Vec2,
     /// Optional tangent-space normal map. Uses glTF convention where +Y is up.
     pub normal_texture: Option<TextureHandle>,
+    /// Where scenes load `normal_texture` from.
+    #[serde(default)]
+    pub normal_texture_path: Option<String>,
     /// Optional packed glTF metallic-roughness texture: G = roughness, B = metallic.
     pub metallic_roughness_texture: Option<TextureHandle>,
+    /// Where scenes load `metallic_roughness_texture` from.
+    #[serde(default)]
+    pub metallic_roughness_texture_path: Option<String>,
     /// Optional occlusion map. glTF stores occlusion in the red channel.
     pub occlusion_texture: Option<TextureHandle>,
     /// A precomputed UV2 light atlas packed into the occlusion slot: RGB is
@@ -85,7 +91,9 @@ impl Default for Material {
             base_color_texture_path: None,
             uv_scale: Vec2::ONE,
             normal_texture: None,
+            normal_texture_path: None,
             metallic_roughness_texture: None,
+            metallic_roughness_texture_path: None,
             occlusion_texture: None,
             baked_rgb_ao: false,
             emissive_texture: None,

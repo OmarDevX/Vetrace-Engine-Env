@@ -60,13 +60,18 @@ fn load_material_textures(
     report: &mut SceneTextureLoadReport,
 ) {
     for entity in entities.iter().copied() {
-        let Some(path_text) = engine
-            .raw_world()
-            .get::<Material>(entity)
-            .and_then(|material| material.base_color_texture_path.clone())
-        else {
-            continue;
-        };
+        let Some(material) = engine.raw_world().get::<Material>(entity) else { continue; };
+        let maps = [material.normal_texture_path.clone(), material.metallic_roughness_texture_path.clone()];
+        let color = material.base_color_texture_path.clone();
+        let [normal, roughness] = maps.map(|path| {
+            let path = resolve_scene_texture_path(&path?, scene_path);
+            load_cached_texture(engine, path, cache, report).map(|(handle, ..)| handle)
+        });
+        if let Some(material) = engine.raw_world_mut().get_mut::<Material>(entity).filter(|_| normal.or(roughness).is_some()) {
+            material.normal_texture = normal.or(material.normal_texture);
+            material.metallic_roughness_texture = roughness.or(material.metallic_roughness_texture);
+        }
+        let Some(path_text) = color else { continue; };
 
         let texture_path = resolve_scene_texture_path(&path_text, scene_path);
         let Some((handle, width, height)) = load_cached_texture(engine, texture_path, cache, report) else {

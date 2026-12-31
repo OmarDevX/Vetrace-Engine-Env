@@ -26,6 +26,7 @@ members = [
     "vetrace_script_editor",
     "vetrace_scene",
     "vetrace_scripting_lua",
+    "vetrace_snow",
     "vetrace_lua_tools",
     "vetrace_studio",
     "vetrace_ui",

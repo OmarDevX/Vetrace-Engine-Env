@@ -536,3 +536,45 @@ fn lua_reflection_accesses_custom_components_without_lua_type_bindings() {
     let table: Table = state.lua.registry_value(&state.instances[&actor.entity()].table).unwrap();
     assert_eq!(table.get::<f64>("observed_mana").unwrap(), 15.0);
 }
+
+#[test]
+fn scripts_leave_prints_in_snow() {
+    let mut engine = Engine::new();
+    let corner = |x: f32, z: f32| vetrace_render::MeshVertex { position: glam::Vec3::new(x, 1.0, z), ..Default::default() };
+    let mut assets = vetrace_render::RenderAssets::default();
+    let mesh = assets.insert_mesh(vetrace_render::MeshAsset {
+        name: "ground".into(),
+        vertices: vec![corner(0.0, 0.0), corner(0.0, 8.0), corner(8.0, 0.0)],
+        indices: vec![0, 1, 2],
+        revision: 0,
+    });
+    engine.insert_resource(assets);
+    let shown = vetrace_render::Renderable { mesh: Some(mesh), visible: true, ..Default::default() };
+    engine.spawn_actor("Ground").with(Transform::default()).with(shown).with(vetrace_snow::Snow { drifts: 0.0, ..Default::default() }).build();
+    vetrace_core::Plugin::update(&mut vetrace_snow::SnowPlugin::new(), &mut engine, 0.0).unwrap();
+    load_source(
+        &mut engine,
+        "walker",
+        r#"
+        return {
+            ready = function(self)
+                Snow.press({ 2, 0, 2 }, { width = 0.1, length = 0.4, yaw = math.pi / 2, depth = 0.8 })
+                self.height = Snow.surface({ 2, 0, 2 })
+                self.along = select(2, Snow.surface({ 2.15, 0, 2 }))
+                self.beside = select(2, Snow.surface({ 2, 0, 2.6 }))
+                self.nowhere = Snow.surface({ -2, 0, 2 }) == nil
+            end,
+        }
+        "#,
+    );
+    attach_autoload_script(&mut engine, "walker");
+    start_pending_autoload_scripts(&mut engine);
+
+    let state = engine.get_resource::<LuaScriptingState>().unwrap();
+    let table: Table = state.lua.registry_value(&state.autoload_instances["walker"].table).unwrap();
+    let number = |key: &str| table.get::<f32>(key).unwrap();
+    assert!((number("height") - 1.05).abs() < 0.001, "{}", number("height"));
+    assert!((number("along") - 0.05).abs() < 0.001, "{}", number("along"));
+    assert!((number("beside") - 0.25).abs() < 0.001, "{}", number("beside"));
+    assert!(table.get::<bool>("nowhere").unwrap());
+}

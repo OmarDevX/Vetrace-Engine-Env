@@ -12,6 +12,7 @@ mod time;
 mod debug;
 mod entity;
 mod model;
+mod snow;
 
 pub(crate) fn install_game_api(lua: &Lua, env: &Table) -> mlua::Result<()> {
     input::install(lua, env)?;
@@ -27,6 +28,7 @@ pub(crate) fn install_game_api(lua: &Lua, env: &Table) -> mlua::Result<()> {
     debug::install(lua, env)?;
     entity::install(lua, env)?;
     model::install(lua, env)?;
+    snow::install(lua, env)?;
     crate::runtime_api::install_runtime_api(lua, env)?;
     Ok(())
 }

@@ -16,6 +16,7 @@ pub(crate) fn install_standard_plugins(
         builder = builder.add_plugin(select_render_plugin(project, config)?);
         builder = builder.add_plugin(vetrace_particles::ParticlesPlugin::new());
         builder = builder.add_plugin(vetrace_atmosphere::AtmospherePlugin::default());
+        builder = builder.add_plugin(vetrace_snow::SnowPlugin::new());
         // Added even if the project leaves it off, so that scripts can offer it.
         #[cfg(feature = "raytracing")]
         if !config.mode.is_headless() {

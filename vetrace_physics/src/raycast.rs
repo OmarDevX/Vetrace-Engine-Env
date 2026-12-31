@@ -75,6 +75,37 @@ impl PhysicsState {
     }
 }
 
+/// A collider of a body that isn't asleep, and the box around it.
+pub struct MovingCollider<'a> {
+    pub entity: Entity,
+    pub low: Vec3,
+    pub high: Vec3,
+    collider: &'a rapier3d::prelude::Collider,
+}
+
+impl MovingCollider<'_> {
+    /// How far above `from` it begins, if that is no more than `reach`.
+    pub fn above(&self, from: Vec3, reach: f32) -> Option<f32> {
+        let up = Ray::new(Point::new(from.x, from.y, from.z), Vector::y());
+        self.collider.shape().cast_ray(self.collider.position(), &up, reach, true)
+    }
+}
+
+impl PhysicsState {
+    /// The colliders of what moves by physics or by the game, without sensors.
+    pub fn moving_colliders(&self) -> impl Iterator<Item = MovingCollider<'_>> {
+        let awake = self.entity_bodies.iter().filter_map(|(entity, handle)| Some((*entity, self.bodies.get(*handle)?)));
+        let awake = awake.filter(|(_, body)| body.is_enabled() && !body.is_fixed() && !body.is_sleeping());
+        let theirs = awake.flat_map(|(entity, body)| body.colliders().iter().map(move |handle| (entity, *handle)));
+        theirs.filter_map(|(entity, handle)| {
+            let collider = self.colliders.get(handle).filter(|collider| !collider.is_sensor())?;
+            let bounds = collider.compute_aabb();
+            let corner = |point: Point<f32>| Vec3::new(point.x, point.y, point.z);
+            Some(MovingCollider { entity, low: corner(bounds.mins), high: corner(bounds.maxs), collider })
+        })
+    }
+}
+
 /// Casts a ray against authored `Collider` components directly from ECS state, and
 /// against the mesh colliders and models of the last physics step.
 ///
