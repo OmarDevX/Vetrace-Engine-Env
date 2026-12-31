@@ -4,7 +4,7 @@ use std::error::Error;
 
 use glam::{Vec2, Vec3};
 use vetrace_core::{ComponentManager, Engine, Entity, GlobalTransform, Plugin, Stage, Transform};
-use vetrace_render::{Material, MeshAsset, MeshHandle, ModelPart, RenderAssets, Renderable};
+use vetrace_render::{Material, MeshAsset, MeshHandle, ModelPart, PrimitiveShape, RenderAssets, Renderable, Shape};
 
 use crate::field::{Field, Mesh, Place};
 use crate::{Print, Snow, Surface};
@@ -30,8 +30,35 @@ struct Cover {
     bodies: HashMap<Entity, (Vec3, Vec3)>,
 }
 
-/// The meshes that snow lies on, their revisions and where they are.
-type Ground = Vec<(MeshHandle, u64, GlobalTransform)>;
+/// What snow lies on, and where that is.
+type Ground = Vec<(Below, GlobalTransform)>;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Below {
+    /// A mesh and its revision.
+    Mesh(MeshHandle, u64),
+    /// Half the size of a cube, or of a plane, which has no height.
+    Box(Vec3),
+}
+
+impl Below {
+    fn triangles(self, assets: &RenderAssets) -> Vec<[Vec3; 3]> {
+        match self {
+            Self::Mesh(mesh, _) => {
+                let Some(mesh) = assets.meshes.get(&mesh.0) else { return Vec::new(); };
+                let corner = |i: u32| mesh.vertices.get(i as usize).map(|vertex| vertex.position);
+                let all = (0..mesh.vertices.len() as u32).collect();
+                let indices = if mesh.indices.is_empty() { &all } else { &mesh.indices };
+                indices.chunks_exact(3).filter_map(|corners| Some([corner(corners[0])?, corner(corners[1])?, corner(corners[2])?])).collect()
+            }
+            Self::Box(half) => {
+                let corner = |i: usize| half * Vec3::new(((i & 1) * 2) as f32 - 1.0, (i & 2) as f32 - 1.0, ((i & 4) / 2) as f32 - 1.0);
+                let sides = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+                sides.into_iter().flat_map(|side| { let [a, b, c, d] = side.map(corner); [[a, b, c], [a, c, d]] }).collect()
+            }
+        }
+    }
+}
 
 /// A mesh that a `Snow` has made.
 struct Piece(Entity, MeshHandle);
@@ -100,16 +127,9 @@ fn cover(engine: &mut Engine, entity: Entity) -> Option<Cover> {
     }
     let assets = engine.get_resource::<RenderAssets>()?;
     let mut triangles = Vec::new();
-    for (mesh, _, place) in &ground {
-        let Some(mesh) = assets.meshes.get(&mesh.0) else { continue; };
-        let corners: Vec<Vec3> = mesh.vertices.iter().map(|vertex| place.translation + place.rotation * (place.scale * vertex.position)).collect();
-        if mesh.indices.is_empty() {
-            triangles.extend(corners.chunks_exact(3).map(|corners| [corners[0], corners[1], corners[2]]));
-        } else {
-            triangles.extend(mesh.indices.chunks_exact(3).filter_map(|corner| {
-                Some([*corners.get(corner[0] as usize)?, *corners.get(corner[1] as usize)?, *corners.get(corner[2] as usize)?])
-            }));
-        }
+    for (below, place) in &ground {
+        let placed = |corner: Vec3| place.translation + place.rotation * (place.scale * corner);
+        triangles.extend(below.triangles(assets).into_iter().map(|corners| corners.map(placed)));
     }
     Some(Cover {
         field: Field::cover(&snow, &triangles)?,
@@ -129,11 +149,22 @@ fn ground(engine: &Engine, entity: Entity) -> Ground {
     let parts = world.query::<ModelPart>().into_iter().filter(|(part, of)| of.0 == below && !world.has::<Piece>(*part)).map(|(part, _)| part);
     let Some(assets) = engine.get_resource::<RenderAssets>() else { return Vec::new(); };
     let shown = std::iter::once(below).chain(parts).filter_map(|part| {
-        let mesh = world.get::<Renderable>(part)?.mesh?;
-        Some((mesh, assets.meshes.get(&mesh.0)?.revision, world.get::<GlobalTransform>(part)?.clone()))
+        let what = match world.get::<Renderable>(part)?.mesh {
+            Some(mesh) => Below::Mesh(mesh, assets.meshes.get(&mesh.0)?.revision),
+            None => {
+                let shape = world.get::<Shape>(part)?;
+                let half = shape.size.abs() / 2.0;
+                match shape.primitive {
+                    PrimitiveShape::Cube => Below::Box(half),
+                    PrimitiveShape::Plane | PrimitiveShape::Quad => Below::Box(Vec3::new(half.x, 0.0, half.z)),
+                    PrimitiveShape::Sphere | PrimitiveShape::Capsule => return None,
+                }
+            }
+        };
+        Some((what, world.get::<GlobalTransform>(part)?.clone()))
     });
     let mut ground: Ground = shown.collect();
-    ground.sort_by_key(|(mesh, ..)| mesh.0);
+    ground.sort_by_key(|(what, _)| if let Below::Mesh(mesh, _) = what { mesh.0 } else { 0 });
     ground
 }
 
@@ -272,5 +303,21 @@ mod tests {
         frame(&mut engine);
         assert_eq!(pieces(&engine), 0);
         assert_eq!(engine.get_resource::<RenderAssets>().unwrap().meshes.len(), 1);
+    }
+
+    #[test]
+    fn snow_lies_on_cubes_and_planes() {
+        for (primitive, top) in [(PrimitiveShape::Cube, 1.5), (PrimitiveShape::Plane, 1.0)] {
+            let mut engine = Engine::new();
+            engine.insert_resource(RenderAssets::default());
+            let place = Transform { translation: Vec3::Y, ..Default::default() };
+            let shown = Renderable { visible: true, ..Default::default() };
+            let shape = Shape { primitive, size: Vec3::new(6.0, 1.0, 4.0) };
+            engine.spawn_actor("Ground").with(place).with(shown).with(shape).with(Snow { drifts: 0.0, ..Snow::default() }).build();
+            SnowPlugin::new().update(&mut engine, 0.0).unwrap();
+            let height = surface(&engine, Vec3::new(2.0, 0.0, -1.0)).unwrap().height;
+            assert!((height - top - 0.25).abs() < 0.001, "{primitive:?}: {height}");
+            assert_eq!(surface(&engine, Vec3::new(2.0, 0.0, 3.0)), None);
+        }
     }
 }

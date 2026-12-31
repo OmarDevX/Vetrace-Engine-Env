@@ -204,7 +204,9 @@ impl Field {
         let cell = |at: i32, size: i32| at.div_euclid(FINE).clamp(0, size - 1);
         let (cx, cz) = (cell(x, self.size[0]), cell(z, self.size[1]));
         let (u, v) = ((x - cx * FINE) as f32 / FINE as f32, (z - cz * FINE) as f32 / FINE as f32);
-        let [a, b, c, d] = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(right, down)| of[self.node(cx + right, cz + down)]);
+        // Corners on an edge only take what is there: there may be no ground beyond it.
+        let corner = |right, down| of[self.node(cx + if u > 0.0 { right } else { 0 }, cz + if v > 0.0 { down } else { 0 })];
+        let [a, b, c, d] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
         if u + v <= 1.0 { a + (b - a) * u + (c - a) * v } else { d + (c - d) * (1.0 - u) + (b - d) * (1.0 - v) }
     }
 
@@ -546,6 +548,17 @@ mod tests {
                 let untouched = field.untouched(&field.top, (x + 1) * TILE, z * TILE + i);
                 assert!((edge.y - next.map_or(untouched, |next| next.y)).abs() < 0.0001, "{x} {z} at {i}");
             }
+        }
+    }
+
+    #[test]
+    fn snow_has_all_its_points_where_the_ground_ends_in_steps() {
+        let mut field = Field::cover(&even(), &[[Vec3::ZERO, Vec3::new(0.0, 0.0, 8.0), Vec3::new(8.0, 0.0, 0.0)]]).unwrap();
+        press_ball(&mut field, Vec3::new(3.8, 0.3, 3.8), 0.4);
+        assert!(!field.tiles.is_empty());
+        for place in field.tiles.keys() {
+            let mesh = field.tile_mesh(*place).unwrap();
+            assert!(mesh.indices.iter().all(|corner| mesh.vertices[*corner as usize].position.is_finite()), "in tile {place:?}");
         }
     }
 

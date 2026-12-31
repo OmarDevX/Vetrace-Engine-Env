@@ -6,7 +6,7 @@ snow fills them again. The normal renderer and [ray tracing](ray-tracing.md) bot
 
 ## Add it
 
-1. Start with the ground: a model, or a primitive. Only what is seen from above counts, so
+1. Start with the ground: a model, a cube or a plane. Only what is seen from above counts, so
    snow can't lie on a bridge and below it at once.
 2. Add an empty entity and make it a child of the ground.
 3. Give it **Snow** and a **Material**, which is what the snow looks like. A base colour of
