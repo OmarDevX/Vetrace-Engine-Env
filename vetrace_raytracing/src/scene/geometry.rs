@@ -9,8 +9,9 @@ use super::objects::triangle_count;
 
 const VERTEX_SIZE: u64 = size_of::<GpuVertex>() as u64;
 const INDEX_SIZE: u64 = 4;
-/// Frames an unused mesh keeps its place before it may be dropped.
-const KEEP_FRAMES: u64 = 600;
+/// Frames an unused mesh is kept, few because a shape that changes its size leaves a copy
+/// with every frame.
+const KEEP_FRAMES: u64 = 60;
 /// Triangles that are added in one frame, or a few more. Adding them takes extra memory
 /// until the frame is done, so large scenes appear over several.
 const TRIANGLES_PER_FRAME: usize = 2_000_000;
@@ -153,6 +154,8 @@ impl GeometryStore {
     ) -> bool {
         self.frame += 1;
         self.pending.clear();
+        let oldest = self.frame.saturating_sub(KEEP_FRAMES);
+        self.entries.retain(|_, entry| entry.last_used >= oldest);
         let mut changed: Vec<&GeometryRequest<'_>> = Vec::new();
         let mut added = 0;
         for request in requests {
@@ -238,8 +241,6 @@ impl GeometryStore {
         new_vertices: u64,
         new_indices: u64,
     ) -> bool {
-        let oldest = self.frame.saturating_sub(KEEP_FRAMES);
-        self.entries.retain(|key, entry| entry.last_used >= oldest || rewritten.contains(key));
         let live = |count: fn(&Entry) -> u32| self.entries.values().map(|entry| count(entry) as u64).sum::<u64>();
         let limit = device.limits().max_storage_buffer_binding_size;
         let grown = |needed: u64, stride: u64, minimum: u64| {
