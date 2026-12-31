@@ -3799,6 +3799,7 @@ dependencies = [
  "vetrace_scene",
  "vetrace_script_editor",
  "vetrace_scripting_lua",
+ "vetrace_snow",
  "vetrace_ui",
 ]
 
@@ -3975,6 +3976,7 @@ dependencies = [
  "vetrace_render",
  "vetrace_scene",
  "vetrace_scripting_lua",
+ "vetrace_snow",
  "vetrace_ui",
 ]
 
@@ -4020,7 +4022,19 @@ dependencies = [
  "vetrace_raytracing",
  "vetrace_render",
  "vetrace_scene",
+ "vetrace_snow",
  "vetrace_ui",
+]
+
+[[package]]
+name = "vetrace_snow"
+version = "0.1.0"
+dependencies = [
+ "glam 0.24.2",
+ "serde",
+ "vetrace_core",
+ "vetrace_physics",
+ "vetrace_render",
 ]
 
 [[package]]

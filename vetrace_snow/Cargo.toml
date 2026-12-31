@@ -1,0 +1,17 @@
+[package]
+name = "vetrace_snow"
+version = "0.1.0"
+edition = "2024"
+description = "Snow for Vetrace that lies on the ground and that things press down, with footprints and tracks"
+
+[dependencies]
+vetrace_core = { path = "../vetrace_core" }
+vetrace_physics = { path = "../vetrace_physics", optional = true }
+vetrace_render = { path = "../vetrace_render" }
+glam = { workspace = true }
+serde = { workspace = true }
+
+[features]
+default = []
+# What rolls and falls leaves tracks.
+physics = ["dep:vetrace_physics"]

@@ -9,5 +9,5 @@ pub(crate) const BUILTINS: &[&str] = &[
     "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select", "setmetatable",
     "tonumber", "tostring", "type", "warn", "xpcall", "math", "string", "table", "utf8",
     "coroutine", "Input", "Scene", "Entity", "Time", "Debug", "Physics", "Audio",
-    "Assets", "Events", "Vec2", "Vec3", "Vec4", "Quat", "Color",
+    "Assets", "Events", "Model", "Snow", "Vec2", "Vec3", "Vec4", "Quat", "Color",
 ];

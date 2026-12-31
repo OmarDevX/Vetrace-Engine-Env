@@ -57,7 +57,7 @@ pub struct Name(pub String);
 /// The core crate owns this because render, physics, audio, scripting, and user
 /// gameplay plugins may all need world-space entity transforms without depending
 /// on each other.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GlobalTransform {
     pub translation: Vec3,
     pub rotation: Quat,
