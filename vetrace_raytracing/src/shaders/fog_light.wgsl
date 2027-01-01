@@ -194,7 +194,7 @@ const FOG_TURNS: u32 = 4u;
 // Whether it is a cell's turn. Those of a workgroup share it, since it takes as long as the
 // slowest of them.
 fn fog_turn(workgroup: vec3<u32>) -> bool {
-    return (globals.seed + workgroup.x + 2u * workgroup.y + workgroup.z) % FOG_TURNS == 0u;
+    return (globals.seed + workgroup.x + 2u * workgroup.y + workgroup.z) % select(FOG_TURNS, 8u, VARIANT == 7u) == 0u;
 }
 
 // What a cell knows is worth less after much of the light has changed.

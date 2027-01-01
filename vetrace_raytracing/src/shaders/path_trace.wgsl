@@ -1194,7 +1194,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             ray.direction = glass.direction;
         } else {
             met_moving_shadow = false;
-            let light = direct_light(surface, v, bounce == 0u, select(0.0, collected, focuses));
+            let light = direct_light(surface, v, bounce == 0u && VARIANT != 9u, select(0.0, collected, focuses));
             if (seen_directly) { moving_shadow = met_moving_shadow; }
             let direct = clamp_radiance(throughput * light.value, depth);
             radiance += direct;

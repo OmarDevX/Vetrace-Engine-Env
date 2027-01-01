@@ -220,24 +220,25 @@ fn triangle_area(object: &SceneObject) -> f32 {
 #[derive(Default)]
 struct Lab {
     frame: u32,
-    sums: [[f32; 3]; 7],
-    counts: [f32; 7],
+    sums: [[f32; 3]; 10],
+    counts: [f32; 10],
     started: Option<std::time::Instant>,
 }
 
 impl Lab {
-    const NAMES: [&'static str; 7] = [
+    const NAMES: [&'static str; 10] = [
         "as it is now", "groups go on together", "fog rays of a group go the same way", "leaves without holes",
         "no leaves", "no light from glowing things", "no surroundings, no bounces",
+        "fog looks half as often", "no path goes on past known light", "one shadow ray where the camera looks",
     ];
-    const WARM: u32 = 9;
-    const SETTLE: u32 = 4;
-    const START: u32 = 3;
-    const MEASURE: u32 = 5;
+    const WARM: u32 = 600;
+    const SETTLE: u32 = 80;
+    const START: u32 = 30;
+    const MEASURE: u32 = 90;
     const PHASE: u32 = Self::SETTLE + Self::START + Self::MEASURE;
 
     fn place(&self) -> Option<(usize, u32)> {
-        let at = self.frame.checked_sub(Self::WARM)? % (7 * Self::PHASE);
+        let at = self.frame.checked_sub(Self::WARM)? % (10 * Self::PHASE);
         Some(((at / Self::PHASE) as usize, at % Self::PHASE))
     }
 
@@ -248,18 +249,22 @@ impl Lab {
     fn step(&mut self, steps: Option<[u32; TRACE_STEPS.len()]>) {
         let now = std::time::Instant::now();
         let frame = self.started.replace(now).map_or(0.0, |before| (now - before).as_secs_f32() * 1000.0);
-        self.frame += 1;
-        let Some((variant, at)) = self.place() else {
-            if self.frame == 1 { eprintln!("TEST: thick mist and all effects on, then stand still for a minute. A table comes."); }
-            return;
+        let ms = |step: &str| {
+            let index = TRACE_STEPS.iter().position(|name| *name == step).unwrap();
+            steps.map_or(0.0, |steps| steps[index] as f32 / 1000.0)
         };
-        if variant == 0 && at == 0 { eprintln!("TEST: measuring, don't move"); }
-        if at >= Self::SETTLE + Self::START && let Some(steps) = steps {
-            let ms = |step: &str| steps[TRACE_STEPS.iter().position(|name| *name == step).unwrap()] as f32 / 1000.0;
+        // Starts with the mist.
+        if self.frame == 1 && ms("fog soft light") < 0.5 { return; }
+        self.frame += 1;
+        if self.frame == 1 { eprintln!("TEST: turn on thick mist and all effects"); }
+        if self.frame == 2 { eprintln!("TEST: starts in 10 seconds. Stand still from then on, for about a minute"); }
+        let Some((variant, at)) = self.place() else { return; };
+        if variant == 0 && at == 0 { eprintln!("TEST: measuring"); }
+        if at >= Self::SETTLE + Self::START {
             for (sum, value) in self.sums[variant].iter_mut().zip([ms("fog soft light"), ms("paths"), frame]) { *sum += value; }
             self.counts[variant] += 1.0;
         }
-        if variant == 6 && at == Self::PHASE - 1 {
+        if variant == 9 && at == Self::PHASE - 1 {
             eprintln!("TEST RESULTS in ms            fog soft light   paths   frame");
             for (name, (sums, count)) in Self::NAMES.iter().zip(self.sums.iter().zip(self.counts)) {
                 eprintln!("  {name:38} {:6.2}  {:6.2}  {:6.2}", sums[0] / count, sums[1] / count, sums[2] / count);
