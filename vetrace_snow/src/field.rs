@@ -47,6 +47,11 @@ struct Tile {
     filled: f64,
 }
 
+impl Tile {
+    /// Counted from its corner, or from that of any other tile.
+    fn raised_at(&self, x: i32, z: i32) -> f32 { self.raised[(z.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize] }
+}
+
 pub(crate) struct Field {
     snow: Snow,
     cell: f32,
@@ -212,7 +217,7 @@ impl Field {
 
     fn raised(&self, x: i32, z: i32) -> f32 {
         let tile = self.tiles.get(&(x.div_euclid(TILE), z.div_euclid(TILE)));
-        tile.map_or(0.0, |tile| tile.raised[(z.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize])
+        tile.map_or(0.0, |tile| tile.raised_at(x, z))
     }
 
     /// The snow at a place, if it has any.
@@ -377,7 +382,12 @@ impl Field {
         let side = TILE + 1;
         // With one more point on each side, for the slopes.
         let wide = (side + 2) as usize;
-        let raised: Vec<f32> = (-1..=side).flat_map(|z| (-1..=side).map(move |x| (x, z))).map(|(x, z)| self.raised(left + x, near + z)).collect();
+        let around = [-1, 0, 1].map(|z| [-1, 0, 1].map(|x| self.tiles.get(&(place.0 + x, place.1 + z))));
+        let mut raised = Vec::with_capacity(wide * wide);
+        for z in -1..=side {
+            let row = around[(z.div_euclid(TILE) + 1) as usize];
+            raised.extend((-1..=side).map(|x| row[(x.div_euclid(TILE) + 1) as usize].map_or(0.0, |tile| tile.raised_at(x, z))));
+        }
         let mut vertices = Vec::with_capacity((side * side) as usize);
         for z in 0..side {
             for x in 0..side {
@@ -392,9 +402,14 @@ impl Field {
                 vertices.push(self.vertex(fx, fz, step, self.untouched(&self.top, fx, fz) + raised[i], normal - slope * normal.y));
             }
         }
-        let cells = (0..TILE).flat_map(|z| (0..TILE).map(move |x| (x, z)));
-        let shown = cells.filter(|(x, z)| self.snowy((left + x) / FINE, (near + z) / FINE));
-        Some(Mesh { vertices, indices: shown.flat_map(|(x, z)| two_triangles(x, z, side)).collect() })
+        let mut indices = Vec::with_capacity((TILE * TILE * 6) as usize);
+        for (x, z) in (0..TILE_CELLS).flat_map(|z| (0..TILE_CELLS).map(move |x| (x, z))) {
+            if !self.snowy(place.0 * TILE_CELLS + x, place.1 * TILE_CELLS + z) { continue; }
+            for z in z * FINE..(z + 1) * FINE {
+                indices.extend((x * FINE..(x + 1) * FINE).flat_map(|x| two_triangles(x, z, side)));
+            }
+        }
+        Some(Mesh { vertices, indices })
     }
 
     /// The mesh of a block, without the tiles that show their part of it themselves.

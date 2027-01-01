@@ -1,7 +1,6 @@
 //! Where each object was in the previous frame, for motion vectors.
 
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use vetrace_core::Entity;
 
 use super::gpu_types::GpuMotion;
@@ -13,9 +12,9 @@ type Key = (Entity, u32);
 
 #[derive(Default)]
 pub(crate) struct MotionHistory {
-    transforms: HashMap<Key, [f32; 12]>,
+    transforms: FxHashMap<Key, [f32; 12]>,
     /// Kept to reuse its allocation.
-    next: HashMap<Key, [f32; 12]>,
+    next: FxHashMap<Key, [f32; 12]>,
     table: Vec<GpuMotion>,
     scratch: Vec<GpuMotion>,
 }

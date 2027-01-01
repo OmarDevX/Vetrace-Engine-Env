@@ -35,7 +35,7 @@ pub(super) fn collect_joints(engine: &Engine) -> Vec<(Entity, JointDef)> {
 
 /// Makes the joints whose bodies are there, as things stand when it does.
 pub(super) fn sync_joints(state: &mut PhysicsState, joints: Vec<(Entity, JointDef)>) {
-    let wanted: HashSet<Entity> = joints.iter().map(|(entity, _)| *entity).collect();
+    let wanted: FxHashSet<Entity> = joints.iter().map(|(entity, _)| *entity).collect();
     let gone: Vec<Entity> = state.entity_joints.keys().filter(|entity| !wanted.contains(entity)).copied().collect();
     for entity in gone { remove_joint(state, entity); }
 

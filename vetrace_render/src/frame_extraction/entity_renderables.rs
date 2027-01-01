@@ -240,15 +240,10 @@ fn extract_render_object(
         baked_lightmap: None,
         baked_probes: None,
     };
-    profile_scope!("frame.baked_lighting");
-    let (baked_lightmap, baked_probes) = render_baked_lighting_for_object(
-        baked_lighting,
-        &object,
-        assets,
-        wants_lightmap,
-        wants_probes,
-    );
-    object.baked_lightmap = baked_lightmap;
-    object.baked_probes = baked_probes;
+    if baked_lighting.is_some_and(|scene| scene.enabled) {
+        profile_scope!("frame.baked_lighting");
+        (object.baked_lightmap, object.baked_probes) =
+            render_baked_lighting_for_object(baked_lighting, &object, assets, wants_lightmap, wants_probes);
+    }
     scene.objects.push(object);
 }

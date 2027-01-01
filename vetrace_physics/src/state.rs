@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use glam::Vec3;
 use rapier3d::na as nalgebra;
 use rapier3d::na::{Isometry3, Quaternion, Translation3, UnitQuaternion};
@@ -8,6 +6,7 @@ use rapier3d::prelude::{
     IntegrationParameters, IslandManager, MultibodyJointSet, NarrowPhase, QueryPipeline, Real,
     RigidBody, RigidBodyHandle, RigidBodySet, Vector,
 };
+use rustc_hash::FxHashMap;
 use vetrace_core::components::builtins::Transform;
 use vetrace_core::ecs::Entity;
 
@@ -43,24 +42,24 @@ pub struct PhysicsState {
     pub multibody_joints: MultibodyJointSet,
     pub ccd_solver: CCDSolver,
     pub query_pipeline: QueryPipeline,
-    pub entity_bodies: HashMap<Entity, RigidBodyHandle>,
-    pub entity_colliders: HashMap<Entity, ColliderHandle>,
-    pub collider_entities: HashMap<ColliderHandle, Entity>,
+    pub entity_bodies: FxHashMap<Entity, RigidBodyHandle>,
+    pub entity_colliders: FxHashMap<Entity, ColliderHandle>,
+    pub collider_entities: FxHashMap<ColliderHandle, Entity>,
     /// Last transform pose written through the physics bridge. If the ECS
     /// Transform differs from this before the next physics step, it means
     /// gameplay, editor, networking, or scene loading intentionally moved the
     /// entity, so the bridge pushes that Transform into Rapier automatically.
-    pub(crate) transform_cache: HashMap<Entity, PhysicsPose>,
+    pub(crate) transform_cache: FxHashMap<Entity, PhysicsPose>,
     /// Last Rapier collider shape created for an entity. Collider dimensions
     /// include ECS transform scale because Rapier colliders are not scaled by
     /// parent body transforms.
-    pub(crate) collider_cache: HashMap<Entity, ColliderSignature>,
-    pub(crate) entity_joints: HashMap<Entity, crate::sync::JointEntry>,
+    pub(crate) collider_cache: FxHashMap<Entity, ColliderSignature>,
+    pub(crate) entity_joints: FxHashMap<Entity, crate::sync::JointEntry>,
     /// A body that never moves, for joints without a target.
     pub(crate) world_body: Option<RigidBodyHandle>,
     /// What models with the same mesh and size share.
     #[cfg(feature = "gltf_collisions")]
-    pub(crate) model_shapes: HashMap<crate::model_collisions::ShapeKey, crate::model_collisions::ModelShape>,
+    pub(crate) model_shapes: FxHashMap<crate::model_collisions::ShapeKey, crate::model_collisions::ModelShape>,
 }
 
 impl PhysicsState {
@@ -77,15 +76,15 @@ impl PhysicsState {
             multibody_joints: MultibodyJointSet::new(),
             ccd_solver: CCDSolver::new(),
             query_pipeline: QueryPipeline::new(),
-            entity_bodies: HashMap::new(),
-            entity_colliders: HashMap::new(),
-            collider_entities: HashMap::new(),
-            transform_cache: HashMap::new(),
-            collider_cache: HashMap::new(),
-            entity_joints: HashMap::new(),
+            entity_bodies: FxHashMap::default(),
+            entity_colliders: FxHashMap::default(),
+            collider_entities: FxHashMap::default(),
+            transform_cache: FxHashMap::default(),
+            collider_cache: FxHashMap::default(),
+            entity_joints: FxHashMap::default(),
             world_body: None,
             #[cfg(feature = "gltf_collisions")]
-            model_shapes: HashMap::new(),
+            model_shapes: FxHashMap::default(),
         }
     }
 }

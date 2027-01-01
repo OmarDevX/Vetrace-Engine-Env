@@ -1,7 +1,8 @@
 use std::any::{Any, TypeId};
 use std::collections::BTreeSet;
+use std::hash::BuildHasher;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 /// Generational runtime entity handle.
 ///
@@ -34,7 +35,13 @@ impl<T: Any + 'static> Component for T {}
 struct EntitySlot {
     generation: u32,
     alive: bool,
+    /// The `bit`s of all components it has or had, since most that are asked for were
+    /// never there.
+    components: u64,
 }
+
+/// One of 64 for a component type. Several types share one.
+fn bit(component: TypeId) -> u64 { 1 << (FxBuildHasher.hash_one(component) >> 58) }
 
 #[derive(Default)]
 pub struct World {
@@ -54,12 +61,13 @@ impl World {
             index
         } else {
             let index = self.slots.len() as u32;
-            self.slots.push(EntitySlot { generation: 1, alive: false });
+            self.slots.push(EntitySlot { generation: 1, alive: false, components: 0 });
             index
         };
 
         let slot = &mut self.slots[index as usize];
         slot.alive = true;
+        slot.components = 0;
         let entity = Entity::from_parts(index, slot.generation.max(1));
         self.alive.insert(entity);
         entity
@@ -93,9 +101,15 @@ impl World {
         true
     }
 
-    pub fn is_alive(&self, entity: Entity) -> bool {
-        let Some(slot) = self.slots.get(entity.index() as usize) else { return false; };
-        entity.is_valid() && slot.alive && slot.generation == entity.generation()
+    fn slot(&self, entity: Entity) -> Option<&EntitySlot> {
+        let slot = self.slots.get(entity.index() as usize)?;
+        (entity.is_valid() && slot.alive && slot.generation == entity.generation()).then_some(slot)
+    }
+
+    pub fn is_alive(&self, entity: Entity) -> bool { self.slot(entity).is_some() }
+
+    fn may_have(&self, entity: Entity, component: TypeId) -> bool {
+        self.slot(entity).is_some_and(|slot| slot.components & bit(component) != 0)
     }
 
     pub fn entities(&self) -> impl Iterator<Item = Entity> + '_ { self.alive.iter().copied() }
@@ -103,18 +117,19 @@ impl World {
     pub fn insert<T: Component>(&mut self, entity: Entity, component: T) {
         assert!(self.is_alive(entity), "cannot insert component on dead entity {:?}", entity);
         let type_id = TypeId::of::<T>();
+        self.slots[entity.index() as usize].components |= bit(type_id);
         self.storages.entry(type_id).or_default().insert(entity, Box::new(component));
         self.changed.entry(type_id).or_default().insert(entity);
     }
 
     pub fn get<T: Component>(&self, entity: Entity) -> Option<&T> {
-        if !self.is_alive(entity) { return None; }
+        if !self.may_have(entity, TypeId::of::<T>()) { return None; }
         self.storages.get(&TypeId::of::<T>())?.get(&entity)?.downcast_ref::<T>()
     }
 
     pub fn get_mut<T: Component>(&mut self, entity: Entity) -> Option<&mut T> {
-        if !self.is_alive(entity) { return None; }
         let type_id = TypeId::of::<T>();
+        if !self.may_have(entity, type_id) { return None; }
         if !self.storages.get(&type_id)?.contains_key(&entity) { return None; }
         self.changed.entry(type_id).or_default().insert(entity);
         self.storages.get_mut(&type_id)?.get_mut(&entity)?.downcast_mut::<T>()
@@ -123,7 +138,7 @@ impl World {
     pub fn has<T: Component>(&self, entity: Entity) -> bool { self.get::<T>(entity).is_some() }
 
     pub fn has_type(&self, entity: Entity, type_id: TypeId) -> bool {
-        self.is_alive(entity) && self.storages.get(&type_id).map(|s| s.contains_key(&entity)).unwrap_or(false)
+        self.may_have(entity, type_id) && self.storages.get(&type_id).map(|s| s.contains_key(&entity)).unwrap_or(false)
     }
 
     pub fn remove<T: Component>(&mut self, entity: Entity) -> Option<T> {

@@ -1,6 +1,6 @@
 use glam::{Quat, Vec3};
 use rapier3d::math::{Point, Vector};
-use rapier3d::prelude::{QueryFilter, Ray};
+use rapier3d::prelude::{Aabb, QueryFilter, Ray, RayIntersection};
 use vetrace_core::backends::RaycastHit;
 use vetrace_core::{Engine, Entity, GlobalTransform, Transform};
 
@@ -66,9 +66,19 @@ impl PhysicsState {
     /// starts inside a collider may leave it.
     pub fn first_surface(&self, from: Vec3, way: Vec3, except: Option<Entity>) -> Option<SurfaceHit> {
         let ray = Ray::new(Point::new(from.x, from.y, from.z), Vector::new(way.x, way.y, way.z));
-        let mut filter = QueryFilter::default().exclude_sensors();
-        filter.exclude_collider = except.and_then(|entity| self.entity_colliders.get(&entity)).copied();
-        let (_, hit) = self.query_pipeline.cast_ray_and_get_normal(&self.bodies, &self.colliders, &ray, 1.0, true, filter)?;
+        // Such a short way meets few boxes, if any. That is found out much faster than
+        // which of them the ray hits first.
+        let (low, high) = (from.min(from + way), from.max(from + way));
+        let around = Aabb::new(Point::new(low.x, low.y, low.z), Point::new(high.x, high.y, high.z));
+        let except = except.and_then(|entity| self.entity_colliders.get(&entity));
+        let mut first: Option<RayIntersection> = None;
+        self.query_pipeline.colliders_with_aabb_intersecting_aabb(&around, |handle| {
+            let Some(collider) = self.colliders.get(*handle).filter(|collider| !collider.is_sensor() && except != Some(handle)) else { return true; };
+            let reach = first.map_or(1.0, |hit| hit.time_of_impact);
+            first = collider.shape().cast_ray_and_get_normal(collider.position(), &ray, reach, true).or(first);
+            true
+        });
+        let hit = first?;
         let normal = Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z).try_normalize()?;
         (hit.time_of_impact > 0.0 && normal.dot(way) < 0.0)
             .then(|| SurfaceHit { position: from + way * hit.time_of_impact, normal })

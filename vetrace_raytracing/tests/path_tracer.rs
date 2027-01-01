@@ -1343,6 +1343,33 @@ fn every_sprite_of_a_batch_glows_in_its_own_color() {
 }
 
 #[test]
+fn lamps_and_flames_keep_their_light_when_either_changes() {
+    let Some(mut harness) = Harness::new() else { return };
+    let mut scene = Scene::new(0.0, Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 1.0);
+    scene.add(PrimitiveShape::Plane, Vec3::splat(20.0), Vec3::ZERO, Quat::IDENTITY, matte(0.5));
+    add_batch(&mut scene, glow(20.0), &[(Vec3::new(1.5, 1.0, 0.0), 0.3, [1.0, 0.0, 0.0, 1.0])]);
+    let lit = |harness: &mut Harness, scene: &Scene| {
+        let image = harness.render(scene, &exact(1), 16, 64);
+        image.iter().sum::<Vec3>() / image.len() as f32
+    };
+    let flame = lit(&mut harness, &scene).x;
+
+    let green = Material { emissive: Vec3::Y * 20.0, ..glow(0.0) };
+    scene.add(PrimitiveShape::Sphere, Vec3::splat(0.3), Vec3::new(-1.5, 1.0, 0.0), Quat::IDENTITY, green);
+    let with_lamp = lit(&mut harness, &scene);
+    assert_close(with_lamp.x, flame, 0.03, "the flame after a lamp came");
+    let lamp = with_lamp.y;
+    assert!(lamp > 0.01, "{lamp}");
+
+    let batch = scene.engine.raw_world().query::<ParticleBatch>()[0].0;
+    let flames = scene.engine.raw_world_mut().get_mut::<ParticleBatch>(batch).unwrap().edit().0;
+    flames.push(BatchedParticle { position: Vec3::new(1.5, 1.0, 0.1), ..flames[0] });
+    let with_flames = lit(&mut harness, &scene);
+    assert_close(with_flames.x, flame * 2.0, 0.05, "two flames");
+    assert_close(with_flames.y, lamp, 0.03, "the lamp beside two flames");
+}
+
+#[test]
 fn particle_light_does_not_depend_on_where_the_camera_is() {
     let Some(mut harness) = Harness::new() else { return };
     // The same spot of floor, seen level and from above. How much a floor

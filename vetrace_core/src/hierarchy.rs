@@ -1,4 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+
+use rustc_hash::FxHashMap;
 
 use crate::{Actor, Engine, Entity, Parent};
 
@@ -6,8 +8,8 @@ use crate::{Actor, Engine, Entity, Parent};
 /// truth; this resource provides fast parent/child traversal.
 #[derive(Clone, Debug, Default)]
 pub struct Hierarchy {
-    parents: HashMap<Entity, Entity>,
-    children: HashMap<Entity, BTreeSet<Entity>>,
+    parents: FxHashMap<Entity, Entity>,
+    children: FxHashMap<Entity, BTreeSet<Entity>>,
 }
 
 impl Hierarchy {
@@ -54,10 +56,13 @@ impl Hierarchy {
         }
     }
 
-    pub(crate) fn rebuild(&mut self, pairs: impl IntoIterator<Item = (Entity, Entity)>) {
+    /// Makes it match `pairs` of children and parents, which it mostly does already.
+    pub(crate) fn rebuild(&mut self, pairs: &[(Entity, Entity)]) {
+        let same = pairs.iter().all(|(child, parent)| self.parents.get(child) == Some(parent));
+        if same && self.parents.len() == pairs.len() { return; }
         self.parents.clear();
         self.children.clear();
-        for (child, parent) in pairs { self.set_parent(child, Some(parent)); }
+        for (child, parent) in pairs { self.set_parent(*child, Some(*parent)); }
     }
 }
 
@@ -73,7 +78,7 @@ impl Engine {
             .map(|(child, parent)| (child, parent.0))
             .collect::<Vec<_>>();
         if !self.contains_resource::<Hierarchy>() { self.insert_resource(Hierarchy::default()); }
-        self.get_resource_mut::<Hierarchy>().expect("hierarchy inserted").rebuild(pairs);
+        self.get_resource_mut::<Hierarchy>().expect("hierarchy inserted").rebuild(&pairs);
     }
 
     pub(crate) fn update_hierarchy_index(&mut self, child: Entity, parent: Option<Entity>) {

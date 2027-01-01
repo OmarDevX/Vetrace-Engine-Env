@@ -26,6 +26,7 @@ image = { version = "0.25.6", optional = true }
 tobj = { version = "4", optional = true, default-features = false }
 rayon = { version = "1", optional = true }
 pnblock = { version = "0.1", optional = true }
+rustc-hash = { version = "2", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "0.2.4"
@@ -36,7 +37,7 @@ profiler = ["dep:vetrace_profiler"]
 gltf_loader = ["dep:gltf", "dep:tobj", "dep:image", "dep:anyhow", "dep:serde_json", "dep:rayon", "dep:pnblock"]
 gltf_animation = ["gltf_loader", "dep:vetrace_animation"]
 sdl_window = ["dep:sdl2"]
-wgpu_render = ["dep:wgpu", "dep:bytemuck", "dep:half", "dep:rayon"]
+wgpu_render = ["dep:wgpu", "dep:bytemuck", "dep:half", "dep:rayon", "dep:rustc-hash"]
 render_2d = []
 environment_import = ["dep:image", "dep:half"]
 wgpu_window = ["wgpu_render", "dep:winit", "dep:pollster"]

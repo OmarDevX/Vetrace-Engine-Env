@@ -150,10 +150,16 @@ mod tests {
 
     #[test]
     fn turning_the_camera_does_not_recapture_reflections() {
-        let seen_from = |camera: Camera| {
-            let frame = frame_with(camera, Transform::default(), Sprite3D::default(), Material::default());
+        let mut engine = Engine::new();
+        engine.spawn_actor("sprite").with(Transform::default()).with(Sprite3D::default()).build();
+        engine.spawn_actor("probe").with(Transform::default()).with(ReflectionProbe { capture_mode: ReflectionProbeCaptureMode::Realtime, ..ReflectionProbe::default() }).build();
+        let mut seen_from = |camera: Camera| {
+            engine.insert_resource(camera);
+            let frame = build_render_frame(&engine);
             (frame.reflection_global_signature, frame.reflection_layer_signatures)
         };
-        assert_eq!(seen_from(camera(Vec3::Z * 5.0, Vec3::ZERO)), seen_from(camera(Vec3::X * 5.0, Vec3::ZERO)));
+        let seen = seen_from(camera(Vec3::Z * 5.0, Vec3::ZERO));
+        assert_ne!(seen.1, [0; 32]);
+        assert_eq!(seen, seen_from(camera(Vec3::X * 5.0, Vec3::ZERO)));
     }
 }

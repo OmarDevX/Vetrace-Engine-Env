@@ -1,6 +1,5 @@
-use std::collections::HashMap;
-
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use vetrace_render::extension::{wgpu, SceneGeometry};
 use wgpu::util::DeviceExt;
 
@@ -71,7 +70,7 @@ pub(crate) struct MeshLocation<'a> {
 /// Every mesh packed into one vertex and one index buffer, plus one bottom-level
 /// acceleration structure each.
 pub(crate) struct GeometryStore {
-    entries: HashMap<GeometryKey, Entry>,
+    entries: FxHashMap<GeometryKey, Entry>,
     vertices: Arena,
     indices: Arena,
     frame: u64,
@@ -119,7 +118,7 @@ impl Arena {
 impl GeometryStore {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         Self {
-            entries: HashMap::new(),
+            entries: FxHashMap::default(),
             vertices: Arena::new(device, "vetrace_raytracing vertices", VERTEX_SIZE, 1 << 14),
             indices: Arena::new(device, "vetrace_raytracing indices", INDEX_SIZE, 1 << 16),
             frame: 0,

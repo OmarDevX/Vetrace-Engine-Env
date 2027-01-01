@@ -2652,6 +2652,7 @@ dependencies = [
  "rustc-hash 2.1.1",
  "simba",
  "thiserror 2.0.24",
+ "vec_map",
 ]
 
 [[package]]
@@ -3643,6 +3644,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "vec_map"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1bddf1187be692e79c5ffeab891132dfb0f236ed36a43c7ed39f1165ee20191"
+
+[[package]]
 name = "vello_common"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3866,6 +3873,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.24.2",
  "rapier3d",
+ "rustc-hash 2.1.1",
  "serde",
  "vetrace_core",
  "vetrace_render",
@@ -3921,6 +3929,7 @@ dependencies = [
  "half",
  "pollster 0.3.0",
  "rayon",
+ "rustc-hash 2.1.1",
  "serde",
  "uuid",
  "vetrace_core",
@@ -3947,6 +3956,7 @@ dependencies = [
  "pnblock",
  "pollster 0.3.0",
  "rayon",
+ "rustc-hash 2.1.1",
  "sdl2",
  "serde",
  "serde_json",

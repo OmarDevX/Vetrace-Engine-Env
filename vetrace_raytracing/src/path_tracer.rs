@@ -228,12 +228,18 @@ impl TableBuffer {
 
     /// Returns whether the buffer was replaced.
     pub fn write<T: bytemuck::Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) -> bool {
-        let bytes: &[u8] = bytemuck::cast_slice(items);
-        let grow = bytes.len() as u64 > self.buffer.size();
-        if grow {
-            self.buffer = storage_buffer(device, self.label, (bytes.len() as u64).next_power_of_two());
+        self.write_from(0, device, queue, items)
+    }
+
+    /// The same, if those before `first` are in the buffer already.
+    fn write_from<T: bytemuck::Pod>(&mut self, first: usize, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) -> bool {
+        let size = size_of_val(items) as u64;
+        let grow = size > self.buffer.size();
+        if grow { self.buffer = storage_buffer(device, self.label, size.next_power_of_two()); }
+        let first = if grow { 0 } else { first };
+        if first < items.len() {
+            queue.write_buffer(&self.buffer, (first * size_of::<T>()) as u64, bytemuck::cast_slice(&items[first..]));
         }
-        if !bytes.is_empty() { queue.write_buffer(&self.buffer, 0, bytes); }
         grow
     }
 }
@@ -506,7 +512,9 @@ impl PathTracer {
 
         {
             profile_scope!("raytracing.emissive_list");
-            if self.emissive.update(objects) && self.emitter_shares.write(&self.device, &self.queue, &self.emissive.shares) {
+            if let Some(first) = self.emissive.update(objects)
+                && self.emitter_shares.write_from(first, &self.device, &self.queue, &self.emissive.shares)
+            {
                 self.bindings = None;
             }
         }

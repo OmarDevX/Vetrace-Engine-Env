@@ -7,7 +7,8 @@ edition = "2024"
 vetrace_core = { path = "../vetrace_core" }
 vetrace_render = { path = "../vetrace_render", optional = true }
 glam = { workspace = true }
-rapier3d = "0.26.1"
+rapier3d = { version = "0.26.1", features = ["simd-stable"] }
+rustc-hash = "2"
 serde = { workspace = true }
 
 [features]
