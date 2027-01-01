@@ -44,6 +44,7 @@ mod timing;
 mod upscale;
 
 pub use denoise::DENOISE_PASSES;
+pub use timing::TRACE_STEPS;
 pub use dlss::Dlss;
 pub use extension::PathTracerExtension;
 pub use path_tracer::{required_features, required_limits, PathTracer, SceneResources, TraceTarget};

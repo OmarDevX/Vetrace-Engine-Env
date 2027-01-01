@@ -232,9 +232,7 @@ impl WgpuRenderer {
         target_view: &wgpu::TextureView,
     ) {
         // Keep this helper borrow-only so pipelines and ping-pong texture views can
-        // be borrowed from `self` without cloning handles. CPU timings still cover
-        // the complete post chain; a dedicated timestamp slot can be added later
-        // if per-pass GPU profiling becomes necessary.
+        // be borrowed from `self` without cloning handles.
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -244,7 +242,7 @@ impl WgpuRenderer {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: self.gpu_timer(label),
             occlusion_query_set: None,
             multiview_mask: None,
         });

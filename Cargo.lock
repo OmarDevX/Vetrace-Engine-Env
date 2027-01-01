@@ -3878,6 +3878,7 @@ dependencies = [
  "serde_json",
  "uuid",
  "vetrace_build",
+ "vetrace_profiler",
  "vetrace_project",
  "vetrace_runtime",
  "vetrace_scripting_lua",

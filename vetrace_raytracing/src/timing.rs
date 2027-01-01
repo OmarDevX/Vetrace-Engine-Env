@@ -7,8 +7,13 @@ use vetrace_render::extension::wgpu;
 
 use crate::denoise::DENOISE_PASSES;
 
-/// Path trace, the denoiser's passes, DLSS, and resolve.
-const PASSES: usize = DENOISE_PASSES.len() + 3;
+/// What path tracing does in turn, for [`crate::RaytracingStats::trace_steps_us`].
+pub const TRACE_STEPS: [&str; 7] = [
+    "photons", "remembered light", "fog walls", "fog light", "fog soft light", "fog gathering", "paths",
+];
+
+/// The steps of path tracing, the denoiser's passes, DLSS, and resolve.
+const PASSES: usize = TRACE_STEPS.len() + DENOISE_PASSES.len() + 2;
 /// DLSS records its own commands, so it is timed from outside them.
 const DLSS: usize = PASSES - 2;
 const QUERIES: u32 = 2 * PASSES as u32;
@@ -33,6 +38,7 @@ pub(crate) struct GpuTimer {
     readbacks: [Readback; 3],
     nanoseconds_per_tick: f32,
     pub trace_us: Option<u32>,
+    pub trace_steps_us: Option<[u32; TRACE_STEPS.len()]>,
     pub resolve_us: Option<u32>,
     pub denoise_us: Option<[u32; DENOISE_PASSES.len()]>,
     pub dlss_us: Option<u32>,
@@ -62,13 +68,14 @@ impl GpuTimer {
             }),
             nanoseconds_per_tick: queue.get_timestamp_period(),
             trace_us: None,
+            trace_steps_us: None,
             resolve_us: None,
             denoise_us: None,
             dlss_us: None,
         })
     }
 
-    /// Timestamps for the path trace (0) or denoiser pass `n - 1`.
+    /// Timestamps for a step of path tracing, or after those for a pass of the denoiser.
     pub(crate) fn compute_writes(&self, pass: usize) -> wgpu::ComputePassTimestampWrites<'_> {
         wgpu::ComputePassTimestampWrites {
             query_set: &self.queries,
@@ -125,13 +132,15 @@ impl GpuTimer {
             if readback.state.load(Ordering::Acquire) != MAPPED { continue; }
             if let Ok(mapped) = readback.buffer.slice(..).get_mapped_range() {
                 let ticks: &[u64] = bytemuck::cast_slice(&mapped);
-                let microseconds = |pass: usize| {
-                    let elapsed = ticks[2 * pass + 1].saturating_sub(ticks[2 * pass]);
+                let between = |first: usize, last: usize| {
+                    let elapsed = ticks[2 * last + 1].saturating_sub(ticks[2 * first]);
                     (elapsed as f32 * self.nanoseconds_per_tick / 1000.0) as u32
                 };
-                self.trace_us = Some(microseconds(0));
+                let microseconds = |pass: usize| between(pass, pass);
+                self.trace_us = Some(between(0, TRACE_STEPS.len() - 1));
+                self.trace_steps_us = Some(std::array::from_fn(microseconds));
                 self.resolve_us = Some(microseconds(PASSES - 1));
-                self.denoise_us = readback.denoised.then(|| std::array::from_fn(|i| microseconds(i + 1)));
+                self.denoise_us = readback.denoised.then(|| std::array::from_fn(|i| microseconds(TRACE_STEPS.len() + i)));
                 self.dlss_us = Some(microseconds(DLSS)).filter(|us| *us > 0);
             }
             readback.buffer.unmap();

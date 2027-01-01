@@ -164,12 +164,14 @@ fn report_gpu_times(stats: &RaytracingStats) {
     let record = |name: &str, us: u32| {
         vetrace_profiler::record_timing(name, std::time::Duration::from_micros(us.into()));
     };
-    if let Some(us) = stats.trace_us { record("raytracing.gpu.path_trace", us); }
+    if let Some(times) = stats.trace_steps_us {
+        for (step, us) in crate::TRACE_STEPS.iter().zip(times) { record(&format!("raytracing.gpu.{step}"), us); }
+    }
     if let Some(us) = stats.resolve_us { record("raytracing.gpu.resolve", us); }
     if let Some(us) = stats.dlss_us { record("raytracing.gpu.dlss", us); }
     if let Some(times) = stats.denoise_us {
         for (pass, us) in crate::DENOISE_PASSES.iter().zip(times) {
-            record(&format!("raytracing.gpu.denoise.{}", pass.replace(' ', "_")), us);
+            record(&format!("raytracing.gpu.denoise {pass}"), us);
         }
     }
 }

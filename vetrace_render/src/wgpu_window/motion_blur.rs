@@ -226,7 +226,7 @@ impl WgpuRenderer {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: self.gpu_timer("object motion"),
             occlusion_query_set: None,
             multiview_mask: None,
         });

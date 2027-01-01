@@ -6,9 +6,9 @@ use vetrace_render::{RenderAssets, RenderFrame, RenderObject, TextureHandle, Ton
 use crate::caustics::{CausticView, Caustics, MOST_PHOTONS};
 use crate::light_cache::LightCache;
 use crate::denoise::{workgroups, DenoisePipelines, DenoiseSources, DenoiseState, GpuDenoise, DENOISE_PASSES};
-use crate::pipelines::{Pipelines, SceneBindings, TraceKind};
+use crate::pipelines::{FogPipelines, Pipelines, SceneBindings, TraceKind};
 use crate::scene::*;
-use crate::timing::GpuTimer;
+use crate::timing::{GpuTimer, TRACE_STEPS};
 use crate::upscale::{GpuInputs, InputSources, UpscaleFrame, UpscalePipelines, UpscaleTargets};
 use crate::{DlssView, RaytracingMode, RaytracingSettings, RaytracingStats, RaytracingStatus};
 
@@ -384,6 +384,7 @@ impl PathTracer {
         if let Some(timer) = self.timer.as_mut() {
             timer.collect(&self.device);
             (self.stats.trace_us, self.stats.resolve_us) = (timer.trace_us, timer.resolve_us);
+            self.stats.trace_steps_us = timer.trace_steps_us;
             self.stats.denoise_us = timer.denoise_us;
             self.stats.dlss_us = timer.dlss_us;
         }
@@ -770,42 +771,49 @@ impl PathTracer {
         let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active(), light_cache: self.light_cache.active() };
         self.pipelines.build(&self.device, kind, self.fog.light_group().is_some());
         let Some(bindings) = self.bindings.as_ref() else { return; };
-        // The pass runs even when converged, so that its timestamps are written.
-        {
+        let sampling = self.samples_this_frame > 0;
+        let photons = self.pipelines.photons().filter(|_| kind.caustics && sampling);
+        let fade = self.pipelines.fade_light().filter(|_| kind.light_cache && sampling);
+        let fog = self.fog.light_group().zip(self.pipelines.light_fog(kind));
+        let trace = self.pipelines.trace(kind).filter(|_| sampling);
+        let light_fog = |pass: &mut wgpu::ComputePass<'_>, pipeline: fn(&FogPipelines) -> &wgpu::ComputePipeline, size| {
+            let Some((group, pipelines)) = fog else { return; };
+            pass.set_pipeline(pipeline(pipelines));
+            pass.set_bind_group(2, group, &[]);
+            let [x, y, z] = FogVolume::light_groups(size);
+            pass.dispatch_workgroups(x, y, z);
+        };
+        let steps: [&dyn Fn(&mut wgpu::ComputePass<'_>); TRACE_STEPS.len()] = [
+            &|pass| if let Some(photons) = photons {
+                pass.set_pipeline(&photons.fade);
+                pass.dispatch_workgroups(self.caustics.cell_groups(), 1, 1);
+                pass.set_pipeline(&photons.trace);
+                pass.dispatch_workgroups(self.caustics.photon_groups(), 1, 1);
+            },
+            // Before fog, which looks there too: light that is out of date has to go.
+            &|pass| if let Some(fade) = fade {
+                pass.set_pipeline(fade);
+                pass.dispatch_workgroups(self.light_cache.groups(), 1, 1);
+            },
+            &|pass| light_fog(pass, |fog| &fog.walls, [8, 8, 64]),
+            &|pass| light_fog(pass, |fog| &fog.light, [4, 2, 8]),
+            &|pass| light_fog(pass, |fog| &fog.soft, [4, 2, 8]),
+            &|pass| self.fog.gather(pass),
+            &|pass| if let Some(trace) = trace {
+                pass.set_pipeline(trace);
+                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+            },
+        ];
+        // All of them run, if only to write their timestamps.
+        for (index, step) in steps.into_iter().enumerate() {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("vetrace_raytracing path trace"),
-                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(0)),
+                label: Some(TRACE_STEPS[index]),
+                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(index)),
             });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
             pass.set_bind_group(2, self.fog.look_group(), &[]);
-            if self.samples_this_frame > 0 {
-                if let Some(photons) = self.pipelines.photons().filter(|_| kind.caustics) {
-                    pass.set_pipeline(&photons.fade);
-                    pass.dispatch_workgroups(self.caustics.cell_groups(), 1, 1);
-                    pass.set_pipeline(&photons.trace);
-                    pass.dispatch_workgroups(self.caustics.photon_groups(), 1, 1);
-                }
-                if let Some(fade) = self.pipelines.fade_light().filter(|_| kind.light_cache) {
-                    pass.set_pipeline(fade);
-                    pass.dispatch_workgroups(self.light_cache.groups(), 1, 1);
-                }
-            }
-            // After light that is out of date is gone, since fog looks there too.
-            if let (Some(group), Some(light)) = (self.fog.light_group(), self.pipelines.light_fog(kind)) {
-                pass.set_bind_group(2, group, &[]);
-                for (pipeline, size) in [(&light.walls, [8, 8, 64]), (&light.light, [4, 2, 8]), (&light.soft, [4, 2, 8])] {
-                    let [x, y, z] = FogVolume::light_groups(size);
-                    pass.set_pipeline(pipeline);
-                    pass.dispatch_workgroups(x, y, z);
-                }
-                self.fog.gather(&mut pass);
-                pass.set_bind_group(2, self.fog.look_group(), &[]);
-            }
-            if let Some(trace) = self.pipelines.trace(kind).filter(|_| self.samples_this_frame > 0) {
-                pass.set_pipeline(trace);
-                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
-            }
+            step(&mut pass);
         }
         self.denoise(encoder);
         self.prepare_inputs(encoder);
@@ -867,7 +875,7 @@ impl PathTracer {
             if denoiser.is_none() && self.timer.is_none() { return; }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(DENOISE_PASSES[pass_index]),
-                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(pass_index + 1)),
+                timestamp_writes: self.timer.as_ref().map(|timer| timer.compute_writes(TRACE_STEPS.len() + pass_index)),
             });
             if let Some(denoiser) = denoiser {
                 pass.set_pipeline(self.denoise_pipelines.pipeline(pass_index));

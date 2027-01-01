@@ -1,41 +1,32 @@
 use super::*;
 
+/// Passes that fit in one frame.
 #[cfg(feature = "profiler")]
-pub(super) const GPU_TIMESTAMP_QUERY_CAPACITY: u32 = 64;
+const MOST_PASSES: u32 = 128;
 
 #[cfg(feature = "profiler")]
 pub(super) struct GpuTimestampProfiler {
-    pub(super) query_set: wgpu::QuerySet,
-    pub(super) resolve_buffer: wgpu::Buffer,
-    pub(super) readback_buffer: wgpu::Buffer,
-    pub(super) timestamp_period_ns: f32,
-    pub(super) active: bool,
-    pub(super) query_count: u32,
-    pub(super) labels: Vec<GpuTimestampLabel>,
-    pub(super) submitted: Option<GpuTimestampSubmitted>,
-    pub(super) pending: Option<GpuTimestampPending>,
+    query_set: wgpu::QuerySet,
+    resolve_buffer: wgpu::Buffer,
+    readback_buffer: wgpu::Buffer,
+    timestamp_period_ns: f32,
+    active: bool,
+    /// Of this frame's passes, with two timestamps each.
+    names: std::cell::RefCell<Vec<String>>,
+    submitted: Option<Vec<String>>,
+    pending: Option<GpuTimestampPending>,
+    /// What each pass took when last measured, since results only come every few frames.
+    latest: Vec<(String, Duration)>,
 }
 
 #[cfg(feature = "profiler")]
-#[derive(Clone, Debug)]
-pub(super) struct GpuTimestampLabel {
-    pub(super) name: &'static str,
-    pub(super) start_index: u32,
-    pub(super) end_index: u32,
+struct GpuTimestampPending {
+    names: Vec<String>,
+    receiver: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
 }
 
 #[cfg(feature = "profiler")]
-pub(super) struct GpuTimestampSubmitted {
-    pub(super) labels: Vec<GpuTimestampLabel>,
-    pub(super) bytes: u64,
-}
-
-#[cfg(feature = "profiler")]
-pub(super) struct GpuTimestampPending {
-    pub(super) labels: Vec<GpuTimestampLabel>,
-    pub(super) bytes: u64,
-    pub(super) receiver: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
-}
+fn timestamp_bytes(names: &[String]) -> u64 { names.len() as u64 * 2 * wgpu::QUERY_SIZE as u64 }
 
 #[cfg(feature = "profiler")]
 impl GpuTimestampProfiler {
@@ -43,132 +34,105 @@ impl GpuTimestampProfiler {
         let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
             label: Some("vetrace profiler gpu timestamp queries"),
             ty: wgpu::QueryType::Timestamp,
-            count: GPU_TIMESTAMP_QUERY_CAPACITY,
+            count: 2 * MOST_PASSES,
         });
-        let buffer_size = GPU_TIMESTAMP_QUERY_CAPACITY as u64 * std::mem::size_of::<u64>() as u64;
-        let resolve_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("vetrace profiler gpu timestamp resolve buffer"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("vetrace profiler gpu timestamp readback buffer"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        let buffer = |label, usage| device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: 2 * MOST_PASSES as u64 * wgpu::QUERY_SIZE as u64,
+            usage,
             mapped_at_creation: false,
         });
         Self {
             query_set,
-            resolve_buffer,
-            readback_buffer,
+            resolve_buffer: buffer("vetrace profiler gpu timestamp resolve buffer", wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+            readback_buffer: buffer("vetrace profiler gpu timestamp readback buffer", wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
             timestamp_period_ns: queue.get_timestamp_period(),
             active: false,
-            query_count: 0,
-            labels: Vec::new(),
+            names: Default::default(),
             submitted: None,
             pending: None,
+            latest: Vec::new(),
         }
     }
 
     pub(super) fn begin_frame(&mut self, device: &wgpu::Device) {
         self.poll_results(device);
-        self.query_count = 0;
-        self.labels.clear();
+        for (name, duration) in &self.latest { vetrace_profiler::record_timing(name, *duration); }
+        self.names.get_mut().clear();
         self.active = self.pending.is_none() && self.submitted.is_none();
         vetrace_profiler::record_counter("wgpu.gpu.timestamp_queries_enabled", 1.0, "");
         vetrace_profiler::record_counter("wgpu.gpu.timestamp_period_ns", self.timestamp_period_ns as f64, "ns");
     }
 
-    pub(super) fn reserve_pass(&mut self, name: &'static str) -> Option<(u32, u32)> {
-        if !self.active || self.query_count + 2 > GPU_TIMESTAMP_QUERY_CAPACITY {
-            return None;
-        }
-        let start_index = self.query_count;
-        let end_index = self.query_count + 1;
-        self.query_count += 2;
-        self.labels.push(GpuTimestampLabel { name, start_index, end_index });
-        Some((start_index, end_index))
-    }
-
-    pub(super) fn timestamp_writes_for(&self, indices: Option<(u32, u32)>) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
-        let (start_index, end_index) = indices?;
+    fn time_pass(&self, label: &str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        let mut names = self.names.borrow_mut();
+        let start = 2 * names.len() as u32;
+        if !self.active || start >= 2 * MOST_PASSES { return None; }
+        // One name for all passes of an effect.
+        let name = label.trim_start_matches("vetrace ").trim_start_matches("post-process pass: ").trim_start_matches("vetrace_").replace('_', " ");
+        names.push(format!("wgpu.gpu.{name}"));
         Some(wgpu::RenderPassTimestampWrites {
             query_set: &self.query_set,
-            beginning_of_pass_write_index: Some(start_index),
-            end_of_pass_write_index: Some(end_index),
+            beginning_of_pass_write_index: Some(start),
+            end_of_pass_write_index: Some(start + 1),
         })
     }
 
     pub(super) fn finish_encoder(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.active || self.query_count == 0 || self.pending.is_some() || self.submitted.is_some() {
-            return;
-        }
-        let bytes = self.query_count as u64 * std::mem::size_of::<u64>() as u64;
-        encoder.resolve_query_set(&self.query_set, 0..self.query_count, &self.resolve_buffer, 0);
-        encoder.copy_buffer_to_buffer(&self.resolve_buffer, 0, &self.readback_buffer, 0, bytes);
-        self.submitted = Some(GpuTimestampSubmitted { labels: self.labels.clone(), bytes });
-        self.active = false;
+        let names = std::mem::take(self.names.get_mut());
+        if names.is_empty() { return; }
+        encoder.resolve_query_set(&self.query_set, 0..2 * names.len() as u32, &self.resolve_buffer, 0);
+        encoder.copy_buffer_to_buffer(&self.resolve_buffer, 0, &self.readback_buffer, 0, timestamp_bytes(&names));
+        self.submitted = Some(names);
     }
 
     pub(super) fn after_submit(&mut self) {
-        let Some(submitted) = self.submitted.take() else { return; };
+        let Some(names) = self.submitted.take() else { return; };
         let (sender, receiver) = std::sync::mpsc::channel();
         self.readback_buffer
-            .slice(0..submitted.bytes)
+            .slice(0..timestamp_bytes(&names))
             .map_async(wgpu::MapMode::Read, move |result| {
                 let _ = sender.send(result);
             });
-        self.pending = Some(GpuTimestampPending { labels: submitted.labels, bytes: submitted.bytes, receiver });
+        self.pending = Some(GpuTimestampPending { names, receiver });
     }
 
-    pub(super) fn poll_results(&mut self, device: &wgpu::Device) {
+    fn poll_results(&mut self, device: &wgpu::Device) {
         let Some(pending) = self.pending.as_ref() else { return; };
         let _ = device.poll(wgpu::PollType::Poll);
-        match pending.receiver.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => {
-                self.pending = None;
-                vetrace_profiler::record_counter("wgpu.gpu.timestamp_readback_failed", 1.0, "");
-                return;
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.pending = None;
-                return;
-            }
-        }
-
-        let Some(pending) = self.pending.take() else {
-            return;
-        };
-        let Ok(mapped) = self.readback_buffer.slice(0..pending.bytes).get_mapped_range() else {
+        let result = pending.receiver.try_recv();
+        if matches!(result, Err(std::sync::mpsc::TryRecvError::Empty)) { return; }
+        let Some(pending) = self.pending.take() else { return; };
+        if !matches!(result, Ok(Ok(()))) {
             vetrace_profiler::record_counter("wgpu.gpu.timestamp_readback_failed", 1.0, "");
-            self.readback_buffer.unmap();
             return;
-        };
-        let values = mapped
-            .chunks_exact(std::mem::size_of::<u64>())
-            .map(|bytes| {
-                let mut value = [0_u8; std::mem::size_of::<u64>()];
-                value.copy_from_slice(bytes);
-                u64::from_ne_bytes(value)
-            })
-            .collect::<Vec<_>>();
-
-        for label in &pending.labels {
-            let Some(&start) = values.get(label.start_index as usize) else { continue; };
-            let Some(&end) = values.get(label.end_index as usize) else { continue; };
-            if end <= start {
-                continue;
-            }
-            let elapsed_ns = (end - start) as f64 * self.timestamp_period_ns as f64;
-            if elapsed_ns.is_finite() && elapsed_ns >= 0.0 {
-                vetrace_profiler::record_timing(label.name, Duration::from_secs_f64(elapsed_ns / 1_000_000_000.0));
-            }
         }
-        drop(mapped);
+        if let Ok(mapped) = self.readback_buffer.slice(0..timestamp_bytes(&pending.names)).get_mapped_range() {
+            let ticks: &[u64] = bytemuck::cast_slice(&mapped);
+            self.latest = pending
+                .names
+                .into_iter()
+                .zip(ticks.chunks_exact(2))
+                .map(|(name, pass)| {
+                    let elapsed = pass[1].saturating_sub(pass[0]) as f64 * self.timestamp_period_ns as f64;
+                    (name, Duration::from_nanos(elapsed as u64))
+                })
+                .collect();
+        }
         self.readback_buffer.unmap();
+    }
+}
+
+impl WgpuRenderer {
+    /// For a pass that the profiler should time. It shows the label.
+    pub(super) fn gpu_timer(&self, label: &str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        #[cfg(feature = "profiler")]
+        return self.optional.gpu_timestamp_profiler.as_ref()?.time_pass(label);
+        #[cfg(not(feature = "profiler"))]
+        {
+            let _ = label;
+            None
+        }
     }
 }
 

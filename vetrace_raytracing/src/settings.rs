@@ -208,9 +208,12 @@ pub struct RaytracingStats {
     pub textures: u32,
     /// Traced image size in pixels.
     pub size: (u32, u32),
-    /// GPU time of a recent path tracing pass in microseconds. `None` if the
+    /// GPU time of path tracing in a recent frame, in microseconds. `None` if the
     /// GPU has no timestamp queries or nothing has been measured yet.
     pub trace_us: Option<u32>,
+    /// Same for each of its steps, in [`crate::TRACE_STEPS`] order. Next to nothing for
+    /// those that had nothing to do.
+    pub trace_steps_us: Option<[u32; crate::TRACE_STEPS.len()]>,
     /// Same for the tone mapping pass.
     pub resolve_us: Option<u32>,
     /// Same for each denoiser pass, in [`crate::DENOISE_PASSES`] order.

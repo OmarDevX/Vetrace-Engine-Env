@@ -6,6 +6,7 @@ description = "Generic executable for running Vetrace projects without game-spec
 
 [dependencies]
 vetrace_build = { path = "../vetrace_build", default-features = false }
+vetrace_profiler = { path = "../vetrace_profiler", optional = true }
 vetrace_project = { path = "../vetrace_project" }
 vetrace_runtime = { path = "../vetrace_runtime", default-features = false }
 vetrace_scripting_lua = { path = "../vetrace_scripting_lua" }
@@ -18,6 +19,8 @@ default = ["window", "audio_backend", "gltf", "render_2d", "physics_2d", "raytra
 raytracing = ["vetrace_runtime/raytracing"]
 # NVIDIA DLSS for it. Needs the DLSS SDK to build, see docs/ray-tracing.md.
 dlss = ["raytracing", "vetrace_runtime/dlss"]
+# For `--profile`.
+profiler = ["dep:vetrace_profiler", "vetrace_runtime/profiler"]
 window = ["vetrace_runtime/window"]
 render_2d = ["vetrace_runtime/render_2d"]
 physics_2d = ["vetrace_runtime/physics_2d"]

@@ -20,6 +20,8 @@ OPTIONS:
         --fixed-dt <SECONDS>        Update by this much each frame instead of by the time that passed
         --main-scene <PROJECT_PATH> Override the configured main scene (project-relative)
         --max-frames <COUNT>        Stop after this many frames
+        --profile                   Print where the time goes every few seconds. Needs a player
+                                    that was built with `--features profiler`
         --debug-stdio               Enable Studio debugger protocol over stdin/stdout
         --validate-only             Validate the project, then exit
         --print-project-info        Print parsed project information, then exit
@@ -46,6 +48,7 @@ pub struct PlayerArgs {
     pub fixed_dt: Option<f32>,
     pub main_scene: Option<String>,
     pub max_frames: Option<usize>,
+    pub profile: bool,
     pub debug_stdio: bool,
     pub validate_only: bool,
     pub print_project_info: bool,
@@ -118,6 +121,10 @@ where
             }
             if is_arg(&argument, "--headless") {
                 parsed.headless = true;
+                continue;
+            }
+            if is_arg(&argument, "--profile") {
+                parsed.profile = true;
                 continue;
             }
             if is_arg(&argument, "--debug-stdio") {
@@ -338,9 +345,11 @@ mod tests {
             "--fixed-dt=0.02",
             "--max-frames",
             "5",
+            "--profile",
         ])
         .unwrap() else { panic!() };
         assert!(args.headless);
+        assert!(args.profile);
         assert_eq!(args.fixed_dt, Some(0.02));
         assert_eq!(args.max_frames, Some(5));
     }

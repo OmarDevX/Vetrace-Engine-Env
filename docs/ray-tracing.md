@@ -70,6 +70,19 @@ lights that change a little; when most of the light in a scene goes on or off, i
 follows at once. It can also spread a few centimetres along the floor under a wall. What
 lamps and the sun light directly, and what mirrors show, stays exact.
 
+## Where the time goes
+
+A player that is built with `profiler` can print what each frame takes, every five seconds:
+
+```bash
+cargo build --release -p vetrace_player --features dlss,profiler
+target/release/vetrace-player --profile my_game
+```
+
+First comes the graphics card, with an average for every part of the picture, such as
+`paths`, `fog soft light`, `dlss` or `depth of field`. What the processor does follows.
+The averages are of the last 180 frames, so wait a few seconds after you change something.
+
 ## Glass and caustics
 
 Glass is a material with **Is Glass** ticked. Set its roughness to 0 to make it clear;
