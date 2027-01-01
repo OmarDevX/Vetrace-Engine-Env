@@ -120,6 +120,7 @@ pub struct PathTracer {
     lighting: Lighting,
     caustics: Caustics,
     light_cache: LightCache,
+    lab: Lab,
     timer: Option<GpuTimer>,
     stats: RaytracingStats,
 }
@@ -213,6 +214,59 @@ fn triangle_area(object: &SceneObject) -> f32 {
     }
     let size = (high - low).max(Vec3::ZERO);
     (size.x * size.y + size.y * size.z + size.z * size.x).max(1.0e-4)
+}
+
+/// For this test branch only: takes the shaders' variants in turn and prints how long each takes.
+#[derive(Default)]
+struct Lab {
+    frame: u32,
+    sums: [[f32; 3]; 7],
+    counts: [f32; 7],
+    started: Option<std::time::Instant>,
+}
+
+impl Lab {
+    const NAMES: [&'static str; 7] = [
+        "as it is now", "groups go on together", "fog rays of a group go the same way", "leaves without holes",
+        "no leaves", "no light from glowing things", "no surroundings, no bounces",
+    ];
+    const WARM: u32 = 9;
+    const SETTLE: u32 = 4;
+    const START: u32 = 3;
+    const MEASURE: u32 = 5;
+    const PHASE: u32 = Self::SETTLE + Self::START + Self::MEASURE;
+
+    fn place(&self) -> Option<(usize, u32)> {
+        let at = self.frame.checked_sub(Self::WARM)? % (7 * Self::PHASE);
+        Some(((at / Self::PHASE) as usize, at % Self::PHASE))
+    }
+
+    fn variant(&self) -> u32 {
+        self.place().filter(|(_, at)| *at >= Self::SETTLE).map_or(1, |(variant, _)| variant as u32)
+    }
+
+    fn step(&mut self, steps: Option<[u32; TRACE_STEPS.len()]>) {
+        let now = std::time::Instant::now();
+        let frame = self.started.replace(now).map_or(0.0, |before| (now - before).as_secs_f32() * 1000.0);
+        self.frame += 1;
+        let Some((variant, at)) = self.place() else {
+            if self.frame == 1 { eprintln!("TEST: thick mist and all effects on, then stand still for a minute. A table comes."); }
+            return;
+        };
+        if variant == 0 && at == 0 { eprintln!("TEST: measuring, don't move"); }
+        if at >= Self::SETTLE + Self::START && let Some(steps) = steps {
+            let ms = |step: &str| steps[TRACE_STEPS.iter().position(|name| *name == step).unwrap()] as f32 / 1000.0;
+            for (sum, value) in self.sums[variant].iter_mut().zip([ms("fog soft light"), ms("paths"), frame]) { *sum += value; }
+            self.counts[variant] += 1.0;
+        }
+        if variant == 6 && at == Self::PHASE - 1 {
+            eprintln!("TEST RESULTS in ms            fog soft light   paths   frame");
+            for (name, (sums, count)) in Self::NAMES.iter().zip(self.sums.iter().zip(self.counts)) {
+                eprintln!("  {name:38} {:6.2}  {:6.2}  {:6.2}", sums[0] / count, sums[1] / count, sums[2] / count);
+            }
+            eprintln!("TEST END: copy the lines above");
+        }
+    }
 }
 
 /// Storage buffer that only grows.
@@ -335,6 +389,7 @@ impl PathTracer {
             lighting: Lighting::default(),
             caustics: Caustics::new(device),
             light_cache: LightCache::new(device),
+            lab: Lab::default(),
             timer: GpuTimer::new(device, queue),
             stats: RaytracingStats::default(),
             device: device.clone(),
@@ -394,6 +449,7 @@ impl PathTracer {
             self.stats.denoise_us = timer.denoise_us;
             self.stats.dlss_us = timer.dlss_us;
         }
+        self.lab.step(self.stats.trace_steps_us);
         self.output_size = size;
         let upscaled = self.render_size.filter(|_| settings.mode == RaytracingMode::Dlss);
         let size = upscaled.unwrap_or(size);
@@ -776,7 +832,7 @@ impl PathTracer {
     pub fn trace(&mut self, encoder: &mut wgpu::CommandEncoder) {
         // DLSS reads the same guides as the denoiser.
         let guided = self.split_signals && (self.denoising || self.upscaling.is_some());
-        let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active(), light_cache: self.light_cache.active() };
+        let kind = TraceKind { split: self.split_signals, denoising: guided, caustics: self.caustics.active(), light_cache: self.light_cache.active(), variant: self.lab.variant() };
         self.pipelines.build(&self.device, kind, self.fog.light_group().is_some());
         let Some(bindings) = self.bindings.as_ref() else { return; };
         let sampling = self.samples_this_frame > 0;

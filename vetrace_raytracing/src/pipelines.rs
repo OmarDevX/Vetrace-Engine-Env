@@ -38,6 +38,7 @@ pub(crate) struct TraceKind {
     pub caustics: bool,
     /// Looks up and remembers bounced light.
     pub light_cache: bool,
+    pub variant: u32,
 }
 
 pub(crate) struct PhotonPipelines {
@@ -129,7 +130,7 @@ impl Pipelines {
         };
         let trace_layout = &self.trace_layout;
         let pipeline = |entry_point: &str, constants: &[(&str, f64)]| make(trace_layout, entry_point, constants);
-        let light = [("CAUSTICS", f64::from(u8::from(kind.caustics))), ("LIGHT_CACHE", f64::from(u8::from(kind.light_cache)))];
+        let light = [("CAUSTICS", f64::from(u8::from(kind.caustics))), ("LIGHT_CACHE", f64::from(u8::from(kind.light_cache))), ("VARIANT", f64::from(kind.variant))];
         if foggy {
             self.light_fog.entry(kind).or_insert_with(|| {
                 let pipeline = |entry_point: &str| make(&self.fog_layout, entry_point, &light);
@@ -142,6 +143,7 @@ impl Pipelines {
                 ("DENOISING", f64::from(u8::from(kind.denoising))),
                 light[0],
                 light[1],
+                light[2],
             ])
         });
         if kind.caustics {

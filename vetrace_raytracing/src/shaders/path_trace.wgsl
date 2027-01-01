@@ -219,6 +219,14 @@ struct EmissiveTriangle {
 
 var<private> rng_state: u32;
 
+override VARIANT: u32 = 1u;
+fn ray_flags(mask: u32, flags: u32) -> u32 {
+    if (mask == MASK_CAMERA) { return flags; }
+    if (VARIANT == 3u) { return flags | 0x1u; }
+    if (VARIANT == 4u) { return flags | 0x80u; }
+    return flags;
+}
+
 fn pcg(value: u32) -> u32 {
     let state = value * 747796405u + 2891336453u;
     let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -411,7 +419,7 @@ fn is_layer(instance: Instance) -> bool { return (instance.flags & (FLAG_ALPHA_B
 
 fn trace(origin: vec3<f32>, direction: vec3<f32>, mask: u32) -> Hit {
     var query: ray_query;
-    rayQueryInitialize(&query, scene, RayDesc(RAY_FLAG_NONE, mask, 0.0, T_MAX, origin, direction));
+    rayQueryInitialize(&query, scene, RayDesc(ray_flags(mask, RAY_FLAG_NONE), mask, 0.0, T_MAX, origin, direction));
     while (rayQueryProceed(&query)) {
         let candidate = rayQueryGetCandidateIntersection(&query);
         if (candidate.kind != KIND_TRIANGLE) { continue; }
@@ -457,7 +465,7 @@ var<private> met_moving_shadow: bool;
 fn visibility(origin: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec3<f32> {
     var transmitted = vec3<f32>(1.0);
     var query: ray_query;
-    rayQueryInitialize(&query, scene, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, MASK_SHADOWS, 0.0, distance, origin, direction));
+    rayQueryInitialize(&query, scene, RayDesc(ray_flags(MASK_SHADOWS, RAY_FLAG_TERMINATE_ON_FIRST_HIT), MASK_SHADOWS, 0.0, distance, origin, direction));
     while (rayQueryProceed(&query)) {
         let candidate = rayQueryGetCandidateIntersection(&query);
         if (candidate.kind != KIND_TRIANGLE) { continue; }
@@ -889,7 +897,7 @@ fn emission_at(light: EmissiveTriangle, u: vec2<f32>) -> vec3<f32> {
 }
 
 fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
-    if (globals.emitter_count == 0u) { return Direct(); }
+    if (globals.emitter_count == 0u || VARIANT == 5u) { return Direct(); }
     let light = pick_glowing();
     let instance = instances[light.instance];
     note_mover(light.instance);
@@ -1164,6 +1172,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             }
         }
         if (bounce == globals.max_bounces) { break; }
+        if (VARIANT == 6u) { radiance += direct_light(surface, v, true, 0.0).value; break; }
 
         let focuses = CAUSTICS && (surface.flags & FLAG_CAUSTIC) != 0u;
         if ((surface.flags & FLAG_GLASS) != 0u) {

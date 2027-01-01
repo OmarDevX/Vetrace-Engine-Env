@@ -33,7 +33,7 @@ fn stay_together(workgroup: vec2<u32>, sample: u32) {
 }
 
 // Whether the paths that look a cell up should go on anyway.
-fn cell_wants_more(samples: f32) -> bool { return together < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples); }
+fn cell_wants_more(samples: f32) -> bool { return select(together, random(), VARIANT == 0u) < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples); }
 
 // Cells are 2^level wide. At random one of the two sizes that fit best, so that there is
 // no edge between them.

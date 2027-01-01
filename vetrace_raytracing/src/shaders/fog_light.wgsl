@@ -275,8 +275,15 @@ fn soften_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_i
         let place = fog_look_place(look);
         let position = fog_look(id, place, fog_walls[column][look]);
         let v = normalize(position - fog.camera_position.xyz);
-        soft += fog_surroundings(position, v, fract(start + place.xy));
-        if (globals.emitter_count > 0u) { soft += fog_glow(position, v); }
+        var first = fract(start + place.xy);
+        if (VARIANT == 2u) {
+            rng_state = pcg(workgroup.x + pcg(workgroup.y + pcg(workgroup.z)));
+            let shared_start = random2();
+            seed_rng(id.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + id.z);
+            first = fract(shared_start + place.xy + start * vec2<f32>(0.2, 0.2));
+        }
+        if (VARIANT != 6u) { soft += fog_surroundings(position, v, first); }
+        if (globals.emitter_count > 0u && VARIANT != 5u) { soft += fog_glow(position, v); }
     }
     keep_soft_fog_light(id, past, soft / f32(looks), f32(looks), wall);
 }
