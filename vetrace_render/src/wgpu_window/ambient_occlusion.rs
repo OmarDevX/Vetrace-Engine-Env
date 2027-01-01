@@ -66,12 +66,6 @@ impl WgpuRenderer {
             ],
         });
         {
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.ssao_raw"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace SSAO pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -81,7 +75,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("ssao_raw"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -101,12 +95,6 @@ impl WgpuRenderer {
             ],
         });
         {
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.ssao_blur"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace SSAO depth-aware blur pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -116,7 +104,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("ssao_blur"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -136,12 +124,6 @@ impl WgpuRenderer {
             ],
         });
         {
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.ssao_composite"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace SSAO composite pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -151,7 +133,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("ssao_composite"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

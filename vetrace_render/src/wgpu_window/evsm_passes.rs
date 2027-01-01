@@ -32,12 +32,6 @@ impl WgpuRenderer {
                     wgpu::BindGroupEntry { binding: 1, resource: uniform_buffer.as_entire_binding() },
                 ],
             });
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.evsm_depth_to_moments"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace EVSM depth-to-moments pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -47,7 +41,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("evsm_depth_to_moments"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -67,12 +61,6 @@ impl WgpuRenderer {
                     wgpu::BindGroupEntry { binding: 1, resource: uniform_buffer.as_entire_binding() },
                 ],
             });
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.evsm_horizontal_blur"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace EVSM horizontal blur pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -82,7 +70,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("evsm_horizontal_blur"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -102,12 +90,6 @@ impl WgpuRenderer {
                     wgpu::BindGroupEntry { binding: 1, resource: uniform_buffer.as_entire_binding() },
                 ],
             });
-            #[cfg(feature = "profiler")]
-            let timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.evsm_vertical_blur"));
-            #[cfg(feature = "profiler")]
-            let timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(timestamp_indices));
-            #[cfg(not(feature = "profiler"))]
-            let timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace EVSM vertical blur pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -117,7 +99,7 @@ impl WgpuRenderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes,
+                timestamp_writes: self.gpu_timer("evsm_vertical_blur"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

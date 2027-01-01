@@ -99,7 +99,24 @@ fn print_report(report: &ProfilerReport, top_n: usize) {
         println!("  profiler.self overhead excluded from main list: {profiler_overhead_ms:.3} ms");
     }
 
-    for timing in report.timings.iter().filter(|timing| !is_profiler_overhead_name(&timing.name) && !is_profiler_polluted_parent_name(&timing.name)).take(top_n) {
+    let mut passes: Vec<(&str, f32)> = report
+        .timings
+        .iter()
+        .filter_map(|timing| Some((timing.name.split_once(".gpu.")?.1, timing.rolling_average_ms)))
+        .collect();
+    if !passes.is_empty() {
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        println!("  graphics card, average ms per frame:");
+        for (name, ms) in passes.iter().filter(|(_, ms)| *ms >= 0.005) { println!("    {name:38} {ms:>7.2}"); }
+        println!("    {:38} {:>7.2}", "all of these", passes.iter().map(|(_, ms)| ms).sum::<f32>());
+    }
+
+    for timing in report
+        .timings
+        .iter()
+        .filter(|timing| !is_profiler_overhead_name(&timing.name) && !is_profiler_polluted_parent_name(&timing.name) && !is_gpu_name(&timing.name))
+        .take(top_n)
+    {
         println!(
             "  {:42} latest {:>8.3} ms  calls {:>3}  avg/call {:>7.3} ms  hist avg/min/max {:>7.3}/{:>7.3}/{:>7.3} ms",
             timing.name,

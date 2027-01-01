@@ -19,12 +19,6 @@ impl WgpuRenderer {
                     contents: bytemuck::cast_slice(&overlay_vertices),
                     usage: wgpu::BufferUsages::VERTEX,
                 });
-                #[cfg(feature = "profiler")]
-                let overlay_timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.overlay_pass"));
-                #[cfg(feature = "profiler")]
-                let overlay_timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(overlay_timestamp_indices));
-                #[cfg(not(feature = "profiler"))]
-                let overlay_timestamp_writes = None;
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("vetrace wgpu overlay pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -34,7 +28,7 @@ impl WgpuRenderer {
                         ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: overlay_timestamp_writes,
+                    timestamp_writes: self.gpu_timer("overlay_pass"),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

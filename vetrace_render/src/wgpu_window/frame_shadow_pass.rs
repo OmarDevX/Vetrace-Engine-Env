@@ -52,12 +52,6 @@ impl WgpuRenderer {
             }
 
             for cascade_index in 0..shadow_info.cascade_count.min(self.shadows.shadow_target.layer_views.len()) {
-                #[cfg(feature = "profiler")]
-                let shadow_timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.shadow_cascades"));
-                #[cfg(feature = "profiler")]
-                let shadow_timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(shadow_timestamp_indices));
-                #[cfg(not(feature = "profiler"))]
-                let shadow_timestamp_writes = None;
                 let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("vetrace directional shadow cascade pass"),
                     color_attachments: &[],
@@ -66,7 +60,7 @@ impl WgpuRenderer {
                         depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: shadow_timestamp_writes,
+                    timestamp_writes: self.gpu_timer("shadow_cascades"),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

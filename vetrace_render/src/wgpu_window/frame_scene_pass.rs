@@ -59,10 +59,6 @@ impl WgpuRenderer {
     ) {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
-        #[cfg(feature = "profiler")]
-        let scene_timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.scene_pass"));
-        #[cfg(feature = "profiler")]
-        let scene_timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(scene_timestamp_indices));
         let Some(scene_output_view) = self.scene_output_view(output) else {
             return;
         };
@@ -77,8 +73,6 @@ impl WgpuRenderer {
         };
         let draw_sky = self.environment.environment_sky_enabled && matches!(start, SceneStart::Clear(_));
         {
-            #[cfg(not(feature = "profiler"))]
-            let scene_timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace wgpu scene pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -95,7 +89,7 @@ impl WgpuRenderer {
                     depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: scene_timestamp_writes,
+                timestamp_writes: self.gpu_timer("scene_pass"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -156,17 +150,11 @@ impl WgpuRenderer {
         #[cfg(feature = "profiler")]
         let started = Instant::now();
         for outlined in outline_draws {
-            #[cfg(feature = "profiler")]
-            let outline_timestamp_indices = self.optional.gpu_timestamp_profiler.as_mut().and_then(|profiler| profiler.reserve_pass("wgpu.gpu.outline_passes"));
-            #[cfg(feature = "profiler")]
-            let outline_timestamp_writes = self.optional.gpu_timestamp_profiler.as_ref().and_then(|profiler| profiler.timestamp_writes_for(outline_timestamp_indices));
             let Some(scene_output_view) = self.scene_output_view(output) else {
                 return;
             };
             let scene_depth_view = &self.scene_depth(output).view;
             let scene_camera_bind_group = self.scene_camera_bind_group(output);
-            #[cfg(not(feature = "profiler"))]
-            let outline_timestamp_writes = None;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("vetrace wgpu through-depth outline pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -180,7 +168,7 @@ impl WgpuRenderer {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
                     stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
                 }),
-                timestamp_writes: outline_timestamp_writes,
+                timestamp_writes: self.gpu_timer("outline_passes"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

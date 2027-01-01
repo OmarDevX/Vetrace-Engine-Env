@@ -57,6 +57,11 @@ pub fn run(
         project.manifest_mut().physics.fixed_timestep = fixed_dt;
     }
     validate_compiled_player(&project, args.headless)?;
+    if args.profile && !cfg!(feature = "profiler") {
+        return Err(PlayerError::Package(BuildError::Validation(
+            "--profile needs a player that was built with `--features profiler`".to_owned(),
+        )));
+    }
     let report = project.validate_files();
 
     if args.print_project_info {
@@ -126,6 +131,14 @@ pub fn run(
     let mut builder = VetraceRuntime::builder(project).mode(mode);
     if enable_hot_reload {
         builder = builder.add_plugin(LuaProjectHotReloadPlugin::new(hot_reload_project));
+    }
+    #[cfg(feature = "profiler")]
+    if args.profile {
+        builder = builder.add_plugin(vetrace_profiler::ProfilerPlugin::new(vetrace_profiler::ProfilerConfig {
+            print_interval: std::time::Duration::from_secs(5),
+            ui_mode: vetrace_profiler::ProfilerUiMode::None,
+            ..Default::default()
+        }));
     }
     let mut runtime = builder.build().map_err(PlayerError::RuntimeSetup)?;
     if args.debug_stdio {

@@ -35,6 +35,8 @@ raytracing = ["dep:vetrace_raytracing", "vetrace_scripting_lua/raytracing"]
 # NVIDIA DLSS for it. Needs the DLSS SDK to build.
 dlss = ["raytracing", "vetrace_raytracing/dlss"]
 software_window = ["vetrace_render/sdl_window"]
+# Measures what the renderers do, for `vetrace_profiler`.
+profiler = ["vetrace_render/profiler", "vetrace_raytracing?/profiler"]
 audio_backend = ["vetrace_audio/kira_backend"]
 gltf = ["vetrace_render/gltf_animation", "vetrace_physics/gltf_collisions", "vetrace_scripting_lua/gltf_models"]
 
