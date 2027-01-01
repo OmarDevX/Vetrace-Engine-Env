@@ -59,7 +59,7 @@ Larger windows can do with less.
 Following light from surface to surface takes most of the time in large scenes. With
 **Remember bounced light**, surfaces remember how much light falls on them, and light is
 only followed until it reaches one that does. That is faster, and rooms get a little
-brighter, since light can bounce any number of times.
+brighter, since light can bounce any number of times. Fog is lit that way too.
 
 - in a project under **Project → Rendering**, or as `light_cache = true` below
   `ray_tracing`,
