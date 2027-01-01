@@ -267,6 +267,7 @@ fn soften_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_i
     // Every cell starts somewhere else, and then looks evenly in all directions.
     rng_state = pcg(id.x + pcg(id.y + pcg(id.z)));
     let start = random2();
+    stay_together(workgroup.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + workgroup.z);
     seed_rng(id.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + id.z);
     let looks = fog_looks(past);
     var soft = vec3<f32>(0.0);

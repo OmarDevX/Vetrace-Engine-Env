@@ -1625,6 +1625,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
         seen_albedo = decoded_albedo(texel.albedo_roughness);
     }
     for (var i = 0u; i < globals.samples_per_frame; i++) {
+        stay_together(pixel / 8u, globals.sample_index + i);
         seed_rng(pixel, globals.sample_index + i);
         var offset = random2();
         if (globals.fixed_jitter != 0u) { offset = 0.5 + globals.jitter; }

@@ -23,10 +23,17 @@ const ENOUGH_SAMPLES: f32 = 8.0;
 // Past this, fewer and fewer paths go on to add to it.
 const PLENTY_OF_SAMPLES: f32 = 64.0;
 
-// Whether one of the paths that look a cell up should go on anyway.
-fn cell_wants_more(samples: f32) -> bool {
-    return random() < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples);
+// The same random number for a whole workgroup. A graphics card runs its paths side by side
+// and is done with the longest, so either all of them should go on, or none.
+var<private> together: f32;
+
+fn stay_together(workgroup: vec2<u32>, sample: u32) {
+    seed_rng(workgroup, ~sample);
+    together = random();
 }
+
+// Whether the paths that look a cell up should go on anyway.
+fn cell_wants_more(samples: f32) -> bool { return together < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples); }
 
 // Cells are 2^level wide. At random one of the two sizes that fit best, so that there is
 // no edge between them.
