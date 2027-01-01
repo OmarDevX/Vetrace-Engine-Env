@@ -158,46 +158,117 @@ fn fog_wall(at: vec2<f32>) -> f32 {
     return FOG_NO_WALL;
 }
 
-// Of each of the four columns of cells in a workgroup, for each look, and in the middle.
-var<workgroup> fog_walls: array<array<f32, 5>, 4>;
+// For each column of cells, how many slices away the camera sees a wall: at the places of
+// the four looks, in the middle, and the furthest of these.
+@group(0) @binding(20) var<storage, read_write> fog_walls: array<array<f32, 6>>;
 
-// Every how many frames cells look for light that the camera can't see. They only have to
-// know it for when they come into view.
-const FOG_HIDDEN_TURNS: u32 = 4u;
-
-// Whether no way through the workgroup's columns gets as far as a slice.
-fn fog_hidden(slice: u32) -> bool {
+// What follows is in steps of its own, each with as few kinds of rays as can be: a graphics
+// card runs shaders slower the more often the code for rays is in them.
+@compute @workgroup_size(8, 8, 1)
+fn find_fog_walls(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id.xy >= FOG_CELLS.xy)) { return; }
+    let column = id.y * FOG_CELLS.x + id.x;
     var furthest = 0.0;
-    for (var column = 0u; column < 4u; column++) {
-        for (var way = 0u; way < 5u; way++) { furthest = max(furthest, fog_walls[column][way]); }
+    for (var way = 0u; way < 5u; way++) {
+        let wall = fog_wall(vec2<f32>(id.xy) + select(vec2<f32>(0.5), fog_look_place(way).xy, way < 4u));
+        fog_walls[column][way] = wall;
+        furthest = max(furthest, wall);
     }
-    return f32(slice) >= furthest + FOG_BEHIND_WALLS;
+    fog_walls[column][5] = furthest;
 }
 
-@compute @workgroup_size(2, 2, 64)
-fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
-    let column = local.y * 2u + local.x;
-    if (local.z < 5u) {
-        fog_walls[column][local.z] = fog_wall(vec2<f32>(id.xy) + select(vec2<f32>(0.5), fog_look_place(local.z).xy, local.z < 4u));
+// Whether the camera sees neither a cell nor those next to it. Their light only has to be
+// there for when they come into view.
+fn fog_hidden(cell: vec3<u32>) -> bool {
+    var furthest = 0.0;
+    for (var i = 0u; i < 9u; i++) {
+        let beside = clamp(vec2<i32>(cell.xy) + vec2<i32>(vec2<u32>(i % 3u, i / 3u)) - 1, vec2<i32>(0), vec2<i32>(FOG_CELLS.xy) - 1);
+        furthest = max(furthest, fog_walls[u32(beside.y) * FOG_CELLS.x + u32(beside.x)][5]);
     }
-    workgroupBarrier();
+    return f32(cell.z) >= furthest + FOG_BEHIND_WALLS;
+}
 
+// Cells that know enough take turns to look for more, every so many frames.
+const FOG_TURNS: u32 = 4u;
+
+// Whether it is a cell's turn. Those of a workgroup share it, since it takes as long as the
+// slowest of them.
+fn fog_turn(workgroup: vec3<u32>) -> bool {
+    return (globals.seed + workgroup.x + 2u * workgroup.y + workgroup.z) % FOG_TURNS == 0u;
+}
+
+// What a cell knows is worth less after much of the light has changed.
+fn fog_known(cell: vec3<u32>, wall: f32) -> FogPast {
+    var past = fog_past(cell, wall);
+    // See `LightCache::kept`.
+    let worth = globals.light_kept / 0.8;
+    if (worth < 0.9) { past.looks = min(past.looks, worth * FOG_ENOUGH_LOOKS); }
+    return past;
+}
+
+// Cells that have just come into view have some catching up to do.
+fn fog_looks(past: FogPast) -> u32 { return select(1u, 4u, past.looks < 1.0 && fog.previous_position.w > 0.0); }
+
+// Light of the sun and of lamps.
+@compute @workgroup_size(4, 2, 8)
+fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) workgroup: vec3<u32>) {
+    let column = id.y * FOG_CELLS.x + id.x;
+    let past = fog_known(id, fog_walls[column][4]);
+    if (!fog_turn(workgroup) && past.looks >= 1.0 && fog_hidden(id)) {
+        keep_fog_light(id, past, vec3<f32>(0.0), 0.0);
+        return;
+    }
+    seed_rng(id.xy, (2u * globals.sample_index + 1u) * FOG_CELLS.z + id.z);
+    let looks = fog_looks(past);
+    var light = vec3<f32>(0.0);
+    for (var look = 0u; look < looks; look++) {
+        let position = fog_look(id, fog_look_place(look), fog_walls[column][look]);
+        let v = normalize(position - fog.camera_position.xyz);
+        // All that shines from afar, and then one of the lamps, picked by how much it does here.
+        var total = 0.0;
+        var chosen: LightSample;
+        var chosen_weight = 0.0;
+        for (var i = 0u; i <= globals.light_count; i++) {
+            var sample = chosen;
+            if (i < globals.light_count) {
+                sample = sample_light(lights[i], position, random2());
+                if (lights[i].kind != LIGHT_DIRECTIONAL) {
+                    sample.radiance = fog_lamp(sample);
+                    let weight = luminance(sample.radiance) * fog_turns(v, sample.direction);
+                    total += weight;
+                    if (weight > 0.0 && random() * total < weight) {
+                        chosen = sample;
+                        chosen_weight = weight;
+                    }
+                    continue;
+                }
+            } else {
+                if (chosen_weight <= 0.0) { break; }
+                sample.radiance *= total / chosen_weight;
+                sample.distance *= 0.9999;
+            }
+            light += fog_light_from(position, v, sample.direction, sample.distance, sample.radiance, sample.casts_shadows);
+        }
+    }
+    keep_fog_light(id, past, light / f32(looks), f32(looks));
+}
+
+// Light of the surroundings and of what glows.
+@compute @workgroup_size(4, 2, 8)
+fn soften_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) workgroup: vec3<u32>) {
+    let column = id.y * FOG_CELLS.x + id.x;
+    let wall = fog_walls[column][4];
+    let past = fog_known(id, wall);
+    // Soft light changes little from place to place, and is the slowest to find.
+    if (!fog_turn(workgroup) && (past.looks >= FOG_ENOUGH_LOOKS || (past.looks >= 1.0 && fog_hidden(id)))) {
+        keep_soft_fog_light(id, past, vec3<f32>(0.0), 0.0, wall);
+        return;
+    }
     // Every cell starts somewhere else, and then looks evenly in all directions.
     rng_state = pcg(id.x + pcg(id.y + pcg(id.z)));
     let start = random2();
-    seed_rng(id.xy, (globals.sample_index + 1u) * FOG_CELLS.z + id.z);
-
-    // Cells that have just come into view have some catching up to do.
-    let wall = fog_walls[column][4];
-    let past = fog_past(id, wall);
-    // Cells that share a processor's lanes take the same turn, or none of it would be faster.
-    let turn = globals.seed + id.x / 2u + id.y / 2u + id.z / 8u;
-    if (past.looks >= 1.0 && turn % FOG_HIDDEN_TURNS != 0u && fog_hidden(id.z)) {
-        keep_fog_light(id, past, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, wall);
-        return;
-    }
-    let looks = select(1u, 4u, past.looks < 1.0 && fog.previous_position.w > 0.0);
-    var light = vec3<f32>(0.0);
+    seed_rng(id.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + id.z);
+    let looks = fog_looks(past);
     var soft = vec3<f32>(0.0);
     for (var look = 0u; look < looks; look++) {
         let place = fog_look_place(look);
@@ -205,28 +276,6 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invoca
         let v = normalize(position - fog.camera_position.xyz);
         soft += fog_surroundings(position, v, fract(start + place.xy));
         if (globals.emitter_count > 0u) { soft += fog_glow(position, v); }
-
-        // The sun, and one of the lamps, picked by how much it does here.
-        var total = 0.0;
-        var chosen: LightSample;
-        var chosen_weight = 0.0;
-        for (var i = 0u; i < globals.light_count; i++) {
-            let sample = sample_light(lights[i], position, random2());
-            if (lights[i].kind == LIGHT_DIRECTIONAL) {
-                light += fog_light_from(position, v, sample.direction, sample.distance, sample.radiance, sample.casts_shadows);
-                continue;
-            }
-            let weight = luminance(fog_lamp(sample)) * fog_turns(v, sample.direction);
-            total += weight;
-            if (weight > 0.0 && random() * total < weight) {
-                chosen = sample;
-                chosen_weight = weight;
-            }
-        }
-        if (chosen_weight > 0.0) {
-            light += total / chosen_weight
-                * fog_light_from(position, v, chosen.direction, chosen.distance * 0.9999, fog_lamp(chosen), chosen.casts_shadows);
-        }
     }
-    keep_fog_light(id, past, light / f32(looks), soft / f32(looks), f32(looks), wall);
+    keep_soft_fog_light(id, past, soft / f32(looks), f32(looks), wall);
 }

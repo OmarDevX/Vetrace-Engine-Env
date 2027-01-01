@@ -98,6 +98,7 @@ pub struct PathTracer {
     raw_frame: u32,
     split_signals: bool,
     fog: FogVolume,
+    fog_walls: wgpu::Buffer,
     denoise_pipelines: DenoisePipelines,
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
@@ -311,6 +312,8 @@ impl PathTracer {
             split_signals: false,
             denoise_pipelines: DenoisePipelines::new(device, &fog),
             fog,
+            // Six numbers for each column of cells.
+            fog_walls: storage_buffer(device, "vetrace_raytracing fog walls", FogVolume::light_groups([1, 1, 64]).map(u64::from).iter().product::<u64>() * 24),
             denoiser: None,
             denoising: false,
             render_size: None,
@@ -426,6 +429,7 @@ impl PathTracer {
                 lights: &self.lights.buffer,
                 emitters: &self.emitters.buffer,
                 emitter_shares: &self.emitter_shares.buffer,
+                fog_walls: &self.fog_walls,
                 accumulation: &self.image.accumulation,
                 depth: &self.image.depth,
                 motion: &self.motion.buffer,
@@ -774,13 +778,6 @@ impl PathTracer {
             });
             pass.set_bind_group(0, &bindings.scene, &[]);
             pass.set_bind_group(1, &bindings.textures, &[]);
-            if let (Some(group), Some(light)) = (self.fog.light_group(), self.pipelines.light_fog(kind)) {
-                pass.set_pipeline(light);
-                pass.set_bind_group(2, group, &[]);
-                let [x, y, z] = FogVolume::light_groups([2, 2, 64]);
-                pass.dispatch_workgroups(x, y, z);
-                self.fog.gather(&mut pass);
-            }
             pass.set_bind_group(2, self.fog.look_group(), &[]);
             if self.samples_this_frame > 0 {
                 if let Some(photons) = self.pipelines.photons().filter(|_| kind.caustics) {
@@ -793,10 +790,21 @@ impl PathTracer {
                     pass.set_pipeline(fade);
                     pass.dispatch_workgroups(self.light_cache.groups(), 1, 1);
                 }
-                if let Some(trace) = self.pipelines.trace(kind) {
-                    pass.set_pipeline(trace);
-                    pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
+            }
+            // After light that is out of date is gone, since fog looks there too.
+            if let (Some(group), Some(light)) = (self.fog.light_group(), self.pipelines.light_fog(kind)) {
+                pass.set_bind_group(2, group, &[]);
+                for (pipeline, size) in [(&light.walls, [8, 8, 64]), (&light.light, [4, 2, 8]), (&light.soft, [4, 2, 8])] {
+                    let [x, y, z] = FogVolume::light_groups(size);
+                    pass.set_pipeline(pipeline);
+                    pass.dispatch_workgroups(x, y, z);
                 }
+                self.fog.gather(&mut pass);
+                pass.set_bind_group(2, self.fog.look_group(), &[]);
+            }
+            if let Some(trace) = self.pipelines.trace(kind).filter(|_| self.samples_this_frame > 0) {
+                pass.set_pipeline(trace);
+                pass.dispatch_workgroups(self.image.size.0.div_ceil(8), self.image.size.1.div_ceil(8), 1);
             }
         }
         self.denoise(encoder);
@@ -944,6 +952,7 @@ pub(crate) struct SceneBindingSources<'a> {
     pub lights: &'a wgpu::Buffer,
     pub emitters: &'a wgpu::Buffer,
     pub emitter_shares: &'a wgpu::Buffer,
+    pub fog_walls: &'a wgpu::Buffer,
     pub accumulation: &'a wgpu::Buffer,
     pub depth: &'a wgpu::Buffer,
     pub motion: &'a wgpu::Buffer,

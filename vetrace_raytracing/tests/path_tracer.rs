@@ -1767,6 +1767,24 @@ fn fog_in_a_glowing_room_gets_all_of_its_light() {
 }
 
 #[test]
+fn fog_goes_dark_with_its_lamp() {
+    let Some(mut harness) = Harness::new() else { return };
+    harness.tracer.set_upscaling(Some((32, 32)));
+    let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache: true, ..exact(3) };
+    let mut scene = closed_room();
+    let mut render = |scene: &Scene, frames: usize| {
+        let mut frame = build_render_frame(&scene.engine);
+        frame.fog = Some(VolumetricFog { enabled: true, density: 1.0, color: Vec3::ONE, anisotropy: 0.0 });
+        (0..frames).map(|_| mean(&harness.render_frame(scene, &frame, &settings, 32, 1))).last().unwrap()
+    };
+    let lit = render(&scene, 60);
+    let materials = scene.engine.raw_world().query::<Material>().into_iter().map(|(entity, _)| entity).collect::<Vec<_>>();
+    for entity in materials { scene.engine.raw_world_mut().get_mut::<Material>(entity).unwrap().emissive = Vec3::ZERO; }
+    let dark = render(&scene, 4);
+    assert!(dark < 0.02 * lit, "{dark} of {lit} left");
+}
+
+#[test]
 fn fog_that_was_hidden_has_its_light_when_it_comes_into_view() {
     let Some(mut harness) = Harness::new() else { return };
     harness.tracer.set_upscaling(Some((9, 9)));
