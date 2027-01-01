@@ -1,7 +1,6 @@
-use std::collections::HashSet;
-
 use glam::Vec3;
 use rapier3d::prelude::{RigidBodyBuilder, RigidBodyType};
+use rustc_hash::FxHashSet;
 use vetrace_core::components::builtins::{GlobalTransform, Parent, Transform};
 use vetrace_core::ecs::Entity;
 use vetrace_core::engine::Engine;
@@ -70,7 +69,6 @@ pub(crate) fn sync_world_to_rapier(engine: &mut Engine) {
         #[cfg(feature = "gltf_collisions")]
         crate::model_collisions::sync(state, parts);
         sync_joints(state, joints);
-        state.query_pipeline.update(&state.colliders);
     }
 
     apply_physics_sync_updates(engine, updates);

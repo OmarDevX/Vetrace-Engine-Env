@@ -1,13 +1,13 @@
 use std::any::Any;
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::app::Plugin;
 use crate::components::builtins::{GlobalTransform, Parent, Transform, TransformDirty};
-use crate::ecs::Entity;
+use crate::ecs::{Entity, World};
 use crate::engine::Engine;
-use crate::Stage;
+use crate::{Actor, Stage};
 
 fn combine(parent: &GlobalTransform, local: &Transform) -> GlobalTransform {
     GlobalTransform {
@@ -18,31 +18,28 @@ fn combine(parent: &GlobalTransform, local: &Transform) -> GlobalTransform {
 }
 
 fn compute_entity(
+    world: &World,
     entity: Entity,
-    locals: &HashMap<Entity, Transform>,
-    parents: &HashMap<Entity, Entity>,
-    cache: &mut HashMap<Entity, GlobalTransform>,
+    known: &mut FxHashMap<Entity, GlobalTransform>,
     stack: &mut Vec<Entity>,
 ) -> GlobalTransform {
-    if let Some(global) = cache.get(&entity) {
+    if let Some(global) = known.get(&entity) {
         return global.clone();
     }
 
+    let local = world.get::<Transform>(entity).cloned().unwrap_or_default();
     if stack.contains(&entity) {
         // Cycle guard: keep the entity local rather than recursing forever.
-        return locals.get(&entity).map(GlobalTransform::from).unwrap_or_default();
+        return GlobalTransform::from(&local);
     }
 
     stack.push(entity);
-    let local = locals.get(&entity).cloned().unwrap_or_default();
-    let global = if let Some(parent) = parents.get(&entity).copied() {
-        let parent_global = compute_entity(parent, locals, parents, cache, stack);
-        combine(&parent_global, &local)
-    } else {
-        GlobalTransform::from(&local)
+    let global = match world.get::<Parent>(entity) {
+        Some(parent) => combine(&compute_entity(world, parent.0, known, stack), &local),
+        None => GlobalTransform::from(&local),
     };
     stack.pop();
-    cache.insert(entity, global.clone());
+    known.insert(entity, global.clone());
     global
 }
 
@@ -54,7 +51,6 @@ pub fn propagate_global_transforms(engine: &mut Engine) {
     // Repair the derived index in case a low-level subsystem imported Parent
     // components directly.
     engine.rebuild_hierarchy_index();
-    let entities: Vec<Entity> = engine.raw_world().entities().collect();
     let mut dirty_roots = engine.raw_world_mut().take_changed::<Transform>();
     dirty_roots.extend(engine.raw_world_mut().take_changed::<Parent>());
     dirty_roots.extend(
@@ -64,36 +60,21 @@ pub fn propagate_global_transforms(engine: &mut Engine) {
             .into_iter()
             .map(|(entity, _)| entity),
     );
-    dirty_roots.sort_unstable();
-    dirty_roots.dedup();
-    if dirty_roots.is_empty() { return; }
 
-    let mut locals = HashMap::<Entity, Transform>::new();
-    let mut parents = HashMap::<Entity, Entity>::new();
-    let mut children = HashMap::<Entity, Vec<Entity>>::new();
-    for entity in &entities {
-        if let Some(transform) = engine.raw_world().get::<Transform>(*entity) {
-            locals.insert(*entity, transform.clone());
-        }
-        if let Some(parent) = engine.raw_world().get::<Parent>(*entity) {
-            parents.insert(*entity, parent.0);
-            children.entry(parent.0).or_default().push(*entity);
-        }
-    }
-
-    let mut affected = HashSet::new();
-    let mut queue = VecDeque::from(dirty_roots.clone());
-    while let Some(entity) = queue.pop_front() {
+    // What moved takes everything below it along.
+    let mut affected = FxHashSet::default();
+    let mut queue = dirty_roots.clone();
+    while let Some(entity) = queue.pop() {
         if !affected.insert(entity) { continue; }
-        if let Some(descendants) = children.get(&entity) {
-            queue.extend(descendants.iter().copied());
+        if let Some(hierarchy) = engine.hierarchy() {
+            queue.extend(hierarchy.children_of(Actor::from_entity(entity)).map(Actor::entity));
         }
     }
 
-    let mut cache = HashMap::<Entity, GlobalTransform>::new();
+    let mut known = FxHashMap::default();
     for entity in affected {
-        if locals.contains_key(&entity) {
-            let global = compute_entity(entity, &locals, &parents, &mut cache, &mut Vec::new());
+        if engine.raw_world().has::<Transform>(entity) {
+            let global = compute_entity(engine.raw_world(), entity, &mut known, &mut Vec::new());
             engine.raw_world_mut().insert(entity, global);
         }
     }

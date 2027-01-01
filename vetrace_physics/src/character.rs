@@ -283,7 +283,6 @@ pub(crate) fn snap_character_bodies_to_ground(engine: &mut Engine) {
                 }
             }
         }
-        physics.query_pipeline.update(&physics.colliders);
     }
 }
 

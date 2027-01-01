@@ -1,4 +1,8 @@
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use crate::Engine;
 
@@ -76,7 +80,11 @@ impl Schedule {
 
     fn run_stage(&mut self, stage: Stage, engine: &mut Engine, dt: f32) {
         if let Some(systems) = self.systems.get_mut(&stage) {
-            for system in systems { (system.run)(engine, dt); }
+            for system in systems {
+                let started = Instant::now();
+                (system.run)(engine, dt);
+                engine.profile_record_timing(&system.name, started.elapsed());
+            }
         }
     }
 

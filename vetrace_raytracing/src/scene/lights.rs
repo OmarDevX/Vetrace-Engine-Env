@@ -87,7 +87,11 @@ pub(crate) struct EmissiveList {
     pub table: Vec<GpuEmitter>,
     /// For each triangle, how much of its mesh's area is in it and those before it.
     pub shares: Vec<f32>,
-    meshes: HashMap<MeshKey, EmissiveMesh>,
+    /// How many of `shares` are of `meshes[0]`.
+    still: usize,
+    /// Those that stay as they are, and those that deform. Flames have a new mesh with
+    /// each frame, which shouldn't have all the others measured again.
+    meshes: [HashMap<MeshKey, EmissiveMesh>; 2],
 }
 
 /// A mesh, its revision, and the shape that its object gives it.
@@ -104,9 +108,9 @@ struct EmissiveMesh {
 }
 
 impl EmissiveList {
-    /// Also writes each emitter's `light_pdf` into its instance. Returns whether `shares`
-    /// changed, which moving and turning an object doesn't.
-    pub(crate) fn update(&mut self, objects: &mut [SceneObject]) -> bool {
+    /// Also writes each emitter's `light_pdf` into its instance. Returns from where on
+    /// `shares` changed, which moving and turning an object doesn't.
+    pub(crate) fn update(&mut self, objects: &mut [SceneObject]) -> Option<usize> {
         let mut glowing: Vec<(usize, f32, MeshKey, f32)> = Vec::new();
         for (index, object) in objects.iter_mut().enumerate() {
             object.instance.light_pdf = 0.0;
@@ -119,23 +123,30 @@ impl EmissiveList {
         // worth aiming shadow rays at.
         glowing.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-        let used: HashSet<&MeshKey> = glowing.iter().map(|(_, _, key, _)| key).collect();
-        let changed = used.len() != self.meshes.len() || used.iter().any(|key| !self.meshes.contains_key(*key));
-        if changed {
-            self.meshes.clear();
-            self.shares.clear();
-            for (index, _, key, stretch) in &glowing {
-                if self.meshes.contains_key(key) { continue; }
-                let mesh = add_mesh(&mut self.shares, &objects[*index], *stretch);
-                self.meshes.insert(*key, mesh);
+        let mut changed = None;
+        for (deforms, meshes) in [false, true].into_iter().zip(&mut self.meshes) {
+            let these = || glowing.iter().filter(|(index, ..)| objects[*index].dynamic == deforms);
+            let used: HashSet<&MeshKey> = these().map(|(_, _, key, _)| key).collect();
+            let same = used.len() == meshes.len() && used.iter().all(|key| meshes.contains_key(*key));
+            if !same || changed.is_some() {
+                let first = if deforms { self.still } else { 0 };
+                changed = changed.or(Some(first));
+                self.shares.truncate(first);
+                meshes.clear();
+                for (index, _, key, stretch) in these() {
+                    if meshes.contains_key(key) { continue; }
+                    let mesh = add_mesh(&mut self.shares, &objects[*index], *stretch);
+                    meshes.insert(*key, mesh);
+                }
             }
+            if !deforms && changed.is_some() { self.still = self.shares.len(); }
         }
 
         self.emitters.clear();
         self.table.clear();
         let mut total = 0.0_f64;
         for (index, light, key, stretch) in &glowing {
-            let mesh = self.meshes[key];
+            let mesh = self.meshes[usize::from(objects[*index].dynamic)][key];
             let (area, matrix) = (mesh.area * stretch, &objects[*index].object_to_world);
             if !(area > 0.0 && area.is_finite()) { continue; }
             total += (light * area) as f64;

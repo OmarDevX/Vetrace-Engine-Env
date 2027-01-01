@@ -31,7 +31,9 @@ pub fn build_render_frame(engine: &Engine) -> RenderFrame {
         environment.sun = sun_disc(sun, scene.sun);
     }
 
-    let (reflection_global_signature, reflection_layer_signatures) = {
+    let (reflection_global_signature, reflection_layer_signatures) = if scene.reflection_probes.is_empty() {
+        Default::default()
+    } else {
         profile_scope!("frame.reflection_signatures");
         reflection_scene_signatures(
             &scene.objects,

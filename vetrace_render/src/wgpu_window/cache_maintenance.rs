@@ -1,4 +1,5 @@
 use super::*;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 // Geometry, shadow, and EVSM cache maintenance.
@@ -39,7 +40,7 @@ fn pose_key(object: &RenderObject) -> PoseKey {
 
 #[derive(Default)]
 pub(in crate::wgpu_window) struct CpuGeometryCache {
-    entries: HashMap<CpuGeometryKey, CachedCpuGeometry>,
+    entries: FxHashMap<CpuGeometryKey, CachedCpuGeometry>,
     /// The latest frame's posed meshes. They are not frozen: a new pose has a
     /// new key, and what the latest frame did not ask for is dropped.
     posed: HashMap<PoseKey, PreparedCpuGeometry>,

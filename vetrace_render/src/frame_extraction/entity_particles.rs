@@ -151,6 +151,7 @@ mod tests {
     #[test]
     fn particles_leave_reflections_alone_and_their_light_follows_their_color() {
         let mut engine = Engine::new();
+        engine.spawn_actor("probe").with(Transform::default()).with(ReflectionProbe { capture_mode: ReflectionProbeCaptureMode::Realtime, ..ReflectionProbe::default() }).build();
         let fire = Material { emissive: Vec3::splat(4.0), ..Material::default() };
         let actor = engine.spawn_actor("fire").with(Transform::default()).with(fire).with(EmissiveLightEmitter::default()).build();
         let mut seen = |color: Vec4| {

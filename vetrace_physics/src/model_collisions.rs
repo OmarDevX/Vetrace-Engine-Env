@@ -1,11 +1,10 @@
 //! Gives `Model`s the colliders that their `collision` asks for.
 
-use std::collections::HashSet;
-
 use glam::{Quat, Vec3};
 use rapier3d::na::Point3;
 use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude::{ColliderBuilder, SharedShape};
+use rustc_hash::{FxHashMap, FxHashSet};
 use vetrace_core::{Engine, Entity, GlobalTransform, Parent, Transform};
 use vetrace_render::{GltfImportedCollider, MeshAsset, Model, ModelCollision, ModelPart, RenderAssets, Renderable};
 
@@ -53,13 +52,13 @@ pub(crate) fn collect(engine: &mut Engine) -> Vec<Part> {
     if models.is_empty() { return Vec::new(); }
 
     // A file that names its own colliders knows better.
-    let named: HashSet<Entity> = world
+    let named: FxHashSet<Entity> = world
         .query::<GltfImportedCollider>()
         .into_iter()
         .filter(|(_, collider)| !collider.sensor)
         .filter_map(|(entity, _)| world.get::<ModelPart>(entity).map(|part| part.0))
         .collect();
-    let bodies: std::collections::HashMap<Entity, (Entity, ModelCollision)> = models
+    let bodies: FxHashMap<Entity, (Entity, ModelCollision)> = models
         .into_iter()
         .filter(|(model, _)| !named.contains(model))
         .map(|(model, collision)| (model, (body_of(engine, model), collision)))
@@ -73,7 +72,7 @@ pub(crate) fn collect(engine: &mut Engine) -> Vec<Part> {
     let world = engine.raw_world();
     let known = engine.get_resource::<PhysicsState>().map(|state| &state.model_shapes);
     let Some(assets) = engine.get_resource::<RenderAssets>() else { return Vec::new(); };
-    let mut built = std::collections::HashMap::new();
+    let mut built = FxHashMap::default();
     let mut parts = Vec::new();
     for (entity, ModelPart(model)) in world.query::<ModelPart>() {
         let Some(&(body, collision)) = bodies.get(model) else { continue; };
@@ -160,7 +159,7 @@ fn build(mesh: &MeshAsset, collision: ModelCollision, scale: Vec3) -> ModelShape
 }
 
 pub(crate) fn sync(state: &mut PhysicsState, parts: Vec<Part>) {
-    let used: HashSet<ShapeKey> = parts.iter().map(|part| part.key).collect();
+    let used: FxHashSet<ShapeKey> = parts.iter().map(|part| part.key).collect();
     state.model_shapes.retain(|key, _| used.contains(key));
     for part in parts {
         let Some(body) = state.entity_bodies.get(&part.body).copied() else { continue; };

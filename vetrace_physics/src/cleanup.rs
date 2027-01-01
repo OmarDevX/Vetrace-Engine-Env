@@ -1,8 +1,7 @@
-use std::collections::HashSet;
-
 use glam::Vec3;
 use rapier3d::na as nalgebra;
 use rapier3d::prelude::{vector, ColliderHandle};
+use rustc_hash::FxHashSet;
 use vetrace_core::components::builtins::Transform;
 use vetrace_core::ecs::Entity;
 use vetrace_core::engine::Engine;
@@ -83,7 +82,7 @@ pub fn remove_physics_entity(engine: &mut Engine, entity: Entity) {
     }
 }
 
-pub(crate) fn remove_missing_physics_entities(state: &mut PhysicsState, live_entities: &HashSet<Entity>) {
+pub(crate) fn remove_missing_physics_entities(state: &mut PhysicsState, live_entities: &FxHashSet<Entity>) {
     let stale: Vec<Entity> = state
         .entity_bodies
         .keys()
@@ -114,8 +113,8 @@ pub(crate) fn remove_missing_physics_entities(state: &mut PhysicsState, live_ent
 
 pub(crate) fn remove_unowned_physics_entities(
     state: &mut PhysicsState,
-    body_owner_entities: &HashSet<Entity>,
-    collider_owner_entities: &HashSet<Entity>,
+    body_owner_entities: &FxHashSet<Entity>,
+    collider_owner_entities: &FxHashSet<Entity>,
 ) {
     let bodies_without_components: Vec<Entity> = state
         .entity_bodies
@@ -165,7 +164,7 @@ pub(crate) fn remove_unowned_physics_entities(
     scrub_stale_collider_maps(state, None);
 }
 
-pub(crate) fn scrub_stale_collider_maps(state: &mut PhysicsState, live_entities: Option<&HashSet<Entity>>) {
+pub(crate) fn scrub_stale_collider_maps(state: &mut PhysicsState, live_entities: Option<&FxHashSet<Entity>>) {
     let stale_reverse: Vec<ColliderHandle> = state
         .collider_entities
         .iter()

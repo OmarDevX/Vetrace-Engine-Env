@@ -7,9 +7,9 @@ pub(super) type ColliderEntry = (Entity, Collider, PhysicsEntityTransform);
 pub(super) type MeshColliderEntry = (Entity, MeshCollider, PhysicsEntityTransform);
 
 pub(super) struct PhysicsSyncSnapshot {
-    pub(super) live_entities: HashSet<Entity>,
-    pub(super) body_owner_entities: HashSet<Entity>,
-    pub(super) collider_owner_entities: HashSet<Entity>,
+    pub(super) live_entities: FxHashSet<Entity>,
+    pub(super) body_owner_entities: FxHashSet<Entity>,
+    pub(super) collider_owner_entities: FxHashSet<Entity>,
     pub(super) dynamic_bodies: Vec<DynamicBodyEntry>,
     pub(super) static_bodies: Vec<StaticBodyEntry>,
     pub(super) kinematic_bodies: Vec<KinematicBodyEntry>,
