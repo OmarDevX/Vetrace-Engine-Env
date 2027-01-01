@@ -8,7 +8,8 @@ use super::objects::{instance_transform, triangle_count};
 use super::SceneObject;
 
 /// Meshes of emitters past this many triangles are still visible and still light the
-/// scene, but only when a bounced path happens to hit them.
+/// scene, but only when a bounced path happens to hit them. Those that deform have as
+/// many of their own.
 const MAX_EMISSIVE_TRIANGLES: usize = 1 << 18;
 
 /// Lights keep their `ShadowMode`: games place shadowless lights inside lamp
@@ -135,7 +136,7 @@ impl EmissiveList {
                 meshes.clear();
                 for (index, _, key, stretch) in these() {
                     if meshes.contains_key(key) { continue; }
-                    let mesh = add_mesh(&mut self.shares, &objects[*index], *stretch);
+                    let mesh = add_mesh(&mut self.shares, first + MAX_EMISSIVE_TRIANGLES, &objects[*index], *stretch);
                     meshes.insert(*key, mesh);
                 }
             }
@@ -187,12 +188,12 @@ fn stretch(object_to_world: &Mat4) -> (f32, [i32; 6]) {
     (longest * longest, [length(x), length(y), length(z), angle(x, y), angle(y, z), angle(z, x)])
 }
 
-/// Adds the triangles of an object to `shares`. Its area is 0 if there is no room for them.
-fn add_mesh(shares: &mut Vec<f32>, object: &SceneObject, stretch: f32) -> EmissiveMesh {
+/// Adds the triangles of an object to `shares`. Its area is 0 if they would be more than `most`.
+fn add_mesh(shares: &mut Vec<f32>, most: usize, object: &SceneObject, stretch: f32) -> EmissiveMesh {
     let first = shares.len();
     let count = triangle_count(&object.geometry);
     let mut mesh = EmissiveMesh { first: first as u32, triangles: count as u32, area: 0.0, center: Vec3::ZERO };
-    if first + count > MAX_EMISSIVE_TRIANGLES { return mesh; }
+    if first + count > most { return mesh; }
     let vertices = object.geometry.vertices();
     let mut total = 0.0_f64;
     for primitive in 0..count {
