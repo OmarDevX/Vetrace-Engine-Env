@@ -1759,6 +1759,29 @@ fn fog_in_a_glowing_room_gets_all_of_its_light() {
     // What the walls send, and what they pass on of that four times.
     let expected = 4.0 * std::f32::consts::PI * 0.18 + 0.5 + 0.25 + 0.125 + 0.0625;
     assert_close(seen, expected, 0.1, "fog in a glowing room");
+    // The walls remember what they pass on, so that it goes on for ever.
+    harness.tracer.set_upscaling(Some((9, 9)));
+    let settings = RaytracingSettings { mode: RaytracingMode::Dlss, light_cache: true, ..exact(6) };
+    let seen = (0..120).map(|_| center(&harness.render_frame(&scene, &frame, &settings, 9, 1), 9)).skip(80).sum::<f32>() / 40.0;
+    assert_close(seen, expected + 0.0625, 0.1, "the same with a light cache");
+}
+
+#[test]
+fn fog_that_was_hidden_has_its_light_when_it_comes_into_view() {
+    let Some(mut harness) = Harness::new() else { return };
+    harness.tracer.set_upscaling(Some((9, 9)));
+    let settings = RaytracingSettings { mode: RaytracingMode::Dlss, ..exact(2) };
+    let mut render = |covered: bool, frames: usize| {
+        let mut scene = Scene::new(0.5, Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO, 6.0);
+        scene.sun(Vec3::NEG_Y, 4.0);
+        if covered { scene.add(PrimitiveShape::Cube, Vec3::new(1.0, 1.0, 0.01), Vec3::new(0.0, 0.0, 3.0), Quat::IDENTITY, glow(0.0)); }
+        let mut frame = build_render_frame(&scene.engine);
+        frame.fog = Some(VolumetricFog { enabled: true, density: 0.2, color: Vec3::ONE, anisotropy: 0.0 });
+        (0..frames).map(|_| center(&harness.render_frame(&scene, &frame, &settings, 9, 1), 9)).last().unwrap()
+    };
+    render(true, 60);
+    let first = render(false, 1);
+    assert_close(first, render(false, 60), 0.1, "right after what hid it is gone");
 }
 
 #[test]

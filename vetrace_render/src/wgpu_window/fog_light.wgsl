@@ -56,9 +56,9 @@ fn fog_past(cell: vec3<u32>, wall: f32) -> FogPast {
 }
 
 // Averages it with that of this frame's looks. All looks count the same at first, so that
-// a chance find does not stay for long.
+// a chance find does not stay for long. Without any looks, a cell's light stays as it is.
 fn keep_fog_light(cell: vec3<u32>, past: FogPast, light: vec3<f32>, soft: vec3<f32>, looks: f32, wall: f32) {
-    let kept = min(past.looks / (past.looks + looks), fog.previous_position.w);
+    let kept = select(min(past.looks / (past.looks + looks), fog.previous_position.w), 1.0, looks <= 0.0);
     let most = vec3<f32>(60000.0);
     textureStore(fog_target, cell, vec4<f32>(clamp(mix(light, past.light, kept), vec3<f32>(0.0), most), min(past.looks + looks, 100.0)));
     textureStore(fog_soft_target, cell, vec4<f32>(clamp(mix(soft, past.soft, kept), vec3<f32>(0.0), most), wall));
