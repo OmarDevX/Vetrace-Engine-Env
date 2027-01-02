@@ -56,10 +56,13 @@ impl PhysicsBackend for RapierPhysicsBackend {
                 &mut state.impulse_joints,
                 &mut state.multibody_joints,
                 &mut state.ccd_solver,
-                Some(&mut state.query_pipeline),
+                None,
                 &(),
                 &(),
             );
+            // Built anew, because one that Rapier updates as it steps gets slower to search the
+            // more has moved: ten times and more in the course of a game.
+            state.query_pipeline.update(&state.colliders);
         }
         engine.profile_record_timing("physics.rapier_pipeline_step", started.elapsed());
 
