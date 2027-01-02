@@ -240,6 +240,16 @@ fn random2() -> vec2<f32> {
     return vec2<f32>(x, random());
 }
 
+// The same random numbers for a whole workgroup. A graphics card runs its paths side by side
+// and is done with the longest. So either all of them go on or none, and they look for light
+// in the same part of the memory.
+var<private> together: vec2<f32>;
+
+fn stay_together(workgroup: vec2<u32>, sample: u32) {
+    seed_rng(workgroup, ~sample);
+    together = random2();
+}
+
 // ---- Math ----------------------------------------------------------------
 
 fn luminance(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
@@ -888,31 +898,74 @@ fn emission_at(light: EmissiveTriangle, u: vec2<f32>) -> vec3<f32> {
     return emitted;
 }
 
-fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
-    if (globals.emitter_count == 0u) { return Direct(); }
+// A place on something that glows.
+struct Glow {
+    position: vec3<f32>,
+    // How likely it is picked, for each square meter.
+    pdf: f32,
+    emitted: vec3<f32>,
+    instance: u32,
+    normal: vec3<f32>,
+    // `FLAG_BILLBOARD` and `FLAG_DOUBLE_SIDED` of its instance.
+    flags: u32,
+};
+
+// Together `GLOWS` in `path_tracer.rs`.
+const GLOW_GROUPS: u32 = 64u;
+const GLOWS_IN_GROUP: u32 = 256u;
+
+// What the first steps of a frame find out for the others.
+struct Prepared {
+    // Places to aim shadow rays at, in groups. To find one takes many steps through tables that
+    // are spread all over the memory, so paths only pick one of these, and those of a workgroup
+    // from the same group.
+    glows: array<Glow, GLOW_GROUPS * GLOWS_IN_GROUP>,
+    // See `find_fog_walls`.
+    fog_walls: array<array<f32, 6>>,
+};
+
+@group(0) @binding(20) var<storage, read_write> prepared: Prepared;
+
+@compute @workgroup_size(64)
+fn find_glows(@builtin(global_invocation_id) id: vec3<u32>) {
+    seed_rng(vec2<u32>(id.x, 0xffffffffu), globals.sample_index);
     let light = pick_glowing();
     let instance = instances[light.instance];
-    note_mover(light.instance);
-    let moved = DENOISING && motion[light.instance].moved != 0u;
     var u = random2();
     if (u.x + u.y > 1.0) { u = vec2<f32>(1.0) - u; }
-    let point = light.v0 + light.e1 * u.x + light.e2 * u.y;
-    let origin = offset_origin(surface.shadow_position, surface.geometric_normal);
-    let to_light = point - origin;
+    prepared.glows[id.x] = Glow(
+        light.v0 + light.e1 * u.x + light.e2 * u.y,
+        instance.light_pdf,
+        emission_at(light, u),
+        light.instance,
+        front_normal(instance, light.e1, light.e2),
+        instance.flags & (FLAG_BILLBOARD | FLAG_DOUBLE_SIDED),
+    );
+}
+
+fn pick_glow() -> Glow {
+    return prepared.glows[u32(together.y * f32(GLOW_GROUPS)) * GLOWS_IN_GROUP + u32(random() * f32(GLOWS_IN_GROUP))];
+}
+
+fn direct_emissive(surface: Surface, v: vec3<f32>) -> Direct {
+    if (globals.emitter_count == 0u) { return Direct(); }
+    let glow = pick_glow();
+    note_mover(glow.instance);
+    let moved = DENOISING && motion[glow.instance].moved != 0u;
+    let to_light = glow.position - offset_origin(surface.shadow_position, surface.geometric_normal);
     let distance2 = dot(to_light, to_light);
     let distance = sqrt(distance2);
     if (distance < 1.0e-5) { return Direct(); }
     let l = to_light / distance;
-    var cos_light = dot(front_normal(instance, light.e1, light.e2), -l);
-    if ((instance.flags & FLAG_BILLBOARD) != 0u) { cos_light = 1.0; }
-    if (cos_light <= 0.0 && (instance.flags & FLAG_DOUBLE_SIDED) == 0u) { return Direct(); }
+    var cos_light = dot(glow.normal, -l);
+    if ((glow.flags & FLAG_BILLBOARD) != 0u) { cos_light = 1.0; }
+    if (cos_light <= 0.0 && (glow.flags & FLAG_DOUBLE_SIDED) == 0u) { return Direct(); }
     let bsdf = evaluate_bsdf(surface, v, l);
     if (max_component(bsdf.value) <= 0.0) { return Direct(); }
 
-    let emitted = emission_at(light, u);
-    let pdf = instance.light_pdf * distance2 / max(abs(cos_light), 1.0e-6);
+    let pdf = glow.pdf * distance2 / max(abs(cos_light), 1.0e-6);
     let weight = power_heuristic(pdf, bsdf.pdf) / pdf;
-    return Direct(bsdf.value * emitted * weight, bsdf.diffuse * emitted * weight, l, distance * 0.9995, moved);
+    return Direct(bsdf.value * glow.emitted * weight, bsdf.diffuse * glow.emitted * weight, l, distance * 0.9995, moved);
 }
 
 // Lamps and glowing surfaces. Both get a shadow ray where the camera sees the result.
@@ -1076,7 +1129,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
     // A cell that this path tells about the light on it, which part of what is found
     // from there on falls on it, and the sum of that.
     var teaching = false;
-    var taught_place = vec2<u32>(0u);
+    var taught_place = vec4<u32>(0u);
     var taught_share = vec3<f32>(0.0);
     var taught = vec3<f32>(0.0);
     met_mover = false;
@@ -1141,8 +1194,13 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
             let level = light_level(surface.position);
             // Not where one could make out the cells.
             if (4.0 * cone_width > exp2(level)) {
-                let place = light_place(surface.position, surface.geometric_normal, level);
-                let known = known_light(surface, level, place);
+                let place = taught_places(surface, level);
+                var known = known_light(surface, level, place.xy);
+                if (known.w < ENOUGH_SAMPLES && 4.0 * cone_width > exp2(level + WIDER)) {
+                    known = known_light(surface, level + WIDER, place.zw);
+                    // The cell itself still wants some.
+                    known.w = min(known.w, PLENTY_OF_SAMPLES);
+                }
                 let reflectance = matte_reflectance(surface);
                 if (known.w >= ENOUGH_SAMPLES) {
                     let found = clamp_radiance(throughput * reflectance * known.rgb, bounce);
@@ -1238,7 +1296,7 @@ fn path_radiance(primary: Ray, split: u32) -> PathSample {
         }
         if (max(max_component(throughput), max_component(taught_share)) <= 0.0) { break; }
     }
-    if (LIGHT_CACHE && teaching) { teach_cell(taught_place, clamp_radiance(taught, 1u)); }
+    if (LIGHT_CACHE && teaching) { teach(taught_place, clamp_radiance(taught, 1u)); }
 
     let demodulated = diffuse / max(albedo, vec3<f32>(1.0e-3));
     return PathSample(demodulated, albedo, emission, radiance, specular_distance, mover, moving_shadow, seen_distance, did_split);
@@ -1625,6 +1683,7 @@ fn trace_main(@builtin(global_invocation_id) id: vec3<u32>) {
         seen_albedo = decoded_albedo(texel.albedo_roughness);
     }
     for (var i = 0u; i < globals.samples_per_frame; i++) {
+        stay_together(pixel / 8u, globals.sample_index + i);
         seed_rng(pixel, globals.sample_index + i);
         var offset = random2();
         if (globals.fixed_jitter != 0u) { offset = 0.5 + globals.jitter; }

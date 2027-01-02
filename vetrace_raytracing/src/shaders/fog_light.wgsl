@@ -59,8 +59,8 @@ fn fog_surroundings(position: vec3<f32>, v: vec3<f32>, u: vec2<f32>) -> vec3<f32
             continue;
         }
         if (LIGHT_CACHE && scatters_evenly(surface)) {
-            // Wider cells than what the camera sees is lit by, so that there is room for both.
-            let level = light_level(surface.position) + 1.0;
+            // The wider cells of `path_radiance`: fog is too soft to tell.
+            let level = light_level(surface.position) + WIDER;
             let place = light_place(surface.position, surface.geometric_normal, level);
             let known = known_light(surface, level, place);
             let reflectance = matte_reflectance(surface);
@@ -110,15 +110,12 @@ fn fog_glow(position: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     var chosen: vec3<f32>;
     var chosen_way: vec3<f32>;
     for (var i = 0u; i < FOG_EMITTERS; i++) {
-        let glowing = pick_glowing();
-        let instance = instances[glowing.instance];
-        var u = random2();
-        if (u.x + u.y > 1.0) { u = vec2<f32>(1.0) - u; }
-        let way = glowing.v0 + glowing.e1 * u.x + glowing.e2 * u.y - position;
+        let glow = pick_glow();
+        let way = glow.position - position;
         let distance = max(length(way), 0.0001);
-        var facing = dot(front_normal(instance, glowing.e1, glowing.e2), -way / distance);
-        if ((instance.flags & (FLAG_DOUBLE_SIDED | FLAG_BILLBOARD)) != 0u) { facing = abs(facing); }
-        let sent = emission_at(glowing, u) * max(facing, 0.0) / (instance.light_pdf * max(distance * distance, 0.04));
+        var facing = dot(glow.normal, -way / distance);
+        if (glow.flags != 0u) { facing = abs(facing); }
+        let sent = glow.emitted * max(facing, 0.0) / (glow.pdf * max(distance * distance, 0.04));
         let weight = luminance(sent) * fog_turns(v, way / distance);
         total += weight;
         if (weight > 0.0 && random() * total < weight) {
@@ -158,12 +155,11 @@ fn fog_wall(at: vec2<f32>) -> f32 {
     return FOG_NO_WALL;
 }
 
-// For each column of cells, how many slices away the camera sees a wall: at the places of
-// the four looks, in the middle, and the furthest of these.
-@group(0) @binding(20) var<storage, read_write> fog_walls: array<array<f32, 6>>;
-
 // What follows is in steps of its own, each with as few kinds of rays as can be: a graphics
 // card runs shaders slower the more often the code for rays is in them.
+
+// For each column of cells, how many slices away the camera sees a wall: at the places of
+// the four looks, in the middle, and the furthest of these.
 @compute @workgroup_size(8, 8, 1)
 fn find_fog_walls(@builtin(global_invocation_id) id: vec3<u32>) {
     if (any(id.xy >= FOG_CELLS.xy)) { return; }
@@ -171,10 +167,10 @@ fn find_fog_walls(@builtin(global_invocation_id) id: vec3<u32>) {
     var furthest = 0.0;
     for (var way = 0u; way < 5u; way++) {
         let wall = fog_wall(vec2<f32>(id.xy) + select(vec2<f32>(0.5), fog_look_place(way).xy, way < 4u));
-        fog_walls[column][way] = wall;
+        prepared.fog_walls[column][way] = wall;
         furthest = max(furthest, wall);
     }
-    fog_walls[column][5] = furthest;
+    prepared.fog_walls[column][5] = furthest;
 }
 
 // Whether the camera sees neither a cell nor those next to it. Their light only has to be
@@ -183,7 +179,7 @@ fn fog_hidden(cell: vec3<u32>) -> bool {
     var furthest = 0.0;
     for (var i = 0u; i < 9u; i++) {
         let beside = clamp(vec2<i32>(cell.xy) + vec2<i32>(vec2<u32>(i % 3u, i / 3u)) - 1, vec2<i32>(0), vec2<i32>(FOG_CELLS.xy) - 1);
-        furthest = max(furthest, fog_walls[u32(beside.y) * FOG_CELLS.x + u32(beside.x)][5]);
+        furthest = max(furthest, prepared.fog_walls[u32(beside.y) * FOG_CELLS.x + u32(beside.x)][5]);
     }
     return f32(cell.z) >= furthest + FOG_BEHIND_WALLS;
 }
@@ -213,7 +209,7 @@ fn fog_looks(past: FogPast) -> u32 { return select(1u, 4u, past.looks < 1.0 && f
 @compute @workgroup_size(4, 2, 8)
 fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) workgroup: vec3<u32>) {
     let column = id.y * FOG_CELLS.x + id.x;
-    let past = fog_known(id, fog_walls[column][4]);
+    let past = fog_known(id, prepared.fog_walls[column][4]);
     if (!fog_turn(workgroup) && past.looks >= 1.0 && fog_hidden(id)) {
         keep_fog_light(id, past, vec3<f32>(0.0), 0.0);
         return;
@@ -222,7 +218,7 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id
     let looks = fog_looks(past);
     var light = vec3<f32>(0.0);
     for (var look = 0u; look < looks; look++) {
-        let position = fog_look(id, fog_look_place(look), fog_walls[column][look]);
+        let position = fog_look(id, fog_look_place(look), prepared.fog_walls[column][look]);
         let v = normalize(position - fog.camera_position.xyz);
         // All that shines from afar, and then one of the lamps, picked by how much it does here.
         var total = 0.0;
@@ -257,7 +253,7 @@ fn light_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id
 @compute @workgroup_size(4, 2, 8)
 fn soften_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) workgroup: vec3<u32>) {
     let column = id.y * FOG_CELLS.x + id.x;
-    let wall = fog_walls[column][4];
+    let wall = prepared.fog_walls[column][4];
     let past = fog_known(id, wall);
     // Soft light changes little from place to place, and is the slowest to find.
     if (!fog_turn(workgroup) && (past.looks >= FOG_ENOUGH_LOOKS || (past.looks >= 1.0 && fog_hidden(id)))) {
@@ -267,12 +263,13 @@ fn soften_fog(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_i
     // Every cell starts somewhere else, and then looks evenly in all directions.
     rng_state = pcg(id.x + pcg(id.y + pcg(id.z)));
     let start = random2();
+    stay_together(workgroup.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + workgroup.z);
     seed_rng(id.xy, (2u * globals.sample_index + 2u) * FOG_CELLS.z + id.z);
     let looks = fog_looks(past);
     var soft = vec3<f32>(0.0);
     for (var look = 0u; look < looks; look++) {
         let place = fog_look_place(look);
-        let position = fog_look(id, place, fog_walls[column][look]);
+        let position = fog_look(id, place, prepared.fog_walls[column][look]);
         let v = normalize(position - fog.camera_position.xyz);
         soft += fog_surroundings(position, v, fract(start + place.xy));
         if (globals.emitter_count > 0u) { soft += fog_glow(position, v); }

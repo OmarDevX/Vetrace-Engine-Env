@@ -64,6 +64,10 @@ pub struct TraceTarget {
     pub area: [u32; 4],
 }
 
+/// Places on glowing things that a frame aims shadow rays at. `GLOW_GROUPS` and
+/// `GLOWS_IN_GROUP` in `path_trace.wgsl`.
+const GLOWS: u32 = 64 * 256;
+
 /// Progressive path tracer over the engine's extracted frame.
 ///
 /// Call [`Self::prepare`], [`Self::trace`], and [`Self::resolve`] in order each
@@ -98,7 +102,7 @@ pub struct PathTracer {
     raw_frame: u32,
     split_signals: bool,
     fog: FogVolume,
-    fog_walls: wgpu::Buffer,
+    prepared: wgpu::Buffer,
     denoise_pipelines: DenoisePipelines,
     /// Built on first use, and again for a new size.
     denoiser: Option<DenoiseState>,
@@ -318,8 +322,10 @@ impl PathTracer {
             split_signals: false,
             denoise_pipelines: DenoisePipelines::new(device, &fog),
             fog,
-            // Six numbers for each column of cells.
-            fog_walls: storage_buffer(device, "vetrace_raytracing fog walls", FogVolume::light_groups([1, 1, 64]).map(u64::from).iter().product::<u64>() * 24),
+            prepared: {
+                let columns = FogVolume::light_groups([1, 1, 64]).map(u64::from).iter().product::<u64>();
+                storage_buffer(device, "vetrace_raytracing prepared", u64::from(GLOWS) * 48 + columns * 24)
+            },
             denoiser: None,
             denoising: false,
             render_size: None,
@@ -436,7 +442,7 @@ impl PathTracer {
                 lights: &self.lights.buffer,
                 emitters: &self.emitters.buffer,
                 emitter_shares: &self.emitter_shares.buffer,
-                fog_walls: &self.fog_walls,
+                prepared: &self.prepared,
                 accumulation: &self.image.accumulation,
                 depth: &self.image.depth,
                 motion: &self.motion.buffer,
@@ -780,6 +786,7 @@ impl PathTracer {
         self.pipelines.build(&self.device, kind, self.fog.light_group().is_some());
         let Some(bindings) = self.bindings.as_ref() else { return; };
         let sampling = self.samples_this_frame > 0;
+        let glows = self.pipelines.find_glows().filter(|_| !self.emissive.emitters.is_empty());
         let photons = self.pipelines.photons().filter(|_| kind.caustics && sampling);
         let fade = self.pipelines.fade_light().filter(|_| kind.light_cache && sampling);
         let fog = self.fog.light_group().zip(self.pipelines.light_fog(kind));
@@ -792,6 +799,10 @@ impl PathTracer {
             pass.dispatch_workgroups(x, y, z);
         };
         let steps: [&dyn Fn(&mut wgpu::ComputePass<'_>); TRACE_STEPS.len()] = [
+            &|pass| if let Some(glows) = glows {
+                pass.set_pipeline(glows);
+                pass.dispatch_workgroups(GLOWS.div_ceil(64), 1, 1);
+            },
             &|pass| if let Some(photons) = photons {
                 pass.set_pipeline(&photons.fade);
                 pass.dispatch_workgroups(self.caustics.cell_groups(), 1, 1);
@@ -968,7 +979,7 @@ pub(crate) struct SceneBindingSources<'a> {
     pub lights: &'a wgpu::Buffer,
     pub emitters: &'a wgpu::Buffer,
     pub emitter_shares: &'a wgpu::Buffer,
-    pub fog_walls: &'a wgpu::Buffer,
+    pub prepared: &'a wgpu::Buffer,
     pub accumulation: &'a wgpu::Buffer,
     pub depth: &'a wgpu::Buffer,
     pub motion: &'a wgpu::Buffer,

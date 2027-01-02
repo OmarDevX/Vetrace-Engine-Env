@@ -67,7 +67,7 @@ brighter, since light can bounce any number of times. Fog is lit that way too.
 
 In return, bounced light can take about half a second to follow objects that move and
 lights that change a little; when most of the light in a scene goes on or off, it
-follows at once. It can also spread a few centimetres along the floor under a wall. What
+follows at once. It can also spread a little along the floor under a wall. What
 lamps and the sun light directly, and what mirrors show, stays exact.
 
 ## Where the time goes

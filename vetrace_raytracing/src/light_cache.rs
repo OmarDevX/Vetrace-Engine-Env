@@ -4,7 +4,8 @@ use vetrace_render::extension::wgpu;
 
 use crate::path_tracer::storage_buffer;
 
-/// About half a million cells of 20 bytes. Twenty times what a large courtyard takes.
+/// About half a million cells of 20 bytes. A large courtyard takes a twentieth of them, a
+/// forest most.
 const CELLS: u64 = 1 << 19;
 /// Share kept from the previous frame: about half a second's worth at 60 fps.
 const KEPT: f32 = 0.97;
