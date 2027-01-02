@@ -13,6 +13,7 @@ pub(crate) struct Pipelines {
     trace_layout: wgpu::PipelineLayout,
     /// Built on first use.
     trace: HashMap<TraceKind, wgpu::ComputePipeline>,
+    find_glows: Option<wgpu::ComputePipeline>,
     photons: Option<PhotonPipelines>,
     fade_light: Option<wgpu::ComputePipeline>,
     fog_layout: wgpu::PipelineLayout,
@@ -90,6 +91,7 @@ impl Pipelines {
             fog_layout: layout(fog.light_layout()),
             light_fog: HashMap::new(),
             trace: HashMap::new(),
+            find_glows: None,
             photons: None,
             fade_light: None,
             scene_layout,
@@ -144,6 +146,7 @@ impl Pipelines {
                 light[1],
             ])
         });
+        self.find_glows.get_or_insert_with(|| pipeline("find_glows", &[]));
         if kind.caustics {
             self.photons.get_or_insert_with(|| PhotonPipelines {
                 fade: pipeline("fade_cells", &[]),
@@ -154,6 +157,7 @@ impl Pipelines {
     }
 
     pub(crate) fn trace(&self, kind: TraceKind) -> Option<&wgpu::ComputePipeline> { self.trace.get(&kind) }
+    pub(crate) fn find_glows(&self) -> Option<&wgpu::ComputePipeline> { self.find_glows.as_ref() }
     pub(crate) fn photons(&self) -> Option<&PhotonPipelines> { self.photons.as_ref() }
     pub(crate) fn light_fog(&self, kind: TraceKind) -> Option<&FogPipelines> { self.light_fog.get(&kind) }
     pub(crate) fn fade_light(&self) -> Option<&wgpu::ComputePipeline> { self.fade_light.as_ref() }
@@ -177,7 +181,7 @@ impl Pipelines {
             (17, sources.light_cells),
             (18, sources.guides),
             (19, sources.emitter_shares),
-            (20, sources.fog_walls),
+            (20, sources.prepared),
         ]
         .into_iter()
         .map(|(binding, buffer)| wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() })

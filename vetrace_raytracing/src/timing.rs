@@ -8,8 +8,8 @@ use vetrace_render::extension::wgpu;
 use crate::denoise::DENOISE_PASSES;
 
 /// What path tracing does in turn, for [`crate::RaytracingStats::trace_steps_us`].
-pub const TRACE_STEPS: [&str; 7] = [
-    "photons", "remembered light", "fog walls", "fog light", "fog soft light", "fog gathering", "paths",
+pub const TRACE_STEPS: [&str; 8] = [
+    "glowing things", "photons", "remembered light", "fog walls", "fog light", "fog soft light", "fog gathering", "paths",
 ];
 
 /// The steps of path tracing, the denoiser's passes, DLSS, and resolve.

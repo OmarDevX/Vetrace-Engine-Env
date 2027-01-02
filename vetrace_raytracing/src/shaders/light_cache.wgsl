@@ -23,10 +23,8 @@ const ENOUGH_SAMPLES: f32 = 8.0;
 // Past this, fewer and fewer paths go on to add to it.
 const PLENTY_OF_SAMPLES: f32 = 64.0;
 
-// Whether one of the paths that look a cell up should go on anyway.
-fn cell_wants_more(samples: f32) -> bool {
-    return random() < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples);
-}
+// Whether the paths that look a cell up should go on anyway.
+fn cell_wants_more(samples: f32) -> bool { return together.x < 0.25 * min(1.0, PLENTY_OF_SAMPLES / samples); }
 
 // Cells are 2^level wide. At random one of the two sizes that fit best, so that there is
 // no edge between them.
@@ -72,6 +70,23 @@ fn known_light(surface: Surface, level: f32, place: vec2<u32>) -> vec4<f32> {
     return light_in(place);
 }
 
+// In a forest there are more cells than paths that come by, so most learn next to nothing.
+// Cells this many levels wider learn from all paths too, and stand in for them.
+const WIDER: f32 = 2.0;
+
+// Where a path teaches: the places of a cell and of the wider one.
+fn taught_places(surface: Surface, level: f32) -> vec4<u32> {
+    return vec4<u32>(
+        light_place(surface.position, surface.geometric_normal, level),
+        light_place(surface.position, surface.geometric_normal, level + WIDER),
+    );
+}
+
+fn teach(places: vec4<u32>, light: vec3<f32>) {
+    teach_cell(places.xy, light);
+    teach_cell(places.zw, light);
+}
+
 fn teach_cell(place: vec2<u32>, light: vec3<f32>) {
     var word = 0xffffffffu;
     for (var i = 0u; i < LIGHT_CELLS_PER_BUCKET; i++) {
@@ -110,7 +125,9 @@ fn fade_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let word = id.x * LIGHT_CELL_WORDS;
     if (word >= arrayLength(&light_cells) || atomicLoad(&light_cells[word]) == 0u) { return; }
     seed_rng(vec2<u32>(id.x, 0x2545f491u), globals.sample_index);
-    let samples = u32(f32(atomicLoad(&light_cells[word + 4u])) * globals.light_kept);
+    let left = f32(atomicLoad(&light_cells[word + 4u])) * globals.light_kept;
+    // Paths that come by this seldom never make it know enough to be looked up.
+    let samples = select(u32(left), 0u, left * SAMPLE_UNIT < 0.5);
     for (var i = 1u; i < 4u; i++) {
         let light = f32(atomicLoad(&light_cells[word + i])) * globals.light_kept + random();
         atomicStore(&light_cells[word + i], select(u32(light), 0u, samples == 0u));
